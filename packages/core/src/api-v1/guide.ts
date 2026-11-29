@@ -191,7 +191,7 @@ ${DESIGN_DOCUMENT_FORMAT}
 
 A tag with no value renders as written, so check the preview with realistic \`data\`.
 
-**Reusing what exists.** Before you build on a template or trigger that is already there, read the template (\`GET /api/v1/templates/{id}\`) and take its variables from the tags it actually uses. A trigger's \`variablesSchema\` can be out of date. A dry run of a trigger (\`?dryRun=true\`) returns \`warnings\` where the two disagree: a tag the schema does not list, or a listed name no template uses.
+**Reusing what exists.** Before you create a trigger, list the triggers (\`GET /api/v1/triggers\`): a template usually has one already, and its \`id\` is what the code sends. Before you build on a template or trigger that is already there, read the template (\`GET /api/v1/templates/{id}\`) and take its variables from the tags it actually uses. A trigger's \`variablesSchema\` can be out of date. A dry run of a trigger (\`?dryRun=true\`) returns \`warnings\` where the two disagree: a tag the schema does not list, or a listed name no template uses.
 
 ## Design rules
 

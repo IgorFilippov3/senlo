@@ -76,5 +76,6 @@ describe("API v1 guide", () => {
   it("explains contact tags and reading a template before reusing it", () => {
     expect(guide.guide).toContain("{{contact.first_name}}` reads `data.first_name`");
     expect(guide.guide).toContain("**Reusing what exists.**");
+    expect(guide.guide).toContain("Before you create a trigger, list the triggers");
   });
 });
