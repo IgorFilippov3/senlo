@@ -124,6 +124,7 @@ describe("AutomationRunsService through API v1", () => {
     const e = await service.startTestRun(agent, 10, { email: "ann@x.io" }).catch((x) => x);
     expect(e).toBeInstanceOf(RecipientNotAllowedError);
     expect(e.details.allowed).toEqual(["alice@x.io"]);
+    expect(e.details.scope).toBe("owner");
     expect(contacts.upsert).not.toHaveBeenCalled();
     expect(automation.startTestRun).not.toHaveBeenCalled();
   });

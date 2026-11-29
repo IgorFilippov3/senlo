@@ -100,6 +100,18 @@ describe("AccessGuard.testRecipients", () => {
     const policy: AccessPolicy = { ...ownerAccessPolicy, testRecipients: async () => [" Ed@Acme.io ", ""] };
     expect(await new AccessGuard(projects, policy, users).testRecipients(p7)).toEqual(["ed@acme.io"]);
   });
+
+  it("says whose the list is: the owner's without a policy list, the organization's with one", async () => {
+    expect(await new AccessGuard(projects, ownerAccessPolicy, users).testRecipientRule(p7)).toEqual({
+      allowed: ["alice@example.com"],
+      scope: "owner",
+    });
+    const policy: AccessPolicy = { ...ownerAccessPolicy, testRecipients: async () => ["ed@acme.io"] };
+    expect(await new AccessGuard(projects, policy, users).testRecipientRule(p7)).toEqual({
+      allowed: ["ed@acme.io"],
+      scope: "organization",
+    });
+  });
 });
 
 /** An in-memory key store with the real one's claim rule. */

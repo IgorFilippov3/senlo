@@ -516,8 +516,8 @@ export class TemplateService {
     // The editor may test on any address; an API caller (a coding agent)
     // only on the organization's own, so it cannot mail strangers.
     if (isApiCaller(caller)) {
-      const allowed = await this.access.testRecipients(project);
-      if (!allowed.includes(input.to.trim().toLowerCase())) throw new RecipientNotAllowedError(allowed);
+      const { allowed, scope } = await this.access.testRecipientRule(project);
+      if (!allowed.includes(input.to.trim().toLowerCase())) throw new RecipientNotAllowedError(allowed, scope);
     }
     if (input.from && !SINGLE_ADDRESS.test(input.from)) {
       throw new ValidationError("Enter a single valid sender address.");

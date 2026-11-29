@@ -674,7 +674,8 @@ describe("API v1 triggers", () => {
 
   it("lists, creates and dry-runs", async () => {
     const listPage = vi.fn(async () => ({ items: [trigger], nextCursor: null }));
-    const createFromApi = vi.fn(async (_p: unknown, _id: number, _b: unknown, o: { dryRun: boolean }) => (o.dryRun ? null : trigger));
+    const check = { valid: true, warnings: ["variablesSchema lists name, which the template does not use."] };
+    const createFromApi = vi.fn(async (_p: unknown, _id: number, _b: unknown, o: { dryRun: boolean }) => (o.dryRun ? check : trigger));
     const { routes } = host({ listPage, createFromApi });
 
     expect(await (await routes.v1Triggers.GET(call("GET", "/api/v1/triggers"))).json()).toEqual({
@@ -687,7 +688,8 @@ describe("API v1 triggers", () => {
     expect((await created.json()).data).toEqual(asJson);
 
     const checked = await routes.v1Triggers.POST(call("POST", "/api/v1/triggers?dryRun=true", { name: "x", templateId: 5 }));
-    expect(await checked.json()).toEqual({ data: { valid: true, warnings: [] } });
+    expect(checked.status).toBe(200);
+    expect(await checked.json()).toEqual({ data: check });
   });
 
   it("reads and changes one trigger", async () => {
@@ -700,6 +702,10 @@ describe("API v1 triggers", () => {
 
     await routes.v1Trigger.PATCH(call("PATCH", "/api/v1/triggers/9", { templateId: 6 }), params({ id: "9" }));
     expect(updateFromApi).toHaveBeenCalledWith(principal, 9, { templateId: 6 }, { dryRun: false });
+
+    updateFromApi.mockResolvedValueOnce({ valid: true, warnings: ["w"] } as never);
+    const checked = await routes.v1Trigger.PATCH(call("PATCH", "/api/v1/triggers/9?dryRun=true", { name: "x" }), params({ id: "9" }));
+    expect(await checked.json()).toEqual({ data: { valid: true, warnings: ["w"] } });
 
     expect((await routes.v1Trigger.GET(call("GET", "/api/v1/triggers/abc"), params({ id: "abc" }))).status).toBe(404);
   });

@@ -21,7 +21,7 @@ extendZodWithOpenApi(z);
  */
 
 /** Bumped when the guide changes in a way a client may want to notice. */
-export const API_GUIDE_VERSION = 1;
+export const API_GUIDE_VERSION = 2;
 
 export const AUTOMATION_STEP_TYPES: Array<{ type: string; summary: string; data: string }> = [
   {
@@ -146,10 +146,21 @@ Senlo sends transactional email through the user's own provider. You create the 
 1. **Template**: \`POST /api/v1/templates\` with a design document (below). Check it first with \`?dryRun=true\`, and look at it with \`POST /api/v1/templates/preview\` and sample \`data\`.
 2. **Trigger**: \`POST /api/v1/triggers\` with the template's id and \`variablesSchema\`: one sample value per variable the template uses. The trigger's \`id\` is what the user's code sends.
 3. **Send from code**: \`POST /api/triggered\` with \`{ "id": <trigger id>, "to": "<recipient>", "data": { <variables> } }\` and a key with the \`send\` permission (not yours).
-4. **Test**: \`POST /api/v1/templates/{id}/test-send\` to a member of the organization (GET /api/v1/me shows the project; a refused address answers with the allowed ones).
-5. **Automation** (optional): \`POST /api/v1/automations\` with an export, test it with \`POST /api/v1/automations/{id}/test-runs\`, read \`GET /api/v1/automation-runs/{runId}\` until it ends, then \`POST /api/v1/automations/{id}/publish\`.
+4. **Test**: \`POST /api/v1/templates/{id}/test-send\` to an allowed address (see Test sends below).
+5. **Automation** (optional): \`POST /api/v1/automations\` with an export, test it with \`POST /api/v1/automations/{id}/test-runs\`, read \`GET /api/v1/automation-runs/{runId}\` until it ends, then \`POST /api/v1/automations/{id}/publish\`, but only when the user asked for it or agrees: a live automation emails real contacts.
 
 Use an \`Idempotency-Key\` on every create, so a retry never makes a second copy. Never delete: there is no delete in the API; the user removes what is not needed in the UI.
+
+Templates and triggers are never published: a trigger sends as soon as it exists, and a template or trigger \`status\` such as \`DRAFT\` does not stop it. Do not tell the user to publish them. Only automations go live.
+
+## Test sends
+
+Test emails and automation test runs go only to allowed addresses, and they are real emails through the user's provider:
+
+- **Senlo Cloud:** the members of the workspace's organization. Another address must be invited to the organization first.
+- **Self-hosted:** the project owner's address only. There are no organizations to add anyone to.
+
+A refused address answers \`RECIPIENT_NOT_ALLOWED\` with the allowed addresses in \`details.allowed\`. To reach any other address, the user's code sends through the trigger (\`POST /api/triggered\`): a real send, not a test.
 
 ## Errors
 
@@ -172,13 +183,15 @@ ${DESIGN_DOCUMENT_FORMAT}
 ## Variables and merge tags
 
 - \`{{userName}}\`: a variable of the template's trigger. Use plain names (letters, digits, underscores) and list each one in the trigger's \`variablesSchema\` with a sample value. The user's code passes the real values in \`data\`. The same name in an automation email reads the contact's attribute.
-- \`{{contact.email}}\`, \`{{contact.name}}\`: the recipient.
+- \`{{contact.email}}\`, \`{{contact.name}}\`, \`{{contact.<attribute>}}\` such as \`{{contact.first_name}}\`: the recipient. In an automation email they come from the contact by themselves. In a send from code they come from \`to\` and \`data\`: \`{{contact.first_name}}\` reads \`data.first_name\`.
 - \`{{project.name}}\`: the workspace's name.
 - \`{{unsubscribeUrl}}\`: the unsubscribe link, for marketing (lifecycle) mail.
 - In automation emails also \`{{event.<field>}}\` (the payload of the event that started the run) and \`{{steps.<nodeId>.<path>}}\` (the output of an earlier step, such as an HTTP request's body).
 - A row with \`loop\` repeats per array element; inside it, \`{{item.<field>}}\` with the loop's alias.
 
 A tag with no value renders as written, so check the preview with realistic \`data\`.
+
+**Reusing what exists.** Before you build on a template or trigger that is already there, read the template (\`GET /api/v1/templates/{id}\`) and take its variables from the tags it actually uses. A trigger's \`variablesSchema\` can be out of date. A dry run of a trigger (\`?dryRun=true\`) returns \`warnings\` where the two disagree: a tag the schema does not list, or a listed name no template uses.
 
 ## Design rules
 
@@ -216,7 +229,7 @@ An automation is exchanged as an export: \`{ "format": "senlo.workflow", "versio
 
 \`stepTypes\` lists every step with its data; \`examples.automations\` are the gallery's automations, each a valid export.
 
-A draft does nothing until published. Test it first: a test run follows the saved draft for one member of the organization, skips delays, and sends real email.
+A draft does nothing until published. Test it first: a test run follows the saved draft for one allowed address (see Test sends), skips delays, and sends real email. Publish only when the user asked for it or agrees.
 `;
 
 let cached: ReturnType<typeof build> | undefined;

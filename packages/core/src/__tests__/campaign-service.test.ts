@@ -11,6 +11,21 @@ const p3 = { id: 3, userId: "alice", name: "C", providerId: null, createdAt: new
 
 const t1 = { id: 10, projectId: 1, name: "t1" } as EmailTemplate;
 const t2 = { id: 20, projectId: 2, name: "t2" } as EmailTemplate;
+/** A welcome email that greets by {{contact.first_name}} and links {{dashboardUrl}}. */
+const t3 = {
+  id: 30,
+  projectId: 1,
+  name: "welcome",
+  subject: "Welcome, {{contact.first_name}}",
+  preheader: null,
+  designJson: {
+    version: 1,
+    settings: {},
+    rows: [{ id: "r", type: "row", settings: {}, columns: [{ id: "c", width: 100, blocks: [{ id: "b", type: "button", data: { text: "Open", href: "{{dashboardUrl}}" } }] }] }],
+  },
+} as unknown as EmailTemplate;
+/** Its German variant, which also shows {{plan}}. */
+const t4 = { id: 31, projectId: 1, name: "welcome-de", subject: "Willkommen ({{plan}})", preheader: null, designJson: null } as unknown as EmailTemplate;
 
 function campaign(over: Partial<Campaign>): Campaign {
   return { id: 100, projectId: 1, name: "c", type: "TRIGGERED", status: "DRAFT", templateId: 10, listId: null, createdAt: new Date(), updatedAt: new Date(), ...over } as Campaign;
@@ -25,7 +40,7 @@ function fakes(seed: Campaign[]) {
       listForUser: async (u: string) => [p1, p2, p3].filter((p) => p.userId === u),
       listForOrganization: async (o: string) => [p1, p2, p3].filter((p) => p.organizationId === o),
     },
-    templates: { findById: async (id: number) => [t1, t2].find((t) => t.id === id) ?? null },
+    templates: { findById: async (id: number) => [t1, t2, t3, t4].find((t) => t.id === id) ?? null },
     campaigns: {
       findById: async (id: number) => rows.get(id) ?? null,
       findByProject: async (pid: number) => [...rows.values()].filter((c) => c.projectId === pid),
@@ -245,11 +260,52 @@ describe("CampaignService through API v1", () => {
     expect(wrong).toBeInstanceOf(ValidationError);
     expect(wrong.details.issues.map((i: { path: string }) => i.path)).toEqual(["templateId", "localeTemplates.de"]);
 
-    expect(await service.createFromApi(agent, 1, { name: "T", templateId: 10 }, { dryRun: true })).toBeNull();
+    expect(await service.createFromApi(agent, 1, { name: "T", templateId: 10 }, { dryRun: true })).toEqual({
+      valid: true,
+      warnings: [],
+    });
     expect(rows.has(999)).toBe(false);
     await expect(service.createFromApi(agent, 1, { name: "T", templateId: 10, template: 10 })).rejects.toBeInstanceOf(
       ValidationError,
     );
+  });
+
+  it("warns on a dry run when the variables and the templates disagree", async () => {
+    const { service } = fakes(seed());
+    const check = await service.createFromApi(
+      agent,
+      1,
+      { name: "Welcome", templateId: 30, localeTemplates: { de: 31 }, variablesSchema: { name: "Spike", dashboardUrl: "https://x" } },
+      { dryRun: true },
+    );
+    expect(check).toEqual({
+      valid: true,
+      warnings: [
+        expect.stringContaining("uses {{plan}}, which variablesSchema does not list"),
+        expect.stringContaining("variablesSchema lists name, which the template does not use (it reads {{contact.first_name}} instead)"),
+      ],
+    });
+
+    const fine = await service.createFromApi(
+      agent,
+      1,
+      { name: "Welcome", templateId: 30, variablesSchema: { first_name: "Ada", dashboardUrl: "https://x" } },
+      { dryRun: true },
+    );
+    expect(fine).toEqual({ valid: true, warnings: [] });
+  });
+
+  it("checks an update as the trigger would be after it", async () => {
+    const { service, updates } = fakes([campaign({ id: 100, projectId: 1, templateId: 30, variablesSchema: { dashboardUrl: "https://x" } })]);
+    // Nothing sent about variables: the stored schema still fits the template.
+    expect(await service.updateFromApi(agent, 100, { name: "x" }, { dryRun: true })).toEqual({ valid: true, warnings: [] });
+    // A new schema without dashboardUrl does not.
+    const check = await service.updateFromApi(agent, 100, { variablesSchema: { userName: "Ada" } }, { dryRun: true });
+    expect("valid" in check && check.warnings).toEqual([
+      expect.stringContaining("{{dashboardUrl}}"),
+      expect.stringContaining("lists userName"),
+    ]);
+    expect(updates).toHaveLength(0);
   });
 
   it("changes only what is sent, the template included; null clears", async () => {
@@ -271,7 +327,11 @@ describe("CampaignService through API v1", () => {
     await expect(service.updateFromApi(agent, 100, { templateId: 20 })).rejects.toBeInstanceOf(ValidationError);
     await expect(service.updateFromApi(agent, 100, {})).rejects.toBeInstanceOf(ValidationError);
     await expect(service.updateFromApi(agent, 200, { name: "x" })).rejects.toBeInstanceOf(NotFoundError);
-    expect(await service.updateFromApi(agent, 100, { name: "dry" }, { dryRun: true })).toBeNull();
+    // Checked against the trigger as stored: the orderId set above is not in the (empty) template.
+    expect(await service.updateFromApi(agent, 100, { name: "dry" }, { dryRun: true })).toEqual({
+      valid: true,
+      warnings: [expect.stringContaining("variablesSchema lists orderId")],
+    });
     expect(updates).toHaveLength(1);
   });
 

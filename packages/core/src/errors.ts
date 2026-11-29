@@ -183,21 +183,44 @@ export class PermissionRequiredError extends AppError {
 }
 
 /**
- * A test send through the API to an address outside the organization: API
- * and MCP callers may only mail the organization's own members.
+ * Who an API caller may send test emails to: the members of the project's
+ * organization (Senlo Cloud), or the project owner alone (self-hosted, where
+ * there are no organizations).
+ */
+export type TestRecipientScope = "organization" | "owner";
+
+/**
+ * A test send through the API to an address it may not mail: API and MCP
+ * callers may only mail the organization's own members, or on a self-hosted
+ * instance the project owner. The message and hint say which, since an agent
+ * repeats them to its user.
  */
 export class RecipientNotAllowedError extends AppError {
-  constructor(public readonly allowed: string[]) {
+  constructor(
+    public readonly allowed: string[],
+    public readonly scope: TestRecipientScope = "organization",
+  ) {
     super(
       "RECIPIENT_NOT_ALLOWED",
-      "Test emails through the API go only to members of the workspace's organization.",
-      { allowed },
+      scope === "owner"
+        ? "Test emails through the API go only to the project owner's address."
+        : "Test emails through the API go only to members of the workspace's organization.",
+      { allowed, scope },
       403,
-      allowed.length
-        ? `Send the test to one of: ${allowed.join(", ")}.`
-        : "No member of this workspace has an address to send tests to.",
+      RecipientNotAllowedError.hintFor(allowed, scope),
     );
     this.name = "RecipientNotAllowedError";
+  }
+
+  private static hintFor(allowed: string[], scope: TestRecipientScope): string {
+    if (scope === "owner") {
+      return allowed.length
+        ? `Send the test to ${allowed.join(", ")}. On a self-hosted instance that is the only address tests go to; to reach another one, send through a trigger from code instead.`
+        : "The project owner has no email address, so no test can be sent through the API.";
+    }
+    return allowed.length
+      ? `Send the test to one of: ${allowed.join(", ")}. To test on another address, invite it to the organization first.`
+      : "No member of this workspace has an address to send tests to.";
   }
 }
 

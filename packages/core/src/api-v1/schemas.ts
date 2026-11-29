@@ -183,6 +183,7 @@ export const ApiValidationResultSchema = z.object({
   valid: z.literal(true),
   warnings: z.array(z.string()).describe("Not errors: things that are probably wrong but would save."),
 });
+export type ApiValidationResult = z.infer<typeof ApiValidationResultSchema>;
 
 /** Request bodies as the spec shows them: the same fields, the design named rather than spelled out. */
 export const ApiCreateTemplateDocSchema = ApiCreateTemplateSchema.extend({ design: ApiDesignDocSchema });

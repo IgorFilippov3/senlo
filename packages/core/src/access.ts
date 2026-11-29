@@ -4,7 +4,7 @@
 
 import type { Project } from "./domain";
 import type { IProjectRepository, IUserRepository } from "./ports";
-import { ForbiddenError, NotFoundError } from "./errors";
+import { ForbiddenError, NotFoundError, type TestRecipientScope } from "./errors";
 import { requirePermission, type ApiPrincipal } from "./api-principal";
 import { isApiCaller, type Caller } from "./caller";
 
@@ -134,6 +134,15 @@ export class AccessGuard {
     if (!project.userId || !this.users) return [];
     const owner = await this.users.findById(project.userId);
     return owner?.email ? [owner.email.trim().toLowerCase()] : [];
+  }
+
+  /**
+   * The addresses an API caller may send test emails to, and whose they
+   * are: the policy's list belongs to the organization; without one, the
+   * owner's address is a self-hosted project's.
+   */
+  async testRecipientRule(project: Project): Promise<{ allowed: string[]; scope: TestRecipientScope }> {
+    return { allowed: await this.testRecipients(project), scope: this.policy.testRecipients ? "organization" : "owner" };
   }
 
   /** A guard for services that check owned records only (providers), never projects. */

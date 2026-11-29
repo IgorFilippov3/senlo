@@ -59,4 +59,22 @@ describe("API v1 guide", () => {
     // Serializable as a response body.
     expect(() => JSON.stringify(guide)).not.toThrow();
   });
+
+  // Lessons from the first runs through MCP (2026-11-29): each rule below is
+  // something an agent got wrong without it.
+  it("says templates and triggers are never published, and automations only with the user's go-ahead", () => {
+    expect(guide.version).toBe(2);
+    expect(guide.guide).toContain("Templates and triggers are never published");
+    expect(guide.guide).toContain("only when the user asked for it or agrees");
+  });
+
+  it("gives the test-send rule for the cloud and for self-hosted", () => {
+    expect(guide.guide).toContain("## Test sends");
+    expect(guide.guide).toContain("**Self-hosted:** the project owner's address only");
+  });
+
+  it("explains contact tags and reading a template before reusing it", () => {
+    expect(guide.guide).toContain("{{contact.first_name}}` reads `data.first_name`");
+    expect(guide.guide).toContain("**Reusing what exists.**");
+  });
 });

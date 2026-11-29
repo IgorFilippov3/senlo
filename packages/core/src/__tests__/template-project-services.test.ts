@@ -287,7 +287,9 @@ describe("TemplateService", () => {
 
     const refused = await service.sendTest(agent, 10, { to: "eve@x.io", design: EMPTY_EMAIL_DESIGN }).catch((e) => e);
     expect(refused).toBeInstanceOf(RecipientNotAllowedError);
-    expect(refused.details).toEqual({ allowed: ["alice@x.io"] });
+    // Self-hosted (no policy list): the owner's address, and the message says so.
+    expect(refused.details).toEqual({ allowed: ["alice@x.io"], scope: "owner" });
+    expect(refused.message).toContain("project owner");
     expect(refused.hint).toContain("alice@x.io");
     expect(mailer.send).not.toHaveBeenCalled();
 

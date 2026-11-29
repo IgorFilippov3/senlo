@@ -64,7 +64,7 @@ Creating and changing operations take `?dryRun=true`: the request is checked exa
 ## Test sends
 
 <Callout type="warning" title="Only to your organization">
-  Test emails through the API go **only to members of the project's organization**. On a self-hosted instance that is the project owner's address. Any other address is refused with `403 RECIPIENT_NOT_ALLOWED`, and `details.allowed` lists the addresses that work. An agent therefore cannot mail your customers or strangers. Test sends from the editor are not limited.
+  Test emails through the API go **only to members of the project's organization**. On a self-hosted instance that is the project owner's address. Any other address is refused with `403 RECIPIENT_NOT_ALLOWED`: `details.allowed` lists the addresses that work, and `details.scope` says whose they are (`"organization"` or `"owner"`). An agent therefore cannot mail your customers or strangers. Test sends from the editor are not limited.
 </Callout>
 
 A test is a real send through the project's provider: it counts toward the plan like any email.

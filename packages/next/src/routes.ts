@@ -227,7 +227,8 @@ export function createSenloRoutes(host: SenloHost) {
         const created = await services().campaign.createFromApi(principal, principal.projectId, body, {
           dryRun: isDryRun(req),
         });
-        if (!created) return { data: { valid: true, warnings: [] } };
+        // A dry run answers the check itself, warnings included.
+        if ("valid" in created) return { data: created };
         return { data: toApiTrigger(created), status: 201 };
       }),
     },
@@ -241,7 +242,7 @@ export function createSenloRoutes(host: SenloHost) {
         const updated = await services().campaign.updateFromApi(principal, pathId(params.id, "Trigger"), body, {
           dryRun: isDryRun(req),
         });
-        if (!updated) return { data: { valid: true, warnings: [] } };
+        if ("valid" in updated) return { data: updated };
         return { data: toApiTrigger(updated) };
       }),
     },

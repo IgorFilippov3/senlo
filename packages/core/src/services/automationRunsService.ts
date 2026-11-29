@@ -160,8 +160,8 @@ export class AutomationRunsService {
     }
     const email = rawEmail.trim();
     const project = await this.access.requireProject(caller, projectId, "write");
-    const allowed = await this.access.testRecipients(project);
-    if (!allowed.includes(email.toLowerCase())) throw new RecipientNotAllowedError(allowed);
+    const { allowed, scope } = await this.access.testRecipientRule(project);
+    if (!allowed.includes(email.toLowerCase())) throw new RecipientNotAllowedError(allowed, scope);
 
     const existing = await this.repos.contacts.findByEmail(projectId, email);
     if (existing) return existing;

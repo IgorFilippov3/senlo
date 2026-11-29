@@ -24,7 +24,8 @@ import type {
 import { boundedInt, parseInput } from "../validation";
 import { parseApiInput } from "../api-issues";
 import { pageOf, type Page, type PageRequest } from "../api-v1/pagination";
-import { ApiCreateTriggerSchema, ApiUpdateTriggerSchema } from "../api-v1/schemas";
+import { ApiCreateTriggerSchema, ApiUpdateTriggerSchema, type ApiValidationResult } from "../api-v1/schemas";
+import { triggerVariableWarnings } from "../template-variables";
 import { jsonObjectError } from "../json-object";
 
 const optionalId = z.preprocess(
@@ -248,18 +249,20 @@ export class CampaignService {
 
   /**
    * A trigger from API v1: its template (and locale templates) must be in
-   * the project. With `dryRun` nothing is stored: the result is null.
+   * the project. With `dryRun` nothing is stored: the result is the check,
+   * with warnings about variables the templates and `variablesSchema`
+   * disagree on.
    */
   async createFromApi(
     caller: Caller,
     projectId: number,
     rawInput: unknown,
     { dryRun = false }: { dryRun?: boolean } = {},
-  ): Promise<Campaign | null> {
+  ): Promise<Campaign | ApiValidationResult> {
     await this.access.requireProject(caller, projectId, "write");
     const input = parseApiInput(ApiCreateTriggerSchema, rawInput);
-    await this.requireApiTemplates(projectId, input.templateId, input.localeTemplates);
-    if (dryRun) return null;
+    const templates = await this.requireApiTemplates(projectId, input.templateId, input.localeTemplates);
+    if (dryRun) return { valid: true, warnings: triggerVariableWarnings(templates, input.variablesSchema) };
 
     return this.repos.campaigns.create({
       name: input.name,
@@ -278,18 +281,27 @@ export class CampaignService {
 
   /**
    * Changes the fields sent (API v1), the template included; null clears an
-   * optional one. With `dryRun` nothing is stored: the result is null.
+   * optional one. With `dryRun` nothing is stored: the result is the check,
+   * with warnings for the trigger as it would be after the change.
    */
   async updateFromApi(
     caller: Caller,
     campaignId: number,
     rawInput: unknown,
     { dryRun = false }: { dryRun?: boolean } = {},
-  ): Promise<Campaign | null> {
+  ): Promise<Campaign | ApiValidationResult> {
     const campaign = await this.getTriggerFor(caller, campaignId, "write");
     const input = parseApiInput(ApiUpdateTriggerSchema, rawInput);
     await this.requireApiTemplates(campaign.projectId, input.templateId, input.localeTemplates);
-    if (dryRun) return null;
+    if (dryRun) {
+      const locales = input.localeTemplates !== undefined ? input.localeTemplates : campaign.localeTemplates;
+      const templates = await this.projectTemplates(campaign.projectId, [
+        input.templateId ?? campaign.templateId,
+        ...Object.values(locales ?? {}),
+      ]);
+      const schema = input.variablesSchema !== undefined ? input.variablesSchema : campaign.variablesSchema;
+      return { valid: true, warnings: triggerVariableWarnings(templates, schema as Record<string, unknown> | null) };
+    }
 
     const updated = await this.repos.campaigns.update(campaignId, {
       name: input.name,
@@ -318,16 +330,19 @@ export class CampaignService {
     projectId: number,
     templateId: number | undefined,
     localeTemplates: Record<string, number> | null | undefined,
-  ): Promise<void> {
+  ): Promise<EmailTemplate[]> {
     const named: Array<[string, number]> = [
       ...(templateId !== undefined ? [["templateId", templateId] as [string, number]] : []),
       ...Object.entries(localeTemplates ?? {}).map(([locale, id]) => [`localeTemplates.${locale}`, id] as [string, number]),
     ];
     const issues = [];
+    const found: EmailTemplate[] = [];
     for (const [path, id] of named) {
       const template = await this.repos.templates.findById(id);
       if (!template || template.projectId !== projectId) {
         issues.push({ path, code: "not_found", message: `No template ${id} in this workspace.` });
+      } else {
+        found.push(template);
       }
     }
     if (issues.length > 0) {
@@ -337,6 +352,17 @@ export class CampaignService {
         "Use the id of a template in this workspace: GET /api/v1/templates lists them.",
       );
     }
+    return found;
+  }
+
+  /** The project's templates among `ids`; one that is gone is skipped (a check only reads them). */
+  private async projectTemplates(projectId: number, ids: number[]): Promise<EmailTemplate[]> {
+    const found: EmailTemplate[] = [];
+    for (const id of new Set(ids)) {
+      const template = await this.repos.templates.findById(id);
+      if (template && template.projectId === projectId) found.push(template);
+    }
+    return found;
   }
 
   /**
