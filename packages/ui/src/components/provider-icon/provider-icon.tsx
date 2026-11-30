@@ -15,6 +15,7 @@ const MONOGRAMS: Record<string, string> = {
   CLOUDFLARE: "CF",
   GROUNDMAIL: "GM",
   MAILTRAP: "MT",
+  TENEO: "TN",
 };
 
 /** The letters for a provider type: its own, or the first two of an unknown type. */

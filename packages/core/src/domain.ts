@@ -324,6 +324,7 @@ export type EmailProviderType =
   | "CLOUDFLARE"
   | "GROUNDMAIL"
   | "MAILTRAP"
+  | "TENEO"
   | "SMTP";
 
 export interface EmailProvider {

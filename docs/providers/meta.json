@@ -9,6 +9,7 @@
     "cloudflare",
     "groundmail",
     "mailtrap",
+    "teneo",
     "smtp"
   ]
 }
