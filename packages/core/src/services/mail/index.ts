@@ -10,6 +10,7 @@ import { MailjetMailer } from "./mailjetMailer";
 import { CloudflareMailer } from "./cloudflareMailer";
 import { GroundmailMailer } from "./groundmailMailer";
 import { MailtrapMailer } from "./mailtrapMailer";
+import { TeneoMailer } from "./teneoMailer";
 import { SmtpMailer } from "./smtpMailer";
 import { allowAllOutbound, type OutboundPolicy } from "../../outbound";
 
@@ -98,6 +99,14 @@ export class MailerFactory {
         return new MailtrapMailer(apiKey);
       }
 
+      case "TENEO": {
+        const { username, password } = provider.config || {};
+        if (!username || !password) {
+          throw new Error("Teneo username and password are required in provider config");
+        }
+        return new TeneoMailer({ username, password });
+      }
+
       case "SMTP": {
         const { host, port, encryption, username, password } =
           provider.config || {};
@@ -133,10 +142,12 @@ export { MailjetMailer, parseMailjetAddress } from "./mailjetMailer";
 export { CloudflareMailer, parseCloudflareAddress, CLOUDFLARE_ACCOUNT_ID } from "./cloudflareMailer";
 export { GroundmailMailer, groundmailCategory } from "./groundmailMailer";
 export { MailtrapMailer, parseMailtrapAddress } from "./mailtrapMailer";
+export { TeneoMailer, TENEO_SMTP_HOST, TENEO_SMTP_PORT } from "./teneoMailer";
 export { SmtpMailer } from "./smtpMailer";
 export type { MailgunConfig } from "./mailgunMailer";
 export type { SesConfig } from "./sesMailer";
 export type { SendGridConfig } from "./sendgridMailer";
 export type { MailjetConfig } from "./mailjetMailer";
 export type { CloudflareConfig } from "./cloudflareMailer";
+export type { TeneoConfig } from "./teneoMailer";
 export type { SmtpConfig, SmtpEncryption } from "./smtpMailer";

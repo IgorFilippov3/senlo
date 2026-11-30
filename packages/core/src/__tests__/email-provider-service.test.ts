@@ -70,6 +70,12 @@ describe("buildProviderConfig", () => {
     expect(buildProviderConfig({ name: "x", type: "MAILTRAP" })).toEqual({
       fieldErrors: { apiKey: ["Mailtrap API token is required"] },
     });
+    expect(buildProviderConfig({ name: "x", type: "TENEO" })).toEqual({
+      fieldErrors: { username: ["Teneo username is required"], password: ["Teneo password is required"] },
+    });
+    expect(buildProviderConfig({ name: "x", type: "TENEO", username: "u@tlsrelay.teneo.be" })).toEqual({
+      fieldErrors: { password: ["Teneo password is required"] },
+    });
     expect(buildProviderConfig({ name: "x", type: "SMTP", host: "h" })).toEqual({
       fieldErrors: { port: ["SMTP port is required"] },
     });
@@ -87,6 +93,10 @@ describe("buildProviderConfig", () => {
     });
     expect(buildProviderConfig({ name: "x", type: "MAILTRAP", apiKey: "mt_k" })).toEqual({
       config: { apiKey: "mt_k" },
+    });
+    // No host, port or encryption: they are fixed in the mailer.
+    expect(buildProviderConfig({ name: "x", type: "TENEO", username: "u@tlsrelay.teneo.be", password: "p" })).toEqual({
+      config: { username: "u@tlsrelay.teneo.be", password: "p" },
     });
     expect(buildProviderConfig({ name: "x", type: "SMTP", host: "h", port: 25 })).toEqual({
       config: { host: "h", port: 25, encryption: "starttls", username: "", password: "" },
@@ -173,6 +183,9 @@ describe("mergeProviderConfig", () => {
     const mt = provider({ type: "MAILTRAP", config: { apiKey: "mt_old" } });
     expect(mergeProviderConfig(mt, { name: "renamed", apiKey: "" })).toEqual({ apiKey: "mt_old" });
     expect(mergeProviderConfig(mt, { apiKey: "mt_new" })).toEqual({ apiKey: "mt_new" });
+    const tn = provider({ type: "TENEO", config: { username: "u@tlsrelay.teneo.be", password: "old" } });
+    expect(mergeProviderConfig(tn, { name: "renamed", password: "" })).toEqual({ username: "u@tlsrelay.teneo.be", password: "old" });
+    expect(mergeProviderConfig(tn, { username: "", password: "new" })).toEqual({ username: "u@tlsrelay.teneo.be", password: "new" });
   });
 
   it("keeps the webhook secret on an empty field and clears it only on request", () => {
@@ -197,11 +210,20 @@ describe("toPublicEmailProvider", () => {
     const resend = toPublicEmailProvider(provider({ config: { apiKey: "re_1", webhook_secret: "" } }));
     expect(resend.config).toEqual({});
     expect(resend.secretsSet).toEqual(["apiKey"]);
+    const teneo = provider({ type: "TENEO", config: { username: "u@tlsrelay.teneo.be", password: "p" } });
+    expect(toPublicEmailProvider(teneo)).toMatchObject({
+      config: { username: "u@tlsrelay.teneo.be" },
+      secretsSet: ["password"],
+    });
   });
 
   it("uses the new type's fields when the type changes", () => {
     const merged = mergeProviderConfig(provider(), { type: "POSTMARK", serverToken: "t", apiKey: "ignored" });
     expect(merged).toEqual({ apiKey: "re_1", webhook_secret: "w", serverToken: "t" });
+    // Keys of the old type stay in the stored config; the Teneo mailer reads only the login.
+    expect(mergeProviderConfig(provider(), { type: "TENEO", username: "u@tlsrelay.teneo.be", password: "p" })).toEqual({
+      apiKey: "re_1", webhook_secret: "w", username: "u@tlsrelay.teneo.be", password: "p",
+    });
   });
 });
 

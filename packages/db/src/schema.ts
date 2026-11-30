@@ -117,6 +117,7 @@ export const emailProviderTypeEnum = pgEnum("email_provider_type", [
   "CLOUDFLARE",
   "GROUNDMAIL",
   "MAILTRAP",
+  "TENEO",
 ]);
 
 /**
