@@ -542,6 +542,28 @@ export function EmailProviderDialog({
           </>
         )}
 
+        {type === "TENEO" && (
+          <>
+            <FormField
+              label="Username"
+              required
+              hint="The full username of a relay account, including @tlsrelay.teneo.be. It is on the Relay accounts page of the Teneo console."
+            >
+              <Input name="username" defaultValue={text("username")} placeholder="mailclass-orders@tlsrelay.teneo.be" required />
+            </FormField>
+            {secret(
+              "password",
+              "password",
+              "Password",
+              "The relay account's password. Teneo shows it once, when the account is created or the password is rotated",
+              "••••••••",
+            )}
+            <p className="text-sm text-zinc-600">
+              Senlo connects to tlsrelay.teneo.be on port 587 with STARTTLS; there is nothing else to set.
+            </p>
+          </>
+        )}
+
         {type === "SMTP" && (
           <>
             <FormField label="Host" required hint="Hostname of your mail server">

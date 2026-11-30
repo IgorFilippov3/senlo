@@ -119,6 +119,7 @@ export const emailProviderTypeEnum = pgEnum("email_provider_type", [
   "MAILTRAP",
   // The first type of another channel: SMS. The enum's name is from when email was the only one.
   "TWILIO",
+  "TENEO",
 ]);
 
 /**
