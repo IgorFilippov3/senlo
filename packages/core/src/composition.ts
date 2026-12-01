@@ -6,6 +6,7 @@ import type { Queue } from "bullmq";
 import { AccessGuard, ownerAccessPolicy, type AccessPolicy } from "./access";
 import type { MailSettings } from "./config";
 import { ServiceHooks, type AuditLog, type QuotaPolicy, type RetentionPolicy, type UsageMeter } from "./hooks";
+import type { BearerTokenVerifier } from "./api-principal";
 import { allowAllOutbound, type OutboundPolicy } from "./outbound";
 import { fixedBaseUrl, type ResolveBaseUrl } from "./base-url";
 import { consoleLogger, type Logger } from "./logger";
@@ -141,6 +142,7 @@ export function createServices({
   retention,
   resolveBaseUrl = fixedBaseUrl(settings.appUrl),
   outbound = allowAllOutbound,
+  tokenVerifiers = [],
 }: {
   repositories: Repositories;
   queues: ServiceQueues;
@@ -168,6 +170,8 @@ export function createServices({
   resolveBaseUrl?: ResolveBaseUrl;
   /** Where user-entered addresses (API condition URL, SMTP host) may go. Default: anywhere, as self-hosted. */
   outbound?: OutboundPolicy;
+  /** Bearer tokens API v1 accepts besides API keys (the managed host's OAuth tokens). Default: keys only. */
+  tokenVerifiers?: readonly BearerTokenVerifier[];
 }): Services {
   const guard = new AccessGuard(r.projects, access, r.users);
   const hooks = new ServiceHooks({ usage, quota, audit, retention }, logger);
@@ -208,7 +212,7 @@ export function createServices({
     events: new EventIngestionService(r.contacts, r.contactEvents, audience, automation),
     aiDesign: new AiDesignService(r.projects, r.aiProviders, undefined, guard),
     aiProvider: new AiProviderService(r.aiProviders, guard, hooks),
-    auth: new AuthService(r.apiKeys, r.projects),
+    auth: new AuthService(r.apiKeys, r.projects, tokenVerifiers),
     campaign: new CampaignService(r, guard),
     dashboard: new DashboardService(r.dashboard, r.projects, guard),
     emailProvider: new EmailProviderService(r.providers, guard, hooks, r.projects, checkProviderKey(outbound)),

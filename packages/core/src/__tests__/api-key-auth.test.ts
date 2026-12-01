@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { AuthService } from "../services/authService";
-import { NotFoundError } from "../errors";
+import { NotFoundError, UnauthorizedError } from "../errors";
+import type { ApiPrincipal, BearerRequest, BearerTokenVerifier } from "../api-principal";
 import { apiKeyPrefix, generateApiKey, hashApiKey } from "../api-key";
 import type { ApiKey } from "../domain";
 
@@ -58,10 +59,24 @@ describe("AuthService.validateApiKey", () => {
   });
 });
 
+/** A request with the given client label and headers. */
+const request = (client: string | null = null, headers: Record<string, string> = {}): BearerRequest => ({
+  client,
+  header: (name) => headers[name.toLowerCase()] ?? null,
+});
+
+const oauthPrincipal: ApiPrincipal = {
+  projectId: 1,
+  permissions: ["manage"],
+  source: "oauth",
+  actor: { userId: "user_1" },
+  client: "mcp/0.2.0",
+};
+
 describe("AuthService.resolvePrincipal", () => {
   it("turns a key into a principal of its project, with its permissions and the client label", async () => {
     const service = new AuthService(repo(), projects);
-    expect(await service.resolvePrincipal("snl_newnewnew", "mcp/1.0.0")).toEqual({
+    expect(await service.resolvePrincipal("snl_newnewnew", request("mcp/1.0.0"))).toEqual({
       projectId: 1,
       permissions: ["send", "manage"],
       source: "api_key",
@@ -71,7 +86,44 @@ describe("AuthService.resolvePrincipal", () => {
   });
 
   it("returns null for an unknown key", async () => {
-    expect(await new AuthService(repo(), projects).resolvePrincipal("snl_nope", null)).toBeNull();
+    expect(await new AuthService(repo(), projects).resolvePrincipal("snl_nope", request())).toBeNull();
+  });
+
+  it("asks the host's verifiers, in order, for a token that is no key, with the request", async () => {
+    const first = vi.fn<BearerTokenVerifier>(async () => null);
+    const second = vi.fn<BearerTokenVerifier>(async (_token, req) =>
+      req.header("Senlo-Mcp-Secret") === "s" ? { ...oauthPrincipal, client: req.client } : null,
+    );
+    const service = new AuthService(repo(), projects, [first, second]);
+    const req = request("mcp/0.2.0", { "senlo-mcp-secret": "s" });
+    expect(await service.resolvePrincipal("eyJ.jwt.sig", req)).toEqual(oauthPrincipal);
+    expect(first).toHaveBeenCalledWith("eyJ.jwt.sig", req);
+    expect(second).toHaveBeenCalledTimes(1);
+  });
+
+  it("never asks the verifiers when the token is a key", async () => {
+    const verifier = vi.fn<BearerTokenVerifier>(async () => oauthPrincipal);
+    const principal = await new AuthService(repo(), projects, [verifier]).resolvePrincipal("snl_newnewnew", request());
+    expect(principal?.source).toBe("api_key");
+    expect(verifier).not.toHaveBeenCalled();
+  });
+
+  it("returns null when no verifier takes the token", async () => {
+    const service = new AuthService(repo(), projects, [async () => null]);
+    expect(await service.resolvePrincipal("eyJ.jwt.sig", request())).toBeNull();
+  });
+
+  it("lets a verifier refuse a token with its own error", async () => {
+    const refuse: BearerTokenVerifier = async () => {
+      throw new UnauthorizedError("The access token has expired.", "Reconnect.");
+    };
+    const second = vi.fn<BearerTokenVerifier>(async () => oauthPrincipal);
+    const service = new AuthService(repo(), projects, [refuse, second]);
+    await expect(service.resolvePrincipal("eyJ.jwt.sig", request())).rejects.toMatchObject({
+      code: "UNAUTHORIZED",
+      hint: "Reconnect.",
+    });
+    expect(second).not.toHaveBeenCalled();
   });
 });
 

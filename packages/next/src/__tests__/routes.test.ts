@@ -4,7 +4,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
-import { NotFoundError } from "@senlo/core";
+import { ForbiddenError, NotFoundError, UnauthorizedError, type BearerRequest } from "@senlo/core";
 import type { SenloHost } from "../host";
 import type { SenloRateLimit } from "../rate-limit";
 import { createSenloRoutes } from "../routes";
@@ -419,8 +419,8 @@ describe("API v1", () => {
   };
 
   function v1Host(overrides: Partial<SenloHost> = {}, p: unknown = principal) {
-    const resolvePrincipal = vi.fn(async (token: string, client: string | null) =>
-      token === "snl_good" ? { ...(p as object), client } : null,
+    const resolvePrincipal = vi.fn(async (token: string, request: BearerRequest) =>
+      token === "snl_good" ? { ...(p as object), client: request.client } : null,
     );
     const describePrincipal = vi.fn(async () => me);
     return {
@@ -442,7 +442,7 @@ describe("API v1", () => {
     expect(await response.json()).toEqual({
       data: { ...me, instance: { edition: "self-hosted", apiVersion: "v1" } },
     });
-    expect(resolvePrincipal).toHaveBeenCalledWith("snl_good", "mcp/1.0.0");
+    expect(resolvePrincipal).toHaveBeenCalledWith("snl_good", expect.objectContaining({ client: "mcp/1.0.0" }));
     expect(logger.info).toHaveBeenCalledWith("API v1 getMe", { requestId, projectId: 7, client: "mcp/1.0.0" });
   });
 
@@ -464,6 +464,42 @@ describe("API v1", () => {
     }
     expect(rateLimit.limitRequest).toHaveBeenCalledWith(expect.anything(), "apiAuthFailure");
     expect(rateLimit.limitRequest).not.toHaveBeenCalledWith(expect.anything(), "apiV1", expect.anything());
+  });
+
+  it("passes the request's headers to the token check", async () => {
+    const { routes, resolvePrincipal } = v1Host();
+    await routes.v1Me.GET(
+      new NextRequest("http://localhost/api/v1/me", { headers: { ...bearer, "Senlo-Mcp-Secret": "shared" } }),
+    );
+    const request = resolvePrincipal.mock.calls[0]![1];
+    expect(request.header("senlo-mcp-secret")).toBe("shared");
+    expect(request.header("X-Missing")).toBeNull();
+  });
+
+  it("answers a token check's own refusal with its message and hint, counted per IP", async () => {
+    const resolvePrincipal = vi.fn(async () => {
+      throw new UnauthorizedError("The access token has expired.", "Reconnect Senlo in your AI app.");
+    });
+    const { routes, rateLimit } = fakeHost({ auth: { resolvePrincipal, describePrincipal: vi.fn() } });
+    const response = await routes.v1Me.GET(new NextRequest("http://localhost/api/v1/me", { headers: bearer }));
+    expect(response.status).toBe(401);
+    expect((await response.json()).error).toMatchObject({
+      code: "UNAUTHORIZED",
+      message: "The access token has expired.",
+      hint: "Reconnect Senlo in your AI app.",
+    });
+    expect(rateLimit.limitRequest).toHaveBeenCalledWith(expect.anything(), "apiAuthFailure");
+  });
+
+  it("answers a token check's 403 as is, without counting a failed sign-in", async () => {
+    const resolvePrincipal = vi.fn(async () => {
+      throw new ForbiddenError("Workspace", "You no longer have access to this workspace.", "Ask for the editor role.");
+    });
+    const { routes, rateLimit } = fakeHost({ auth: { resolvePrincipal, describePrincipal: vi.fn() } });
+    const response = await routes.v1Me.GET(new NextRequest("http://localhost/api/v1/me", { headers: bearer }));
+    expect(response.status).toBe(403);
+    expect((await response.json()).error).toMatchObject({ code: "FORBIDDEN", hint: "Ask for the editor role." });
+    expect(rateLimit.limitRequest).not.toHaveBeenCalledWith(expect.anything(), "apiAuthFailure");
   });
 
   it("limits per key, not per IP", async () => {

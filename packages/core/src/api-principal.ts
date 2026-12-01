@@ -42,6 +42,24 @@ export interface ApiPrincipal {
   client: string | null;
 }
 
+/** What a token verifier may read from the request besides the token. */
+export interface BearerRequest {
+  /** The `Senlo-Client` label (`clientLabel`), for the principal. */
+  client: string | null;
+  /** A request header, by case-insensitive name; null when absent. */
+  header(name: string): string | null;
+}
+
+/**
+ * A host's extra way to turn a bearer token into a principal, next to API
+ * keys (the managed host checks OAuth access tokens with one). Contract:
+ * - a principal: the token is accepted;
+ * - null: not this verifier's kind of token, the next one is asked;
+ * - throws an `AppError` (`UnauthorizedError`, `ForbiddenError`): the token
+ *   is of its kind but refused, and the caller gets that message and hint.
+ */
+export type BearerTokenVerifier = (token: string, request: BearerRequest) => Promise<ApiPrincipal | null>;
+
 /** Longest `Senlo-Client` value kept; longer ones are cut. */
 export const MAX_CLIENT_LABEL_LENGTH = 100;
 

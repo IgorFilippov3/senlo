@@ -1,5 +1,5 @@
 import { hashApiKey } from "../api-key";
-import { principalFromApiKey, type ApiPrincipal } from "../api-principal";
+import { principalFromApiKey, type ApiPrincipal, type BearerRequest, type BearerTokenVerifier } from "../api-principal";
 import type { ApiMe } from "../api-v1/schemas";
 import { NotFoundError } from "../errors";
 import { IApiKeyRepository, IProjectRepository } from "../ports";
@@ -9,16 +9,24 @@ export class AuthService {
   constructor(
     private readonly apiKeyRepo: IApiKeyRepository,
     private readonly projects: Pick<IProjectRepository, "findById">,
+    /** The host's other token kinds (OAuth), asked in order after API keys. */
+    private readonly verifiers: readonly BearerTokenVerifier[] = [],
   ) {}
 
   /**
-   * The principal behind a bearer token, or null when the token is no key.
-   * `client` is the request's `Senlo-Client` label (`clientLabel`). OAuth
-   * tokens will be resolved here too, so routes never look at the token.
+   * The principal behind a bearer token, or null when nothing accepts it.
+   * An API key first; then each of the host's verifiers, which may also
+   * throw to refuse a token of their kind with their own message. Routes
+   * never look at the token.
    */
-  async resolvePrincipal(token: string, client: string | null): Promise<ApiPrincipal | null> {
+  async resolvePrincipal(token: string, request: BearerRequest): Promise<ApiPrincipal | null> {
     const apiKey = await this.validateApiKey(token);
-    return apiKey ? principalFromApiKey(apiKey, client) : null;
+    if (apiKey) return principalFromApiKey(apiKey, request.client);
+    for (const verify of this.verifiers) {
+      const principal = await verify(token, request);
+      if (principal) return principal;
+    }
+    return null;
   }
 
   /** What `GET /api/v1/me` shows, except the instance, which only the host knows. */

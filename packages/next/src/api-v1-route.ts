@@ -103,13 +103,24 @@ export function createV1Route(host: SenloHost) {
       let idempotencyId: number | null = null;
       try {
         const token = bearerToken(req.headers.get("Authorization"));
-        principal = token
-          ? await services().auth.resolvePrincipal(token, clientLabel(req.headers.get("Senlo-Client")))
-          : null;
+        // A verifier may refuse a token with its own 401 (an expired OAuth
+        // token); that counts as a failed sign-in, limited per IP like a bad key.
+        let refused: UnauthorizedError | null = null;
+        if (token) {
+          try {
+            principal = await services().auth.resolvePrincipal(token, {
+              client: clientLabel(req.headers.get("Senlo-Client")),
+              header: (name) => req.headers.get(name),
+            });
+          } catch (error) {
+            if (!(error instanceof UnauthorizedError)) throw error;
+            refused = error;
+          }
+        }
         if (!principal) {
           const limited = await host.rateLimit.limitRequest(req, "apiAuthFailure");
           if (limited) return limitedResponse(limited, requestId);
-          throw new UnauthorizedError(token ? "Invalid API key." : "Missing or malformed Authorization header.");
+          throw refused ?? new UnauthorizedError(token ? "Invalid API key." : "Missing or malformed Authorization header.");
         }
 
         const limited = await host.rateLimit.limitRequest(req, "apiV1", principalCaller(principal));

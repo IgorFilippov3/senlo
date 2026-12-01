@@ -159,8 +159,8 @@ export class NotFoundError extends AppError {
  * already see; anything they may not read fails with `NotFoundError`.
  */
 export class ForbiddenError extends AppError {
-  constructor(resource: string, message = `You can view this ${resource.toLowerCase()} but not change it`) {
-    super("FORBIDDEN", message, { resource }, 403);
+  constructor(resource: string, message = `You can view this ${resource.toLowerCase()} but not change it`, hint?: string) {
+    super("FORBIDDEN", message, { resource }, 403, hint);
     this.name = "ForbiddenError";
   }
 }
@@ -253,8 +253,8 @@ export class IdempotencyInProgressError extends AppError {
 }
 
 export class UnauthorizedError extends AppError {
-  constructor(message = "Unauthorized") {
-    super("UNAUTHORIZED", message, undefined, 401);
+  constructor(message = "Unauthorized", hint?: string) {
+    super("UNAUTHORIZED", message, undefined, 401, hint);
     this.name = "UnauthorizedError";
   }
 }
