@@ -7,6 +7,7 @@ import { API_PERMISSIONS } from "../api-principal";
 import { emailDesignDocumentSchema } from "../emailDesign";
 import type { EmailTemplate } from "../emailTemplate";
 import type { Campaign, Workflow, WorkflowRunDetail } from "../domain";
+import type { ProjectEventSummary } from "../services/workflowService";
 
 /**
  * Request and response shapes of API v1. The routes answer with these and
@@ -167,6 +168,13 @@ export type ApiTemplateSummary = z.infer<typeof ApiTemplateSummarySchema>;
 export const ApiTemplateSchema = ApiTemplateSummarySchema.extend({ design: ApiDesignDocSchema });
 export type ApiTemplate = z.infer<typeof ApiTemplateSchema>;
 
+const warningsField = z
+  .array(z.string())
+  .describe("Not errors: things that saved but are probably wrong. Fix them, or tell the user.");
+
+/** A template as a create or change answers it: with what is probably wrong in its design. */
+export const ApiTemplateWriteSchema = ApiTemplateSchema.extend({ warnings: warningsField });
+
 export const ApiTemplatePreviewSchema = z.object({
   subject: z.string().describe("The subject with variables filled in."),
   html: z.string(),
@@ -184,6 +192,27 @@ export const ApiValidationResultSchema = z.object({
   valid: z.literal(true),
   warnings: z.array(z.string()).describe("Not errors: things that are probably wrong but would save."),
 });
+
+// ------------------------------------------------------------------- events
+
+export const ApiEventSchema = z.object({
+  name: z.string().describe("What POST /api/events takes as event, and what a trigger step, wait or goal names."),
+  system: z.boolean().describe("One of Senlo's system events (contact_added, contact_updated, tag_added): listed even before one comes."),
+  count: z.number().int().describe("How many the workspace's event log has (it keeps the log retention)."),
+  lastSeenAt: isoDate.nullable(),
+  fields: z.array(z.string()).describe("Top-level payload fields of the latest events of this name: what {{event.<field>}} can read."),
+});
+export type ApiEvent = z.infer<typeof ApiEventSchema>;
+
+export function toApiEvent(e: ProjectEventSummary): ApiEvent {
+  return {
+    name: e.name,
+    system: e.system,
+    count: e.count,
+    lastSeenAt: e.lastSeenAt ? new Date(e.lastSeenAt).toISOString() : null,
+    fields: e.fields,
+  };
+}
 export type ApiValidationResult = z.infer<typeof ApiValidationResultSchema>;
 
 /** Request bodies as the spec shows them: the same fields, the design named rather than spelled out. */
@@ -315,6 +344,9 @@ export const ApiAutomationExportSchema = z
   .describe("An automation export: { format: \"senlo.workflow\", version: 1, name, description?, settings, nodes, edges }. Email steps name their trigger in data.emailRef.");
 
 export const ApiAutomationWithExportSchema = ApiAutomationSchema.extend({ workflow: ApiAutomationExportSchema });
+
+/** An automation as a create or replace answers it: with what is probably wrong in it. */
+export const ApiAutomationWriteSchema = ApiAutomationWithExportSchema.extend({ warnings: warningsField });
 
 /** `POST /api/v1/automations` and `PUT /api/v1/automations/{id}`, as the spec shows them. */
 export const ApiImportAutomationDocSchema = z.object({

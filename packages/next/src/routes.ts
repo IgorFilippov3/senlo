@@ -8,6 +8,7 @@ import {
   clientLabel,
   logError,
   principalFromApiKey,
+  templateDesignWarnings,
   type ApiPermission,
   type ApiPrincipal,
 } from "@senlo/core";
@@ -17,6 +18,7 @@ import {
   parsePageQuery,
   toApiAutomation,
   toApiAutomationRun,
+  toApiEvent,
   toApiTrigger,
   toApiTemplate,
   toApiTemplateSummary,
@@ -132,6 +134,10 @@ export function createSenloRoutes(host: SenloHost) {
   const v1Route = createV1Route(host);
 
   /** An automation as API v1 shows one: the record and its export. */
+  /** The design a template request sent, if any: what a dry run's warnings are about. */
+  const designOf = (body: unknown): unknown =>
+    body !== null && typeof body === "object" ? (body as { design?: unknown }).design : undefined;
+
   const automationWithExport = async (principal: ApiPrincipal, id: number) => {
     const workflow = await services().workflow.requireWorkflow(principal, id, "read");
     return { ...toApiAutomation(workflow), workflow: await services().workflow.exportWorkflow(principal, id) };
@@ -175,8 +181,9 @@ export function createSenloRoutes(host: SenloHost) {
       POST: v1Route("createTemplate", { permission: "manage", idempotent: true }, async ({ principal, req, body }) => {
         const dryRun = isDryRun(req);
         const created = await services().template.createFromApi(principal, principal.projectId, body, { dryRun });
-        if (!created) return { data: { valid: true, warnings: [] } };
-        return { data: toApiTemplate(created, created.designJson), status: 201 };
+        const warnings = templateDesignWarnings(created ? created.designJson : designOf(body));
+        if (!created) return { data: { valid: true, warnings } };
+        return { data: { ...toApiTemplate(created, created.designJson), warnings }, status: 201 };
       }),
     },
 
@@ -189,8 +196,10 @@ export function createSenloRoutes(host: SenloHost) {
       PATCH: v1Route<{ id: string }>("updateTemplate", { permission: "manage" }, async ({ principal, params, req, body }) => {
         const id = pathId(params.id, "Template");
         const updated = await services().template.updateFromApi(principal, id, body, { dryRun: isDryRun(req) });
-        if (!updated) return { data: { valid: true, warnings: [] } };
-        return { data: toApiTemplate(updated, updated.designJson) };
+        // A dry run checks the design it was sent; without one there is nothing new to warn about.
+        const warnings = templateDesignWarnings(updated ? updated.designJson : designOf(body));
+        if (!updated) return { data: { valid: true, warnings } };
+        return { data: { ...toApiTemplate(updated, updated.designJson), warnings } };
       }),
     },
 
@@ -258,11 +267,11 @@ export function createSenloRoutes(host: SenloHost) {
         return { data: { items: page.items.map(toApiAutomation), nextCursor: page.nextCursor } };
       }),
       POST: v1Route("createAutomation", { permission: "manage", idempotent: true }, async ({ principal, req, body }) => {
-        const created = await services().workflow.createFromApi(principal, principal.projectId, body, {
+        const { workflow: created, warnings } = await services().workflow.createFromApi(principal, principal.projectId, body, {
           dryRun: isDryRun(req),
         });
-        if (!created) return { data: { valid: true, warnings: [] } };
-        return { data: await automationWithExport(principal, created.id), status: 201 };
+        if (!created) return { data: { valid: true, warnings } };
+        return { data: { ...(await automationWithExport(principal, created.id)), warnings }, status: 201 };
       }),
     },
 
@@ -273,9 +282,11 @@ export function createSenloRoutes(host: SenloHost) {
       })),
       PUT: v1Route<{ id: string }>("replaceAutomation", { permission: "manage" }, async ({ principal, params, req, body }) => {
         const id = pathId(params.id, "Automation");
-        const replaced = await services().workflow.replaceFromApi(principal, id, body, { dryRun: isDryRun(req) });
-        if (!replaced) return { data: { valid: true, warnings: [] } };
-        return { data: await automationWithExport(principal, id) };
+        const { workflow: replaced, warnings } = await services().workflow.replaceFromApi(principal, id, body, {
+          dryRun: isDryRun(req),
+        });
+        if (!replaced) return { data: { valid: true, warnings } };
+        return { data: { ...(await automationWithExport(principal, id)), warnings } };
       }),
     },
 
@@ -303,6 +314,13 @@ export function createSenloRoutes(host: SenloHost) {
           status: 201,
         }),
       ),
+    },
+
+    /** `GET /api/v1/events`: the events the project gets, with their payload fields, for naming them in automations. */
+    v1Events: {
+      GET: v1Route("listEvents", { permission: "manage" }, async ({ principal }) => ({
+        data: { items: (await services().workflow.listEvents(principal, principal.projectId)).map(toApiEvent) },
+      })),
     },
 
     /** `GET /api/v1/automation-runs/[id]`: a run and its steps, to see how a test went. */
@@ -357,7 +375,7 @@ export function createSenloRoutes(host: SenloHost) {
     /** `POST /api/workflows`: create a draft automation from an export (D9). */
     workflows: {
       POST: apiRoute("manage", "Workflow import", "Workflow created via API", async (projectId, body, _req, principal) => {
-        const workflow = (await services().workflow.createFromApi(principal, projectId, body))!;
+        const workflow = (await services().workflow.createFromApi(principal, projectId, body)).workflow!;
         return {
           response: deprecated(
             NextResponse.json({ success: true, data: { id: workflow.id, status: workflow.status } }, { status: 201 }),

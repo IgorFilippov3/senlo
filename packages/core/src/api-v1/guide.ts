@@ -22,7 +22,7 @@ extendZodWithOpenApi(z);
  */
 
 /** Bumped when the guide changes in a way a client may want to notice. */
-export const API_GUIDE_VERSION = 4;
+export const API_GUIDE_VERSION = 5;
 
 export const AUTOMATION_STEP_TYPES: Array<{ type: string; summary: string; data: string }> = [
   {
@@ -154,6 +154,14 @@ Use an \`Idempotency-Key\` on every create, so a retry never makes a second copy
 
 Templates and triggers are never published: a trigger sends as soon as it exists, and a template or trigger \`status\` such as \`DRAFT\` does not stop it. Do not tell the user to publish them. Only automations go live.
 
+## Ask before you guess
+
+When the request leaves open what the build depends on (event names, payload fields and their values, links, who gets the email, timings), ask those questions and wait for the answers before you create anything. Never take a missing answer as a yes. If the user tells you to go ahead without answering, build it, and end your answer with every assumption you made (each event name, field, value, link and timing you chose), so the user can check them one by one. Do the checks you said you would do, or say plainly that you did not.
+
+## Warnings
+
+Creating or changing a template or an automation (and its \`?dryRun=true\`) answers \`warnings\`: things that save but are probably wrong, such as an event the workspace never got, a field its events never carried, variants of an email with no fallback, or a button to a site's home page. Read every warning. Fix what you can; tell the user about the rest in your answer, in plain words. Do not hide them.
+
 ## Test sends
 
 Test emails and automation test runs go only to allowed addresses, and they are real emails through the user's provider:
@@ -220,6 +228,10 @@ When the user pastes an HTML email to bring into Senlo, do not send the HTML: re
 
 \`{ name, templateId, fromName?, fromEmail?, variablesSchema?, localeTemplates? }\`. \`variablesSchema\` is a JSON object of sample values (\`{ "userName": "Ada", "resetLink": "https://..." }\`), not a type schema: the names become the editor's merge tags and the values fill its preview. \`localeTemplates\` maps a contact locale to another template of the project.
 
+## Events
+
+An automation starts on an event the user's code sends (\`POST /api/events\`). Three names are Senlo's own and change the contact too: \`contact_added\` (Senlo also fires it whenever a contact is created), \`contact_updated\` and \`tag_added\`. \`GET /api/v1/events\` lists the events this workspace gets: each name, how many came, when the last one did, and the top-level fields of its payload. Take event names and fields from there, or from the user's code. A name not on the list has never come: do not invent one. Ask the user what their code sends, or agree on a new name and give them the code that sends it. The same goes for fields (\`{{event.reason}}\`) and their values (\`"too_expensive"\`). The list covers the workspace's log retention.
+
 ## Automations
 
 An automation is exchanged as an export: \`{ "format": "senlo.workflow", "version": 1, "name", "description"?, "settings", "nodes": [{ "id", "type", "data" }], "edges": [{ "id", "source", "target", "sourceHandle" }] }\`.
@@ -227,8 +239,12 @@ An automation is exchanged as an export: \`{ "format": "senlo.workflow", "versio
 - Node ids are yours: short strings unique in the export. On create Senlo gives them new ids; on PUT it keeps the ones the automation already has. Errors name your ids.
 - Email steps (\`action\`) name a trigger with \`data.emailRef\` (its name), or pass \`emails: { "<emailRef>": <trigger id> }\` next to \`workflow\`. Every email must resolve to a trigger of the project.
 - \`condition\` and \`wait_event\` have two outgoing edges, with \`sourceHandle\` \`"yes"\` and \`"no"\`. Every other step has at most one, with \`sourceHandle\` null.
-- \`settings\`: \`kind\` (\`"transactional"\`, default, or \`"lifecycle"\` for marketing mail, which respects unsubscribes), \`goal: { event }\` (a run ends when the contact does it), \`entry: { mode: "once" | "after_exit" | "restart" }\`.
+- \`settings\`: \`kind\` (\`"transactional"\`, default, or \`"lifecycle"\` for marketing mail, which respects unsubscribes), \`goal: { event, filters? }\` (see Goals), \`entry: { mode: "once" | "after_exit" | "restart" }\`.
 - A ConditionGroup is \`{ "op": "and" | "or", "rules": [Rule or ConditionGroup, ...] }\`. A Rule is one of: \`{ "source": "contact" | "event", "path", "operator", "value"? }\`, \`{ "source": "step", "nodeId", "path", "operator", "value"? }\`, \`{ "source": "history", "event", "did": true | false, "withinDays"? }\`, \`{ "source": "email", "nodeId", "state": "opened" | "not_opened" | "clicked" | "not_clicked" }\`. Operators: eq, neq, contains, not_contains, gt, gte, lt, lte, exists, not_exists, in.
+
+**Goals.** When the contact does the goal's event (and its \`filters\` hold), every run of theirs in this automation ends at once, wherever it is: during a delay, a wait or before the next email. So the goal already stops the sequence. Do not also wait for the goal's event with \`wait_event\`, or check it with a \`history\` rule: those steps never change the outcome. Use \`wait_event\` for an event that leads somewhere else in the graph, and a \`history\` rule for what happened before the run started.
+
+**Branches by a value.** When emails or steps differ by a value (\`{{event.reason}}\`), cover the case where it is something else or missing: a row with \`is_not_set\`, text without a condition, or a \`no\` branch that still sends something sensible.
 
 \`stepTypes\` lists every step with its data; \`examples.automations\` are the gallery's automations, each a valid export.
 

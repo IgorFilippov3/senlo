@@ -10,7 +10,7 @@ import {
 import { MAX_API_ISSUES, apiIssues, formatIssuePath, parseApiInput } from "../api-issues";
 import { PermissionRequiredError, ValidationError } from "../errors";
 import { API_V1_OPERATIONS, apiV1OpenApiDocument } from "../api-v1/openapi";
-import { ApiErrorSchema, ApiMeSchema } from "../api-v1/schemas";
+import { ApiErrorSchema, ApiEventSchema, ApiMeSchema, toApiEvent } from "../api-v1/schemas";
 
 describe("ApiPrincipal", () => {
   it("carries the key's own permissions", () => {
@@ -154,6 +154,24 @@ describe("API v1 OpenAPI document", () => {
 
   it("is generated once", () => {
     expect(apiV1OpenApiDocument()).toBe(doc);
+  });
+
+  it("answers creates and changes with warnings, and lists events", () => {
+    for (const [path, method, status] of [
+      ["/api/v1/templates", "post", "201"],
+      ["/api/v1/templates/{id}", "patch", "200"],
+      ["/api/v1/automations", "post", "201"],
+      ["/api/v1/automations/{id}", "put", "200"],
+    ] as const) {
+      expect(JSON.stringify(doc.paths?.[path]?.[method]?.responses?.[status]), `${method} ${path}`).toMatch(/Write"/);
+    }
+    expect(doc.components?.schemas?.AutomationWrite).toBeDefined();
+    expect(JSON.stringify(doc.paths?.["/api/v1/events"]?.get?.responses?.["200"])).toContain("#/components/schemas/Event");
+
+    const event = toApiEvent({ name: "order_paid", system: false, count: 3, lastSeenAt: new Date("2026-12-02T10:00:00Z"), fields: ["total"] });
+    expect(event).toEqual({ name: "order_paid", system: false, count: 3, lastSeenAt: "2026-12-02T10:00:00.000Z", fields: ["total"] });
+    expect(ApiEventSchema.safeParse(event).success).toBe(true);
+    expect(toApiEvent({ name: "tag_added", system: true, count: 0, lastSeenAt: null, fields: [] }).lastSeenAt).toBeNull();
   });
 
   it("schemas accept what the routes send", () => {

@@ -317,6 +317,19 @@ export interface IContactEventRepository {
   recentNames(projectId: number, limit: number): Promise<string[]>;
   /** Top-level payload keys of the project's latest `sample` events named `name`, sorted. */
   payloadKeys(projectId: number, name: string, sample: number): Promise<string[]>;
+  /**
+   * How many events of each name the project has in the log and when the
+   * last one came, most recent first, at most `limit`. With `names`, only
+   * those (a name the log does not have is left out).
+   */
+  eventStats(projectId: number, options: { names?: string[]; limit: number }): Promise<EventStat[]>;
+}
+
+/** One event name in a project's event log (within its retention). */
+export interface EventStat {
+  name: string;
+  count: number;
+  lastSeenAt: Date;
 }
 
 export interface IApiKeyRepository {

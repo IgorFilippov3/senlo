@@ -3,6 +3,7 @@ import { WorkflowService } from "../services/workflowService";
 import { FormValidationError, LimitReachedError, NotFoundError, NotPublishableError, ValidationError } from "../errors";
 import { principalFromApiKey } from "../api-principal";
 import type { Campaign, Project, Workflow, WorkflowGraphSnapshot, WorkflowVersion } from "../domain";
+import type { EmailTemplate } from "../emailTemplate";
 
 const projects = {
   findById: async (id: number) =>
@@ -13,6 +14,7 @@ const campaignRows = {
   101: { id: 101, projectId: 1, name: "Reminder", type: "TRIGGERED" },
   102: { id: 102, projectId: 1, name: "welcome", type: "TRIGGERED" },
   200: { id: 200, projectId: 2, name: "Welcome email", type: "TRIGGERED" },
+  107: { id: 107, projectId: 1, name: "Win-back 2: Offer by reason", type: "TRIGGERED", templateId: 199, localeTemplates: { de: 299 } },
 } as Record<number, Partial<Campaign>>;
 const campaigns = {
   findById: async (id: number) => (campaignRows[id] as Campaign) ?? null,
@@ -71,10 +73,21 @@ function fakes(graph: { nodes?: any[]; edges?: any[] } = {}) {
   const contactEvents = {
     recentNames: vi.fn(async (_projectId: number, _limit: number) => ["trial_started", "invoice.paid"]),
     payloadKeys: vi.fn(async (_projectId: number, name: string, _sample: number) => (name === "trial_started" ? ["plan", "trial_ends_at"] : [])),
+    eventStats: vi.fn(async (_projectId: number, o: { names?: string[]; limit: number }) =>
+      [
+        { name: "trial_started", count: 3, lastSeenAt: new Date("2026-12-01T00:00:00Z") },
+        { name: "invoice.paid", count: 1, lastSeenAt: new Date("2026-11-30T00:00:00Z") },
+        { name: "contact_added", count: 9, lastSeenAt: new Date("2026-11-29T00:00:00Z") },
+      ]
+        .filter((e) => !o.names || o.names.includes(e.name))
+        .slice(0, o.limit),
+    ),
   };
   const contacts = { attributeKeys: vi.fn(async (_projectId: number, _sample: number) => ["company", "plan"]) };
+  const templates = { findById: vi.fn(async (_id: number) => null as EmailTemplate | null) };
   return {
-    service: new WorkflowService({ workflows, projects, campaigns, contactEvents, contacts }),
+    service: new WorkflowService({ workflows, projects, campaigns, contactEvents, contacts, templates }),
+    templates,
     workflows,
     contactEvents,
     contacts,
@@ -451,7 +464,9 @@ describe("export and import", () => {
     await expect(service.createFromApi(agent, 1, { workflow: exp, emails: { "Not here": 200 } })).rejects.toThrow("Trigger 200 not found");
     expect(workflows.create).not.toHaveBeenCalled();
 
-    expect(await service.createFromApi(agent, 1, { workflow: exp, emails: { "Not here": 101 } }, { dryRun: true })).toBeNull();
+    expect(await service.createFromApi(agent, 1, { workflow: exp, emails: { "Not here": 101 } }, { dryRun: true })).toMatchObject({
+      workflow: null,
+    });
     expect(workflows.create).not.toHaveBeenCalled();
     await service.createFromApi(agent, 1, { workflow: exp, emails: { "Not here": 101 } });
     expect(workflows.create).toHaveBeenCalledTimes(1);
@@ -543,7 +558,7 @@ describe("WorkflowService through API v1", () => {
     expect(savedEdges.find((e) => e.targetNodeId === added.id)?.id).not.toBe("e9");
     expect(savedNodes.find((n) => n.id === "h")!.data.headers).toEqual([{ name: "X-Key", sealed: "sealed:k" }]);
     expect(rows.get(10)?.name).toBe("Renamed");
-    expect(result?.name).toBe("Renamed");
+    expect(result.workflow?.name).toBe("Renamed");
   });
 
   it("names a broken step by its id in the export, not the new one", async () => {
@@ -577,7 +592,7 @@ describe("WorkflowService through API v1", () => {
   it("stores nothing on dryRun", async () => {
     const { service, workflows } = fakes({ nodes, edges });
     const exp = await service.exportWorkflow(agent, 10);
-    expect(await service.replaceFromApi(agent, 10, { workflow: exp }, { dryRun: true })).toBeNull();
+    expect(await service.replaceFromApi(agent, 10, { workflow: exp }, { dryRun: true })).toMatchObject({ workflow: null });
     expect(workflows.saveGraph).not.toHaveBeenCalled();
     expect(workflows.update).not.toHaveBeenCalled();
   });
@@ -616,5 +631,115 @@ describe("templates", () => {
     const { service } = fakes();
     await expect(service.createFromTemplate("alice", 1, { templateId: "digest" })).rejects.toBeInstanceOf(NotFoundError);
     await expect(service.createFromTemplate("alice", 2, { templateId: "welcome" })).rejects.toBeInstanceOf(NotFoundError);
+  });
+});
+
+describe("WorkflowService: events and warnings for agents", () => {
+  const agent = principalFromApiKey({ id: 1, projectId: 1, permissions: ["manage"] }, "mcp/0.3.0");
+
+  it("lists Senlo's events first, then the project's custom ones with their fields", async () => {
+    const { service, contactEvents } = fakes();
+    const events = await service.listEvents(agent, 1);
+    expect(events.map((e) => [e.name, e.system, e.count])).toEqual([
+      ["contact_added", true, 9],
+      ["contact_updated", true, 0],
+      ["tag_added", true, 0],
+      ["trial_started", false, 3],
+      ["invoice.paid", false, 1],
+    ]);
+    expect(events.find((e) => e.name === "trial_started")).toMatchObject({
+      fields: ["plan", "trial_ends_at"],
+      lastSeenAt: new Date("2026-12-01T00:00:00Z"),
+    });
+    expect(events.find((e) => e.name === "contact_updated")).toMatchObject({ lastSeenAt: null, fields: [] });
+    expect(contactEvents.payloadKeys).not.toHaveBeenCalledWith(1, "contact_updated", expect.anything());
+    const other = principalFromApiKey({ id: 2, projectId: 2, permissions: ["manage"] }, null);
+    await expect(service.listEvents(other, 1)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  /** An export like the win-back an agent built: a guessed field and goal event, a wait on the goal, an email of variants. */
+  const winBack = {
+    format: "senlo.workflow",
+    version: 1,
+    name: "Win-back",
+    settings: { kind: "lifecycle", goal: { event: "subscription_resumed" } },
+    nodes: [
+      {
+        id: "start",
+        type: "trigger",
+        data: { event: "trial_started", filters: { op: "and", rules: [{ source: "event", path: "reason", operator: "neq", value: "x" }] } },
+      },
+      { id: "offer", type: "action", data: { emailRef: "Win-back 2: Offer by reason" } },
+      { id: "wait", type: "wait_event", data: { event: "subscription_resumed", timeout: { duration: 7, unit: "days" } } },
+      { id: "done", type: "exit", data: {} },
+    ],
+    edges: [
+      { id: "e1", source: "start", target: "offer", sourceHandle: null },
+      { id: "e2", source: "offer", target: "wait", sourceHandle: null },
+      { id: "e3", source: "wait", target: "done", sourceHandle: "yes" },
+    ],
+  };
+  const offerDesign = {
+    version: 4,
+    settings: {},
+    rows: ["too_expensive", "missing_feature"].map((value) => ({
+      id: `r-${value}`,
+      type: "row",
+      settings: {},
+      condition: { variable: "event.reason", operator: "equals", value },
+      columns: [{ id: `c-${value}`, width: 100, blocks: [{ id: `b-${value}`, type: "button", data: { text: "Come back", href: "https://senlo.io" } }] }],
+    })),
+  };
+
+  function withTemplates() {
+    const f = fakes();
+    f.templates.findById.mockImplementation(async (id: number) =>
+      id === 199 || id === 299 ? ({ id, projectId: 1, designJson: offerDesign } as unknown as EmailTemplate) : null,
+    );
+    return f;
+  }
+
+  it("answers a create, dry run or not, with warnings that name the caller's steps", async () => {
+    const { service, workflows, contactEvents, templates } = withTemplates();
+
+    const dry = await service.createFromApi(agent, 1, { workflow: winBack }, { dryRun: true });
+    expect(dry.workflow).toBeNull();
+    expect(workflows.create).not.toHaveBeenCalled();
+
+    const created = await service.createFromApi(agent, 1, { workflow: winBack });
+    expect(created.workflow).toMatchObject({ id: 30 });
+    expect(created.warnings).toEqual(dry.warnings);
+
+    const text = created.warnings.join("\n");
+    expect(text).toContain('The event "subscription_resumed" (step "wait" and the goal) has never come to this workspace');
+    expect(text).toContain('"reason" is read from the event "trial_started" (the trigger\'s filters, the email of step "offer" (template 199) and the email of step "offer" (template 299))');
+    expect(text).toContain('Step "wait" waits for "subscription_resumed", the goal\'s event.');
+    expect(text).toContain('The email of step "offer" (trigger "Win-back 2: Offer by reason", template 199): row "r-too_expensive" or row "r-missing_feature" show only');
+    expect(text).toContain('The email of step "offer" (trigger "Win-back 2: Offer by reason", template 299)');
+    expect(contactEvents.eventStats).toHaveBeenCalledWith(1, { names: ["subscription_resumed", "trial_started"], limit: 2 });
+    // Each call reads the default and the locale template once: a dry run and a create, four in all.
+    expect(templates.findById.mock.calls.map(([id]) => id)).toEqual([199, 299, 199, 299]);
+  });
+
+  it("answers a replace with the same warnings, and none for a clean automation", async () => {
+    const { service } = withTemplates();
+    const replaced = await service.replaceFromApi(agent, 10, { workflow: winBack });
+    expect(replaced.workflow).toMatchObject({ id: 10 });
+    expect(replaced.warnings.length).toBeGreaterThan(0);
+
+    const clean = {
+      ...winBack,
+      settings: {},
+      nodes: [{ id: "start", type: "trigger", data: { event: "trial_started" } }, { id: "done", type: "exit", data: {} }],
+      edges: [{ id: "e1", source: "start", target: "done", sourceHandle: null }],
+    };
+    expect((await service.replaceFromApi(agent, 10, { workflow: clean }, { dryRun: true })).warnings).toEqual([]);
+  });
+
+  it("does not read another project's template for the warnings", async () => {
+    const { service, templates } = fakes();
+    templates.findById.mockResolvedValue({ id: 199, projectId: 2, designJson: offerDesign } as unknown as EmailTemplate);
+    const { warnings } = await service.createFromApi(agent, 1, { workflow: winBack }, { dryRun: true });
+    expect(warnings.join("\n")).not.toContain("The email of step");
   });
 });

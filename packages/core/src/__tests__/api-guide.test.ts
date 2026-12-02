@@ -63,9 +63,26 @@ describe("API v1 guide", () => {
   // Lessons from the first runs through MCP (2026-11-29): each rule below is
   // something an agent got wrong without it.
   it("says templates and triggers are never published, and automations only with the user's go-ahead", () => {
-    expect(guide.version).toBe(4);
+    expect(guide.version).toBe(5);
     expect(guide.guide).toContain("Templates and triggers are never published");
     expect(guide.guide).toContain("only when the user asked for it or agrees");
+  });
+
+  // Lessons from the win-back automation (2026-12-02): guessed events, fields
+  // and links, a goal duplicated by a wait and a history check.
+  it("says to take events from the list, ask before guessing and list the guesses", () => {
+    expect(guide.guide).toContain("## Ask before you guess");
+    expect(guide.guide).toContain("end your answer with every assumption you made");
+    expect(guide.guide).toContain("`GET /api/v1/events` lists the events this workspace gets");
+    expect(guide.guide).toContain("A name not on the list has never come: do not invent one.");
+  });
+
+  it("explains the goal, fallbacks and warnings", () => {
+    expect(guide.guide).toContain("**Goals.**");
+    expect(guide.guide).toContain("Do not also wait for the goal's event with `wait_event`");
+    expect(guide.guide).toContain("**Branches by a value.**");
+    expect(guide.guide).toContain("## Warnings");
+    expect(guide.guide).toContain("Read every warning.");
   });
 
   it("gives the test-send rule for the cloud and for self-hosted", () => {

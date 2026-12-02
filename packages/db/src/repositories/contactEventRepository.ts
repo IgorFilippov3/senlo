@@ -2,9 +2,9 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { and, desc, eq, gte, max, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, max, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import type { ContactEvent, IContactEventRepository } from "@senlo/core";
+import type { ContactEvent, EventStat, IContactEventRepository } from "@senlo/core";
 import * as schema from "../schema";
 import { contactEvents } from "../schema";
 
@@ -106,6 +106,23 @@ export class ContactEventRepository implements IContactEventRepository {
       LIMIT 200
     `)) as unknown as { rows: Array<{ key: string }> };
     return result.rows.map((r) => r.key);
+  }
+
+  async eventStats(projectId: number, options: { names?: string[]; limit: number }): Promise<EventStat[]> {
+    if (options.names && options.names.length === 0) return [];
+    const last = max(contactEvents.createdAt);
+    const rows = await this.db
+      .select({ name: contactEvents.name, count: count(), last })
+      .from(contactEvents)
+      .where(
+        options.names
+          ? and(eq(contactEvents.projectId, projectId), inArray(contactEvents.name, options.names))
+          : eq(contactEvents.projectId, projectId),
+      )
+      .groupBy(contactEvents.name)
+      .orderBy(desc(last), contactEvents.name)
+      .limit(options.limit);
+    return rows.map((r) => ({ name: r.name, count: Number(r.count), lastSeenAt: r.last as Date }));
   }
 
   /** A contact's events, newest first (its automation history). */

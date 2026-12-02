@@ -310,7 +310,7 @@ describe("workflows API (deprecated, kept for old clients)", () => {
   const principal = expect.objectContaining({ projectId: 7, actor: { apiKeyId: 1 } });
 
   it("creates a draft from an export for the key's project, and points at the successor", async () => {
-    const createFromApi = vi.fn(async () => ({ id: 30, status: "DRAFT" }));
+    const createFromApi = vi.fn(async () => ({ workflow: { id: 30, status: "DRAFT" }, warnings: ["ignored here"] }));
     const { routes } = fakeHost({ workflow: { createFromApi } });
 
     expect((await routes.workflows.POST(post("/api/workflows", { workflow: {} }))).status).toBe(401);
@@ -647,12 +647,47 @@ describe("API v1 templates", () => {
 
     const created = await routes.v1Templates.POST(call("POST", "/api/v1/templates", body));
     expect(created.status).toBe(201);
-    expect(await created.json()).toEqual({ data: { ...asJson, design: template.designJson } });
+    expect(await created.json()).toEqual({ data: { ...asJson, design: template.designJson, warnings: [] } });
     expect(createFromApi).toHaveBeenCalledWith(principal, 7, body, { dryRun: false });
 
     const checked = await routes.v1Templates.POST(call("POST", "/api/v1/templates?dryRun=true", body));
     expect(checked.status).toBe(200);
     expect(await checked.json()).toEqual({ data: { valid: true, warnings: [] } });
+  });
+
+  it("warns about the design on create, change and their dry runs", async () => {
+    const homeButton = {
+      version: 4,
+      settings: {},
+      rows: [
+        {
+          id: "r",
+          type: "row",
+          settings: {},
+          columns: [{ id: "c", width: 100, blocks: [{ id: "b", type: "button", data: { text: "Reactivate", href: "https://senlo.io" } }] }],
+        },
+      ],
+    };
+    const stored = { ...template, designJson: homeButton };
+    const createFromApi = vi.fn(async (_p: unknown, _id: number, _b: unknown, o: { dryRun: boolean }) => (o.dryRun ? null : stored));
+    const updateFromApi = vi.fn(async (_p: unknown, _id: number, _b: unknown, o: { dryRun: boolean }) => (o.dryRun ? null : stored));
+    const { routes } = templatesHost({ createFromApi, updateFromApi });
+    const body = { name: "Win-back", subject: "Come back", design: homeButton };
+    const homeWarning = expect.stringContaining('Button "b" ("Reactivate") links to https://senlo.io');
+
+    const created = await (await routes.v1Templates.POST(call("POST", "/api/v1/templates", body))).json();
+    expect(created.data.warnings).toEqual([homeWarning]);
+    const dry = await (await routes.v1Templates.POST(call("POST", "/api/v1/templates?dryRun=true", body))).json();
+    expect(dry).toEqual({ data: { valid: true, warnings: [homeWarning] } });
+
+    // A change answers for the whole stored design, even when only the subject was sent.
+    const patched = await (await routes.v1Template.PATCH(call("PATCH", "/api/v1/templates/5", { subject: "New" }), params({ id: "5" }))).json();
+    expect(patched.data.warnings).toEqual([homeWarning]);
+    // A dry run checks the design it was sent; without one, there is nothing new.
+    const dryDesign = await routes.v1Template.PATCH(call("PATCH", "/api/v1/templates/5?dryRun=true", { design: homeButton }), params({ id: "5" }));
+    expect((await dryDesign.json()).data.warnings).toEqual([homeWarning]);
+    const drySubject = await routes.v1Template.PATCH(call("PATCH", "/api/v1/templates/5?dryRun=true", { subject: "x" }), params({ id: "5" }));
+    expect((await drySubject.json()).data).toEqual({ valid: true, warnings: [] });
   });
 
   it("reads and changes one template; a malformed id is a 404 that never reaches the service", async () => {
@@ -834,7 +869,10 @@ describe("API v1 automations", () => {
 
   it("lists, creates (201 with the export) and dry-runs", async () => {
     const listPage = vi.fn(async () => ({ items: [workflow], nextCursor: null }));
-    const createFromApi = vi.fn(async (_p: unknown, _id: number, _b: unknown, o: { dryRun: boolean }) => (o.dryRun ? null : workflow));
+    const createFromApi = vi.fn(async (_p: unknown, _id: number, _b: unknown, o: { dryRun: boolean }) => ({
+      workflow: o.dryRun ? null : workflow,
+      warnings: ['The event "x" has never come to this workspace'],
+    }));
     const { routes } = host({ workflow: workflowService({ listPage, createFromApi }) });
 
     expect(await (await routes.v1Automations.GET(call("GET", "/api/v1/automations"))).json()).toEqual({
@@ -842,15 +880,18 @@ describe("API v1 automations", () => {
     });
     const created = await routes.v1Automations.POST(call("POST", "/api/v1/automations", { workflow: exp }));
     expect(created.status).toBe(201);
-    expect((await created.json()).data).toEqual({ ...asJson, workflow: exp });
+    expect((await created.json()).data).toEqual({ ...asJson, workflow: exp, warnings: ['The event "x" has never come to this workspace'] });
     expect(createFromApi).toHaveBeenCalledWith(principal, 7, { workflow: exp }, { dryRun: false });
 
     const checked = await routes.v1Automations.POST(call("POST", "/api/v1/automations?dryRun=true", { workflow: exp }));
-    expect(await checked.json()).toEqual({ data: { valid: true, warnings: [] } });
+    expect(await checked.json()).toEqual({ data: { valid: true, warnings: ['The event "x" has never come to this workspace'] } });
   });
 
   it("reads, replaces, publishes and pauses one automation", async () => {
-    const replaceFromApi = vi.fn(async () => workflow);
+    const replaceFromApi = vi.fn(async (_p: unknown, _id: number, _b: unknown, o: { dryRun: boolean }) => ({
+      workflow: o.dryRun ? null : workflow,
+      warnings: ["w"],
+    }));
     const publish = vi.fn(async () => ({ ...workflow, status: "ACTIVE" }));
     const pause = vi.fn(async () => ({ ...workflow, status: "PAUSED" }));
     const { routes } = host({ workflow: workflowService({ replaceFromApi, publish, pause }) });
@@ -858,13 +899,35 @@ describe("API v1 automations", () => {
     const got = await routes.v1Automation.GET(call("GET", "/api/v1/automations/30"), params({ id: "30" }));
     expect((await got.json()).data).toEqual({ ...asJson, workflow: exp });
 
-    await routes.v1Automation.PUT(call("PUT", "/api/v1/automations/30", { workflow: exp }), params({ id: "30" }));
+    const replaced = await routes.v1Automation.PUT(call("PUT", "/api/v1/automations/30", { workflow: exp }), params({ id: "30" }));
+    expect((await replaced.json()).data).toEqual({ ...asJson, workflow: exp, warnings: ["w"] });
     expect(replaceFromApi).toHaveBeenCalledWith(principal, 30, { workflow: exp }, { dryRun: false });
+    const dry = await routes.v1Automation.PUT(call("PUT", "/api/v1/automations/30?dryRun=true", { workflow: exp }), params({ id: "30" }));
+    expect(await dry.json()).toEqual({ data: { valid: true, warnings: ["w"] } });
 
     const live = await routes.v1AutomationPublish.POST(call("POST", "/api/v1/automations/30/publish"), params({ id: "30" }));
     expect((await live.json()).data.status).toBe("ACTIVE");
     const paused = await routes.v1AutomationPause.POST(call("POST", "/api/v1/automations/30/pause"), params({ id: "30" }));
     expect((await paused.json()).data.status).toBe("PAUSED");
+  });
+
+  it("lists the project's events with their fields", async () => {
+    const listEvents = vi.fn(async () => [
+      { name: "contact_added", system: true, count: 0, lastSeenAt: null, fields: [] },
+      { name: "subscription_cancel", system: false, count: 4, lastSeenAt: at, fields: ["plan"] },
+    ]);
+    const { routes } = host({ workflow: workflowService({ listEvents }) });
+    const response = await routes.v1Events.GET(call("GET", "/api/v1/events"));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      data: {
+        items: [
+          { name: "contact_added", system: true, count: 0, lastSeenAt: null, fields: [] },
+          { name: "subscription_cancel", system: false, count: 4, lastSeenAt: at.toISOString(), fields: ["plan"] },
+        ],
+      },
+    });
+    expect(listEvents).toHaveBeenCalledWith(principal, 7);
   });
 
   it("answers a draft that cannot go live with 409 and the reasons", async () => {

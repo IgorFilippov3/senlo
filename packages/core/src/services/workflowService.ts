@@ -22,13 +22,15 @@ import type {
   ContactRepository,
   ICampaignRepository,
   IContactEventRepository,
+  IEmailTemplateRepository,
   IProjectRepository,
   IWorkflowRepository,
 } from "../ports";
 import { parseInput } from "../validation";
 import { validateWorkflowGraph } from "../workflow-graph";
 import { validateWorkflowSettings } from "../workflow-settings";
-import { isValidEventName } from "../workflow-events";
+import { SYSTEM_EVENT_TYPES, isSystemEvent, isValidEventName } from "../workflow-events";
+import { automationEventNames, automationWarnings, type AutomationEmail } from "../workflow-warnings";
 import type { HttpStepHeader } from "../workflow-http";
 import {
   buildWorkflowExport,
@@ -137,9 +139,32 @@ export interface WorkflowServiceRepositories {
   workflows: IWorkflowRepository;
   projects: Pick<IProjectRepository, "findById">;
   campaigns: Pick<ICampaignRepository, "findById" | "findByProject">;
-  contactEvents: Pick<IContactEventRepository, "recentNames" | "payloadKeys">;
+  contactEvents: Pick<IContactEventRepository, "recentNames" | "payloadKeys" | "eventStats">;
   contacts: Pick<ContactRepository, "attributeKeys">;
+  /** The templates email steps send: read for the API's warnings. */
+  templates: Pick<IEmailTemplateRepository, "findById">;
 }
+
+/** An API write of an automation: the stored workflow (null for a dry run) and what is probably wrong with it. */
+export interface AutomationWriteResult {
+  workflow: Workflow | null;
+  warnings: string[];
+}
+
+/** An event name in the project's log (API v1 `GET /events`). */
+export interface ProjectEventSummary {
+  name: string;
+  /** One of Senlo's system events (contact_added, ...): listed even before one comes. */
+  system: boolean;
+  /** How many the log has, within the project's log retention. */
+  count: number;
+  lastSeenAt: Date | null;
+  /** Top-level payload fields of the latest events of this name, sorted. */
+  fields: string[];
+}
+
+/** How many custom event names `listEvents` returns, most recently seen first. */
+export const EVENT_LIST_LIMIT = 50;
 
 /** How many contacts and events field suggestions are read from. */
 export const FIELD_SUGGESTION_SAMPLE = 500;
@@ -209,6 +234,32 @@ export class WorkflowService {
   async recentEventNames(userId: string, projectId: number): Promise<string[]> {
     await this.access.requireProject(userId, projectId, "read");
     return this.repos.contactEvents.recentNames(projectId, RECENT_EVENT_NAMES_LIMIT);
+  }
+
+  /**
+   * The events the project gets, for an agent choosing names and fields:
+   * Senlo's system events first (always, they come by themselves), then the
+   * custom ones in the log, most recently seen first, each with the fields
+   * its latest events carried. Within the project's log retention.
+   */
+  async listEvents(caller: Caller, projectId: number): Promise<ProjectEventSummary[]> {
+    await this.access.requireProject(caller, projectId, "read");
+    const stats = await this.repos.contactEvents.eventStats(projectId, { limit: EVENT_LIST_LIMIT + SYSTEM_EVENT_TYPES.length });
+    const byName = new Map(stats.map((s) => [s.name, s]));
+    const custom = stats.filter((s) => !isSystemEvent(s.name)).slice(0, EVENT_LIST_LIMIT);
+    const names = [...SYSTEM_EVENT_TYPES, ...custom.map((s) => s.name)];
+    return Promise.all(
+      names.map(async (name) => {
+        const stat = byName.get(name);
+        return {
+          name,
+          system: isSystemEvent(name),
+          count: stat?.count ?? 0,
+          lastSeenAt: stat?.lastSeenAt ?? null,
+          fields: stat ? await this.repos.contactEvents.payloadKeys(projectId, name, FIELD_SUGGESTION_SAMPLE) : [],
+        };
+      }),
+    );
   }
 
   /**
@@ -499,14 +550,16 @@ export class WorkflowService {
     projectId: number,
     rawInput: unknown,
     { dryRun = false }: { dryRun?: boolean } = {},
-  ): Promise<Workflow | null> {
+  ): Promise<AutomationWriteResult> {
     await this.access.requireProject(caller, projectId, "write");
     const prepared = await this.prepareImport(projectId, rawInput, true);
     await requireBelowCap("automations", () => this.repos.workflows.countByProject(projectId));
-    if (dryRun) return null;
+    // Before anything is stored, so a failed read leaves nothing behind to retry around.
+    const warnings = await this.warningsFor(projectId, prepared);
+    if (dryRun) return { workflow: null, warnings };
     const workflow = await this.persistImport(projectId, prepared);
     await this.audit(caller, "imported", workflow);
-    return workflow;
+    return { workflow, warnings };
   }
 
   /**
@@ -521,7 +574,7 @@ export class WorkflowService {
     id: number,
     rawInput: unknown,
     { dryRun = false }: { dryRun?: boolean } = {},
-  ): Promise<Workflow | null> {
+  ): Promise<AutomationWriteResult> {
     const workflow = await this.requireWorkflow(caller, id, "write");
     const prepared = await this.prepareImport(workflow.projectId, rawInput, true, workflow.id);
     const live = workflow.status === "ACTIVE";
@@ -532,7 +585,8 @@ export class WorkflowService {
         "This automation is live: the new draft must be able to run. Pause it to keep an incomplete draft.",
       );
     }
-    if (dryRun) return null;
+    const warnings = await this.warningsFor(workflow.projectId, prepared);
+    if (dryRun) return { workflow: null, warnings };
 
     await this.repos.workflows.saveGraph(id, prepared.snapshot.nodes, prepared.snapshot.edges);
     await this.repos.workflows.update(id, {
@@ -546,7 +600,57 @@ export class WorkflowService {
       nodes: prepared.snapshot.nodes.length,
       ...(version !== undefined ? { version } : {}),
     });
-    return (await this.repos.workflows.findById(id)) ?? { ...workflow, name: prepared.name };
+    return { workflow: (await this.repos.workflows.findById(id)) ?? { ...workflow, name: prepared.name }, warnings };
+  }
+
+  /**
+   * What is probably wrong with a checked import (see `workflow-warnings.ts`):
+   * the event log answers which events and fields came, the email steps'
+   * triggers lead to the templates they send.
+   */
+  private async warningsFor(projectId: number, prepared: PreparedImport): Promise<string[]> {
+    const { snapshot, settings } = prepared;
+    const names = automationEventNames(snapshot, settings);
+    const stats = await this.repos.contactEvents.eventStats(projectId, { names, limit: Math.max(names.length, 1) });
+    const seenEvents = new Map<string, string[]>(
+      await Promise.all(
+        stats.map(async (s) => [s.name, await this.repos.contactEvents.payloadKeys(projectId, s.name, FIELD_SUGGESTION_SAMPLE)] as const),
+      ),
+    );
+
+    const designs = new Map<number, unknown>();
+    const designOf = async (templateId: number) => {
+      if (!designs.has(templateId)) {
+        const template = await this.repos.templates.findById(templateId);
+        designs.set(templateId, template && template.projectId === projectId ? template.designJson ?? null : undefined);
+      }
+      return designs.get(templateId);
+    };
+    const emails = new Map<string, AutomationEmail>();
+    for (const node of snapshot.nodes) {
+      if (node.type !== "action") continue;
+      const triggerId = actionCampaignId(node as GraphNode);
+      if (triggerId === null) continue;
+      const trigger = await this.repos.campaigns.findById(triggerId);
+      if (!trigger || trigger.projectId !== projectId) continue;
+      const ids = [...new Set([trigger.templateId, ...Object.values(trigger.localeTemplates ?? {})])].filter(
+        (t): t is number => Number.isInteger(t),
+      );
+      const templates: AutomationEmail["templates"] = [];
+      for (const templateId of ids) {
+        const design = await designOf(templateId);
+        if (design !== undefined) templates.push({ id: templateId, design });
+      }
+      emails.set(node.id, { triggerId, triggerName: trigger.name, templates });
+    }
+
+    return automationWarnings({
+      graph: snapshot,
+      settings,
+      seenEvents,
+      emails,
+      label: (nodeId) => prepared.exportIdOf.get(nodeId) ?? nodeId,
+    });
   }
 
   /** Going live through the API, with the builder's checks. */
@@ -701,6 +805,7 @@ export class WorkflowService {
       description: exp.description ?? null,
       settings,
       snapshot,
+      exportIdOf,
     };
   }
 
@@ -736,6 +841,8 @@ interface PreparedImport {
   description: string | null;
   settings: WorkflowSettings;
   snapshot: WorkflowGraphSnapshot;
+  /** The export's id of each node and edge of `snapshot`: warnings name steps as the caller did. */
+  exportIdOf: Map<string, string>;
 }
 
 /** A node or edge id for an imported graph (ids are unique per instance). */

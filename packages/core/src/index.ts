@@ -46,6 +46,8 @@ export * from "./workflow-http";
 export * from "./workflow-export";
 export * from "./workflow-templates";
 export * from "./workflow-steps";
+export * from "./workflow-warnings";
+export * from "./template-warnings";
 export * from "./rate-limit";
 export * from "./merge-tags";
 export * from "./tracking";

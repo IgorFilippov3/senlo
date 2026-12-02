@@ -8,6 +8,9 @@ import {
   ApiAutomationRunSchema,
   ApiAutomationSchema,
   ApiAutomationWithExportSchema,
+  ApiAutomationWriteSchema,
+  ApiEventSchema,
+  ApiTemplateWriteSchema,
   ApiImportAutomationDocSchema,
   ApiTestRunDocSchema,
   ApiCreateTemplateDocSchema,
@@ -53,6 +56,7 @@ export const API_V1_OPERATIONS = [
   "POST /api/v1/automations/{id}/pause",
   "POST /api/v1/automations/{id}/test-runs",
   "GET /api/v1/automation-runs/{id}",
+  "GET /api/v1/events",
   "GET /api/v1/guide",
 ] as const;
 
@@ -109,6 +113,7 @@ function buildRegistry(): OpenAPIRegistry {
       .openapi({ description: "Retrying with the same key and body within a day answers as the first time and creates nothing twice." }),
   });
   const template = registry.register("Template", ApiTemplateSchema);
+  const templateWrite = registry.register("TemplateWrite", ApiTemplateWriteSchema);
   const templateSummary = registry.register("TemplateSummary", ApiTemplateSummarySchema);
   const validation = registry.register("ValidationResult", ApiValidationResultSchema);
   const invalid = { 400: errorResponse("The request is invalid; `issues` lists the fields, with their paths.") };
@@ -153,7 +158,7 @@ function buildRegistry(): OpenAPIRegistry {
     security,
     request: { query: dryRunQuery, headers: idempotencyHeader, body: json(ApiCreateTemplateDocSchema) },
     responses: {
-      201: { description: "The template.", ...json(dataEnvelope(template)) },
+      201: { description: "The template, with warnings about its design.", ...json(dataEnvelope(templateWrite)) },
       200: { description: "dryRun: the request is valid.", ...json(dataEnvelope(validation)) },
       ...invalid,
       409: errorResponse("Idempotency-Key reused for another request, or the first one is still running."),
@@ -182,7 +187,7 @@ function buildRegistry(): OpenAPIRegistry {
     security,
     request: { params: idParam, query: dryRunQuery, body: json(ApiUpdateTemplateDocSchema) },
     responses: {
-      200: { description: "The template as changed, or (dryRun) { valid, warnings }.", ...json(dataEnvelope(template)) },
+      200: { description: "The template as changed, with warnings about its design, or (dryRun) { valid, warnings }.", ...json(dataEnvelope(templateWrite)) },
       ...invalid,
       ...notFound,
       ...commonErrors,
@@ -300,6 +305,8 @@ function buildRegistry(): OpenAPIRegistry {
 
   const automation = registry.register("Automation", ApiAutomationSchema);
   const automationWithExport = registry.register("AutomationWithExport", ApiAutomationWithExportSchema);
+  const automationWrite = registry.register("AutomationWrite", ApiAutomationWriteSchema);
+  const event = registry.register("Event", ApiEventSchema);
   const notPublishable = {
     409: errorResponse("NOT_PUBLISHABLE: the automation cannot run as it is; details.reasons lists every problem."),
   };
@@ -332,7 +339,7 @@ function buildRegistry(): OpenAPIRegistry {
     security,
     request: { query: dryRunQuery, headers: idempotencyHeader, body: json(ApiImportAutomationDocSchema) },
     responses: {
-      201: { description: "The draft, with its export.", ...json(dataEnvelope(automationWithExport)) },
+      201: { description: "The draft, with its export and warnings.", ...json(dataEnvelope(automationWrite)) },
       200: { description: "dryRun: the request is valid.", ...json(dataEnvelope(validation)) },
       ...invalid,
       409: errorResponse("Idempotency-Key reused for another request, or the first one is still running."),
@@ -365,7 +372,7 @@ function buildRegistry(): OpenAPIRegistry {
     security,
     request: { params: idParam, query: dryRunQuery, body: json(ApiImportAutomationDocSchema) },
     responses: {
-      200: { description: "The automation as replaced, or (dryRun) { valid, warnings }.", ...json(dataEnvelope(automationWithExport)) },
+      200: { description: "The automation as replaced, with warnings, or (dryRun) { valid, warnings }.", ...json(dataEnvelope(automationWrite)) },
       ...invalid,
       ...notFound,
       ...notPublishable,
@@ -434,6 +441,20 @@ function buildRegistry(): OpenAPIRegistry {
     responses: {
       200: { description: "The run.", ...json(dataEnvelope(registry.register("AutomationRun", ApiAutomationRunSchema))) },
       ...notFound,
+      ...commonErrors,
+    },
+  });
+
+  registry.registerPath({
+    method: "get",
+    path: "/api/v1/events",
+    operationId: "listEvents",
+    summary: "List events",
+    description:
+      "The events this workspace gets, to name them in automations: Senlo's system events first, then the custom ones its code sent, most recently seen first (up to 50), each with how many came, when the last one did and the top-level fields of its payload. Covers the workspace's log retention. A name that is not listed has never come.",
+    security,
+    responses: {
+      200: { description: "The events.", ...json(dataEnvelope(z.object({ items: z.array(event) }))) },
       ...commonErrors,
     },
   });

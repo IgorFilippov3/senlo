@@ -90,6 +90,29 @@ describe("contact events", () => {
     expect(await events.recentNames(projectId, 1)).toEqual(["old"]);
   });
 
+  it("counts the project's events by name, most recently seen first, optionally only some names", async () => {
+    const { projectId, contactId } = await seedContact();
+    const other = await seedContact();
+    const old = await events.record({ projectId, contactId, name: "subscription_cancel", payload: {} });
+    await age(old!.id, 10);
+    const mid = await events.record({ projectId, contactId, name: "trial_started", payload: {} });
+    await age(mid!.id, 5);
+    await events.record({ projectId, contactId, name: "subscription_cancel", payload: {} });
+    await events.record({ ...other, name: "elsewhere", payload: {} });
+
+    const all = await events.eventStats(projectId, { limit: 10 });
+    expect(all.map((s) => [s.name, s.count])).toEqual([
+      ["subscription_cancel", 2],
+      ["trial_started", 1],
+    ]);
+    expect(all[0]!.lastSeenAt.getTime()).toBeGreaterThan(daysAgo(1).getTime());
+    expect((await events.eventStats(projectId, { limit: 1 })).map((s) => s.name)).toEqual(["subscription_cancel"]);
+    expect(
+      (await events.eventStats(projectId, { names: ["trial_started", "subscription_resumed"], limit: 10 })).map((s) => s.name),
+    ).toEqual(["trial_started"]);
+    expect(await events.eventStats(projectId, { names: [], limit: 10 })).toEqual([]);
+  });
+
   it("retention deletes events past the project's days, in batches, even before the stats backfill", async () => {
     const { projectId, contactId } = await seedContact();
     for (let i = 0; i < 7; i++) {
