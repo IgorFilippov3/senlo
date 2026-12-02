@@ -5,7 +5,7 @@ import { ProjectService } from "../services/projectService";
 import { SettingsService } from "../services/settingsService";
 import { EMPTY_EMAIL_DESIGN } from "../constants";
 import { ServiceHooks } from "../hooks";
-import { FormValidationError, NotFoundError, ProviderError, RecipientNotAllowedError, ValidationError } from "../errors";
+import { FormValidationError, LimitReachedError, NotFoundError, ProviderError, RecipientNotAllowedError, ValidationError } from "../errors";
 import { AccessGuard, ownerAccessPolicy } from "../access";
 import { principalFromApiKey } from "../api-principal";
 import type { ApiKey, Campaign, EmailProvider, Project, SavedRow } from "../domain";
@@ -105,6 +105,7 @@ function templateFakes() {
           .filter((t) => t.projectId === pid && (beforeId === null || t.id < beforeId))
           .sort((a, b) => b.id - a.id)
           .slice(0, limit),
+      countByProject: vi.fn(async (pid: number) => [...templates.values()].filter((t) => t.projectId === pid).length),
       create: vi.fn(async (d: any) => ({ ...tpl(99, d.projectId), ...d })),
       update: vi.fn(async (d: any) => (templates.has(d.id) ? { ...templates.get(d.id)!, ...d } : null)),
       delete: vi.fn(async (id: number) => { templates.delete(id); }),
@@ -517,6 +518,17 @@ describe("TemplateService through API v1", () => {
     expect(repos.templateVersions.rows).toEqual([
       expect.objectContaining({ templateId: 99, version: 1, source: "mcp", subject: "Reset your password", author: null }),
     ]);
+  });
+
+  it("refuses a new template once the project holds the cap, before anything is stored", async () => {
+    const { service: s, repos } = service();
+    repos.templates.countByProject.mockResolvedValue(500);
+    const error = await s.createFromApi(agent, 1, { name: "A", subject: "S", design: validDesign }).catch((e) => e);
+    expect(error).toBeInstanceOf(LimitReachedError);
+    expect(error).toMatchObject({ details: { resource: "templates", limit: 500 } });
+    expect(repos.templates.create).not.toHaveBeenCalled();
+    repos.templates.countByProject.mockResolvedValue(499);
+    expect(await s.createFromApi(agent, 1, { name: "A", subject: "S", design: validDesign })).toMatchObject({ id: 99 });
   });
 
   it("checks without storing on dryRun, and names the field that is wrong", async () => {

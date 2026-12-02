@@ -21,6 +21,7 @@ export type ErrorCode =
   | "DUPLICATE_ENTRY"
   | "RATE_LIMITED"
   | "QUOTA_EXCEEDED"
+  | "LIMIT_REACHED"
   | "EXTERNAL_SERVICE_ERROR"
   | "DATABASE_ERROR"
   | "UNKNOWN_ERROR";
@@ -37,6 +38,7 @@ const DEFAULT_STATUS: Record<ErrorCode, number> = {
   NOT_FOUND: 404,
   DUPLICATE_ENTRY: 409,
   RATE_LIMITED: 429,
+  LIMIT_REACHED: 409,
   QUOTA_EXCEEDED: 402,
   EXTERNAL_SERVICE_ERROR: 502,
   DATABASE_ERROR: 500,
@@ -267,6 +269,24 @@ export class RateLimitedError extends AppError {
   constructor(retryAfter: number, message = "Too many attempts. Please wait a moment and try again.") {
     super("RATE_LIMITED", message, { retryAfter }, 429, `Wait ${retryAfter} seconds, then retry.`);
     this.name = "RateLimitedError";
+  }
+}
+
+/**
+ * A project already holds the most records of a kind that API v1 may create
+ * (`PROJECT_CAPS`): a guard against an agent creating in a loop, the same on
+ * every plan and install. Not a plan limit, so not `QUOTA_EXCEEDED`.
+ */
+export class LimitReachedError extends AppError {
+  constructor(resource: string, limit: number) {
+    super(
+      "LIMIT_REACHED",
+      `This workspace already has ${limit} ${resource}, the most that can be created through the API.`,
+      { resource, limit },
+      409,
+      `Reuse or update an existing one (list them first) instead of creating another. If the old ones are not needed, ask the user to delete them in Senlo.`,
+    );
+    this.name = "LimitReachedError";
   }
 }
 

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { OpenApiGeneratorV31, OpenAPIRegistry, extendZodWithOpenApi } from "@asteasolutions/zod-to-openapi";
+import { PROJECT_CAPS } from "../project-caps";
 import { z } from "zod";
 import { BLOCK_REGISTRY, CONTENT_BLOCK_TYPES } from "../blocks/registry";
 import { emailDesignDocumentSchema, emailDesignVersion, type EmailDesignDocument } from "../emailDesign";
@@ -21,7 +22,7 @@ extendZodWithOpenApi(z);
  */
 
 /** Bumped when the guide changes in a way a client may want to notice. */
-export const API_GUIDE_VERSION = 3;
+export const API_GUIDE_VERSION = 4;
 
 export const AUTOMATION_STEP_TYPES: Array<{ type: string; summary: string; data: string }> = [
   {
@@ -149,7 +150,7 @@ Senlo sends transactional email through the user's own provider. You create the 
 4. **Test**: \`POST /api/v1/templates/{id}/test-send\` to an allowed address (see Test sends below).
 5. **Automation** (optional): \`POST /api/v1/automations\` with an export, test it with \`POST /api/v1/automations/{id}/test-runs\`, read \`GET /api/v1/automation-runs/{runId}\` until it ends, then \`POST /api/v1/automations/{id}/publish\`, but only when the user asked for it or agrees: a live automation emails real contacts.
 
-Use an \`Idempotency-Key\` on every create, so a retry never makes a second copy. Never delete: there is no delete in the API; the user removes what is not needed in the UI.
+Use an \`Idempotency-Key\` on every create, so a retry never makes a second copy. Never delete: there is no delete in the API; the user removes what is not needed in the UI. A workspace holds at most ${PROJECT_CAPS.templates} templates, ${PROJECT_CAPS.triggers} triggers and ${PROJECT_CAPS.automations} automations for the API to create more (\`LIMIT_REACHED\`): list what exists and update it rather than creating near-copies.
 
 Templates and triggers are never published: a trigger sends as soon as it exists, and a template or trigger \`status\` such as \`DRAFT\` does not stop it. Do not tell the user to publish them. Only automations go live.
 

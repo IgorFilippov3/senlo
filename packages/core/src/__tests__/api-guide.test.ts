@@ -63,7 +63,7 @@ describe("API v1 guide", () => {
   // Lessons from the first runs through MCP (2026-11-29): each rule below is
   // something an agent got wrong without it.
   it("says templates and triggers are never published, and automations only with the user's go-ahead", () => {
-    expect(guide.version).toBe(3);
+    expect(guide.version).toBe(4);
     expect(guide.guide).toContain("Templates and triggers are never published");
     expect(guide.guide).toContain("only when the user asked for it or agrees");
   });

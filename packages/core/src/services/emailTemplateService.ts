@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { z } from "zod";
+import { requireBelowCap } from "../project-caps";
 import { AccessGuard, type AccessAction } from "../access";
 import { ServiceHooks } from "../hooks";
 import { fixedBaseUrl, resolveProjectBaseUrl, type ResolveBaseUrl } from "../base-url";
@@ -339,6 +340,7 @@ export class TemplateService {
   ): Promise<EmailTemplate | null> {
     await this.access.requireProject(caller, projectId, "write");
     const input = parseApiInput(ApiCreateTemplateSchema, rawInput);
+    await requireBelowCap("templates", () => this.repos.templates.countByProject(projectId));
     if (dryRun) return null;
 
     const content: TemplateContent = {

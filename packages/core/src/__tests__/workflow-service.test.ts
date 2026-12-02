@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { WorkflowService } from "../services/workflowService";
-import { FormValidationError, NotFoundError, NotPublishableError, ValidationError } from "../errors";
+import { FormValidationError, LimitReachedError, NotFoundError, NotPublishableError, ValidationError } from "../errors";
 import { principalFromApiKey } from "../api-principal";
 import type { Campaign, Project, Workflow, WorkflowGraphSnapshot, WorkflowVersion } from "../domain";
 
@@ -33,6 +33,7 @@ function fakes(graph: { nodes?: any[]; edges?: any[] } = {}) {
         .filter((w) => w.projectId === pid && (beforeId === null || w.id < beforeId))
         .sort((a, b) => b.id - a.id)
         .slice(0, limit),
+    countByProject: vi.fn(async (pid: number) => [...rows.values()].filter((w) => w.projectId === pid).length),
     create: vi.fn(async (d: any) => {
       const w = { ...d, id: 30, createdAt: new Date(), updatedAt: new Date() } as Workflow;
       rows.set(30, w);
@@ -453,6 +454,23 @@ describe("export and import", () => {
     expect(await service.createFromApi(agent, 1, { workflow: exp, emails: { "Not here": 101 } }, { dryRun: true })).toBeNull();
     expect(workflows.create).not.toHaveBeenCalled();
     await service.createFromApi(agent, 1, { workflow: exp, emails: { "Not here": 101 } });
+    expect(workflows.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a new automation through the API once the project holds the cap; an import from the UI is not limited", async () => {
+    const source = fakes({ nodes, edges });
+    const exp = await source.service.exportWorkflow("alice", 10);
+    exp.nodes.find((n) => n.id === "m2")!.data.emailRef = "Not here";
+
+    const { service, workflows } = fakes();
+    workflows.countByProject.mockResolvedValue(100);
+    const agent = principalFromApiKey({ id: 1, projectId: 1, permissions: ["manage"] }, null);
+    const error = await service.createFromApi(agent, 1, { workflow: exp, emails: { "Not here": 101 } }).catch((x: unknown) => x);
+    expect(error).toBeInstanceOf(LimitReachedError);
+    expect(error).toMatchObject({ details: { resource: "automations", limit: 100 } });
+    expect(workflows.create).not.toHaveBeenCalled();
+
+    await service.importWorkflow("alice", 1, { workflow: exp });
     expect(workflows.create).toHaveBeenCalledTimes(1);
   });
 

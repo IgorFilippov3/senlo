@@ -1,6 +1,6 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { CampaignService } from "../services/campaignService";
-import { FormValidationError, NotFoundError, PermissionRequiredError, ValidationError } from "../errors";
+import { FormValidationError, LimitReachedError, NotFoundError, PermissionRequiredError, ValidationError } from "../errors";
 import { principalFromApiKey } from "../api-principal";
 import type { Campaign, Project } from "../domain";
 import type { EmailTemplate } from "../emailTemplate";
@@ -50,6 +50,7 @@ function fakes(seed: Campaign[], audit: AuditEntry[] = []) {
           .filter((c) => c.projectId === pid && c.type === "TRIGGERED" && (beforeId === null || c.id < beforeId))
           .sort((a, b) => b.id - a.id)
           .slice(0, limit),
+      countTriggered: vi.fn(async (pid: number) => [...rows.values()].filter((c) => c.projectId === pid && c.type === "TRIGGERED").length),
       create: async (d: Omit<Campaign, "id" | "createdAt" | "updatedAt">) => {
         const c = { ...d, id: 999, createdAt: new Date(), updatedAt: new Date() } as Campaign;
         rows.set(999, c);
@@ -73,7 +74,7 @@ function fakes(seed: Campaign[], audit: AuditEntry[] = []) {
   };
   const hooks = new ServiceHooks({ audit: { record: async (entry) => void audit.push(entry) } });
   const service = new CampaignService(repos as never, undefined, hooks);
-  return { service, rows, updates, audit };
+  return { service, rows, updates, audit, repos };
 }
 
 describe("CampaignService access", () => {
@@ -388,6 +389,30 @@ describe("CampaignService audit", () => {
     };
     await service.createFromApi(user, 1, { name: "T", templateId: 10 });
     expect(audit[0]!.actor).toEqual({ userId: "alice", client: "mcp/0.2.1", application: { clientId: "client_01", name: "Cursor" } });
+  });
+});
+
+describe("CampaignService project caps", () => {
+  const agent = principalFromApiKey({ id: 3, projectId: 1, permissions: ["manage"] }, null);
+
+  it("refuses a new trigger through the API once the project holds the cap, dry run included", async () => {
+    const { service, repos, rows } = fakes([campaign({ id: 100, projectId: 1 })]);
+    vi.mocked(repos.campaigns.countTriggered).mockResolvedValue(300);
+
+    const dry = await service.createFromApi(agent, 1, { name: "T", templateId: 10 }, { dryRun: true }).catch((e) => e);
+    expect(dry).toBeInstanceOf(LimitReachedError);
+    const error = await service.createFromApi(agent, 1, { name: "T", templateId: 10 }).catch((e) => e);
+    expect(error).toBeInstanceOf(LimitReachedError);
+    expect(error).toMatchObject({ code: "LIMIT_REACHED", statusCode: 409, details: { resource: "triggers", limit: 300 } });
+    expect(rows.has(999)).toBe(false);
+    expect(repos.campaigns.countTriggered).toHaveBeenCalledWith(1);
+  });
+
+  it("creates below the cap, and never limits the UI", async () => {
+    const { service, repos } = fakes([campaign({ id: 100, projectId: 1 })]);
+    expect(await service.createFromApi(agent, 1, { name: "T", templateId: 10 })).toMatchObject({ id: 999 });
+    vi.mocked(repos.campaigns.countTriggered).mockResolvedValue(300);
+    expect(await service.createTriggered("alice", { name: "UI", projectId: "1", templateId: "10" })).toMatchObject({ name: "UI" });
   });
 });
 

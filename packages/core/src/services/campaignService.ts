@@ -16,6 +16,7 @@ import type {
 import type { EmailTemplate } from "../emailTemplate";
 import { NotFoundError, ValidationError } from "../errors";
 import { ServiceHooks } from "../hooks";
+import { requireBelowCap } from "../project-caps";
 import type {
   ICampaignRepository,
   IEmailTemplateRepository,
@@ -278,6 +279,7 @@ export class CampaignService {
     await this.access.requireProject(caller, projectId, "write");
     const input = parseApiInput(ApiCreateTriggerSchema, rawInput);
     const templates = await this.requireApiTemplates(projectId, input.templateId, input.localeTemplates);
+    await requireBelowCap("triggers", () => this.repos.campaigns.countTriggered(projectId));
     if (dryRun) return { valid: true, warnings: triggerVariableWarnings(templates, input.variablesSchema) };
 
     const created = await this.repos.campaigns.create({

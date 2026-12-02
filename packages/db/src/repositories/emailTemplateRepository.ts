@@ -1,4 +1,4 @@
-import { and, desc, eq, lt } from "drizzle-orm";
+import { and, desc, eq, lt, sql } from "drizzle-orm";
 import { emailTemplates } from "../schema";
 import {
   EmailTemplate,
@@ -60,6 +60,14 @@ export class EmailTemplateRepository extends BaseRepository<
       .orderBy(emailTemplates.createdAt);
 
     return rows.map((r) => this.mapToEntity(r));
+  }
+
+  async countByProject(projectId: number): Promise<number> {
+    const [row] = await this.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(emailTemplates)
+      .where(eq(emailTemplates.projectId, projectId));
+    return row?.count ?? 0;
   }
 
   async findPageByProject(projectId: number, limit: number, beforeId: number | null): Promise<EmailTemplate[]> {

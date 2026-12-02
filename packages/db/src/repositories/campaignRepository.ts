@@ -110,6 +110,14 @@ export class CampaignRepository
     return rows.map((r) => this.mapToEntity(r));
   }
 
+  async countTriggered(projectId: number): Promise<number> {
+    const [row] = await this.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(campaigns)
+      .where(and(eq(campaigns.projectId, projectId), eq(campaigns.type, "TRIGGERED")));
+    return row?.count ?? 0;
+  }
+
   async findTriggeredPage(projectId: number, limit: number, beforeId: number | null): Promise<Campaign[]> {
     const conditions = [eq(campaigns.projectId, projectId), eq(campaigns.type, "TRIGGERED")];
     if (beforeId !== null) conditions.push(lt(campaigns.id, beforeId));

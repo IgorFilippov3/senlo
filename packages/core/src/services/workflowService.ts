@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { canonical, sameJson } from "../canonical-json";
+import { requireBelowCap } from "../project-caps";
 import { z } from "zod";
 import { AccessGuard, type AccessAction } from "../access";
 import { ServiceHooks } from "../hooks";
@@ -501,6 +502,7 @@ export class WorkflowService {
   ): Promise<Workflow | null> {
     await this.access.requireProject(caller, projectId, "write");
     const prepared = await this.prepareImport(projectId, rawInput, true);
+    await requireBelowCap("automations", () => this.repos.workflows.countByProject(projectId));
     if (dryRun) return null;
     const workflow = await this.persistImport(projectId, prepared);
     await this.audit(caller, "imported", workflow);

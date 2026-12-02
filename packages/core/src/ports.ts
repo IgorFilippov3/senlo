@@ -202,6 +202,8 @@ export interface IEmailTemplateRepository {
   findByProject(projectId: number): Promise<EmailTemplate[]>;
   /** Newest first: at most `limit` templates with an id below `beforeId` (all when null). */
   findPageByProject(projectId: number, limit: number, beforeId: number | null): Promise<EmailTemplate[]>;
+  /** How many templates the project has. */
+  countByProject(projectId: number): Promise<number>;
   update(input: UpdateEmailTemplateInput): Promise<EmailTemplate | null>;
   delete(id: number): Promise<void>;
 }
@@ -348,6 +350,8 @@ export interface ICampaignRepository {
   findByTemplateId(templateId: number): Promise<Campaign | null>;
   /** The project's triggers (TRIGGERED campaigns), newest first, below `beforeId` when given. */
   findTriggeredPage(projectId: number, limit: number, beforeId: number | null): Promise<Campaign[]>;
+  /** How many triggers (TRIGGERED campaigns) the project has. */
+  countTriggered(projectId: number): Promise<number>;
   update(
     id: number,
     data: Partial<
@@ -442,6 +446,8 @@ export interface IWorkflowRepository {
   findByProject(projectId: number): Promise<Workflow[]>;
   /** Newest first: at most `limit` workflows with an id below `beforeId` (all when null). */
   findPageByProject(projectId: number, limit: number, beforeId: number | null): Promise<Workflow[]>;
+  /** How many workflows the project has. */
+  countByProject(projectId: number): Promise<number>;
   update(
     id: number,
     data: Partial<

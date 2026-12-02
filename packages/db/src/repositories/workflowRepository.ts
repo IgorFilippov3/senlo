@@ -1,4 +1,4 @@
-import { eq, desc, and, lt, max, min } from "drizzle-orm";
+import { eq, desc, and, lt, max, min, sql } from "drizzle-orm";
 import { BaseRepositoryWithTimestamps } from "./baseRepository";
 import * as schema from "../schema";
 import {
@@ -94,6 +94,14 @@ export class WorkflowRepository
       .orderBy(desc(this.table.createdAt));
 
     return rows.map((row) => this.mapToEntity(row));
+  }
+
+  async countByProject(projectId: number): Promise<number> {
+    const [row] = await this.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(this.table)
+      .where(eq(this.table.projectId, projectId));
+    return row?.count ?? 0;
   }
 
   async findPageByProject(projectId: number, limit: number, beforeId: number | null): Promise<Workflow[]> {

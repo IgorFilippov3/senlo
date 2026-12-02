@@ -36,6 +36,7 @@ const CODE_MAP: Record<ErrorCode, ApiV1ErrorCode> = {
   DUPLICATE_ENTRY: "CONFLICT",
   RATE_LIMITED: "RATE_LIMITED",
   QUOTA_EXCEEDED: "QUOTA_EXCEEDED",
+  LIMIT_REACHED: "LIMIT_REACHED",
   EXTERNAL_SERVICE_ERROR: "PROVIDER_ERROR",
   DATABASE_ERROR: "INTERNAL_ERROR",
   UNKNOWN_ERROR: "INTERNAL_ERROR",
@@ -48,6 +49,8 @@ export const DEFAULT_HINTS: Record<ApiV1ErrorCode, string> = {
     "Remove the fields listed in issues. GET /api/v1/openapi.json lists the fields each operation accepts.",
   UNAUTHORIZED:
     "Send an API key of this project as `Authorization: Bearer snl_...`. Keys are created in Settings → Keys.",
+  LIMIT_REACHED:
+    "Reuse or update an existing record instead of creating another. Ask the user to delete the ones not needed in Senlo.",
   QUOTA_EXCEEDED:
     "The plan's monthly limit is reached; retrying now fails too. Wait for the reset date in the message or upgrade the plan.",
   PERMISSION_REQUIRED: "Use an API key that has the permission named in details.permission.",
