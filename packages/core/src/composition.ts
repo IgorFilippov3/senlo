@@ -213,7 +213,7 @@ export function createServices({
     aiDesign: new AiDesignService(r.projects, r.aiProviders, undefined, guard),
     aiProvider: new AiProviderService(r.aiProviders, guard, hooks),
     auth: new AuthService(r.apiKeys, r.projects, tokenVerifiers),
-    campaign: new CampaignService(r, guard),
+    campaign: new CampaignService(r, guard, hooks),
     dashboard: new DashboardService(r.dashboard, r.projects, guard),
     emailProvider: new EmailProviderService(r.providers, guard, hooks, r.projects, checkProviderKey(outbound)),
     project: new ProjectService(r, guard, hooks),

@@ -40,6 +40,19 @@ export interface ApiPrincipal {
    * or refuses anything.
    */
   client: string | null;
+  /**
+   * The AI app an OAuth user connected (Cursor, ChatGPT), set by the host's
+   * token verifier: `clientId` is the token's OAuth client, `name` what the
+   * app calls itself when the host knows it. Unlike `client`, it comes from
+   * the checked token. Absent for API keys.
+   */
+  application?: ApiApplication | null;
+}
+
+/** An OAuth client as the audit log names it. */
+export interface ApiApplication {
+  clientId: string;
+  name: string | null;
 }
 
 /** What a token verifier may read from the request besides the token. */

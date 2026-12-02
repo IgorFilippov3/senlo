@@ -4,6 +4,7 @@ import { FormValidationError, NotFoundError, PermissionRequiredError, Validation
 import { principalFromApiKey } from "../api-principal";
 import type { Campaign, Project } from "../domain";
 import type { EmailTemplate } from "../emailTemplate";
+import { ServiceHooks, type AuditEntry } from "../hooks";
 
 const p1 = { id: 1, userId: "alice", name: "A", providerId: 5, createdAt: new Date(), updatedAt: new Date() } as Project;
 const p2 = { id: 2, userId: "bob", name: "B", providerId: 5, createdAt: new Date(), updatedAt: new Date() } as Project;
@@ -31,7 +32,7 @@ function campaign(over: Partial<Campaign>): Campaign {
   return { id: 100, projectId: 1, name: "c", type: "TRIGGERED", status: "DRAFT", templateId: 10, listId: null, createdAt: new Date(), updatedAt: new Date(), ...over } as Campaign;
 }
 
-function fakes(seed: Campaign[]) {
+function fakes(seed: Campaign[], audit: AuditEntry[] = []) {
   const rows = new Map(seed.map((c) => [c.id, c]));
   const updates: { id: number; data: Partial<Campaign> }[] = [];
   const repos = {
@@ -70,8 +71,9 @@ function fakes(seed: Campaign[]) {
     },
     sendLogs: { getStatsByCampaign: async () => ({ sent: 10, delivered: 9, errors: 1 }) },
   };
-  const service = new CampaignService(repos as never);
-  return { service, rows, updates };
+  const hooks = new ServiceHooks({ audit: { record: async (entry) => void audit.push(entry) } });
+  const service = new CampaignService(repos as never, undefined, hooks);
+  return { service, rows, updates, audit };
 }
 
 describe("CampaignService access", () => {
@@ -341,3 +343,51 @@ describe("CampaignService through API v1", () => {
     await expect(service.getTrigger(sender, 100)).rejects.toBeInstanceOf(PermissionRequiredError);
   });
 });
+
+describe("CampaignService audit", () => {
+  const seed = () => [campaign({ id: 100, projectId: 1, name: "Reset" }), campaign({ id: 101, projectId: 1, type: "STANDARD" as never })];
+
+  it("records who created, changed and deleted a trigger in the UI", async () => {
+    const { service, audit } = fakes(seed());
+    const created = await service.createTriggered("alice", { name: "Welcome", projectId: "1", templateId: "10" });
+    await service.updateTriggered("alice", 100, { name: "Reset 2" });
+    await service.delete("alice", 100);
+    await service.delete("alice", 101);
+
+    expect(audit).toEqual([
+      { actor: { userId: "alice" }, action: "trigger.created", target: { type: "trigger", id: created.id, projectId: 1 }, details: { name: "Welcome" } },
+      { actor: { userId: "alice" }, action: "trigger.updated", target: { type: "trigger", id: 100, projectId: 1 } },
+      { actor: { userId: "alice" }, action: "trigger.deleted", target: { type: "trigger", id: 100, projectId: 1 }, details: { name: "Reset 2" } },
+    ]);
+  });
+
+  it("names the key, its client and the fields changed through the API; a dry run records nothing", async () => {
+    const { service, audit } = fakes(seed());
+    const agent = principalFromApiKey({ id: 3, projectId: 1, permissions: ["manage"] }, "mcp/0.2.1");
+    await service.createFromApi(agent, 1, { name: "T", templateId: 10 }, { dryRun: true });
+    await service.updateFromApi(agent, 100, { name: "dry" }, { dryRun: true });
+    expect(audit).toEqual([]);
+
+    await service.createFromApi(agent, 1, { name: "T", templateId: 10 });
+    await service.updateFromApi(agent, 100, { name: "N", fromEmail: "a@x.io" });
+    expect(audit.map((e) => [e.action, e.actor, e.details])).toEqual([
+      ["trigger.created", { apiKeyId: 3, client: "mcp/0.2.1" }, { name: "T" }],
+      ["trigger.updated", { apiKeyId: 3, client: "mcp/0.2.1" }, { fields: ["name", "fromEmail"] }],
+    ]);
+  });
+
+  it("names the AI app of an OAuth user", async () => {
+    const { service, audit } = fakes(seed());
+    const user = {
+      projectId: 1,
+      permissions: ["manage"] as const,
+      source: "oauth" as const,
+      actor: { userId: "alice" },
+      client: "mcp/0.2.1",
+      application: { clientId: "client_01", name: "Cursor" },
+    };
+    await service.createFromApi(user, 1, { name: "T", templateId: 10 });
+    expect(audit[0]!.actor).toEqual({ userId: "alice", client: "mcp/0.2.1", application: { clientId: "client_01", name: "Cursor" } });
+  });
+});
+

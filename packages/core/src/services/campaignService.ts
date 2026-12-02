@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { Caller } from "../caller";
+import { auditActor, type Caller } from "../caller";
 import { z } from "zod";
 import { AccessGuard, listInScope, type AccessAction } from "../access";
 import type {
@@ -15,6 +15,7 @@ import type {
 } from "../domain";
 import type { EmailTemplate } from "../emailTemplate";
 import { NotFoundError, ValidationError } from "../errors";
+import { ServiceHooks } from "../hooks";
 import type {
   ICampaignRepository,
   IEmailTemplateRepository,
@@ -104,8 +105,19 @@ export class CampaignService {
   constructor(
     private readonly repos: CampaignServiceRepositories,
     access?: AccessGuard,
+    private readonly hooks: ServiceHooks = ServiceHooks.none,
   ) {
     this.access = access ?? new AccessGuard(repos.projects);
+  }
+
+  /** Triggers go into the audit log (who created or changed one, through the UI or the API). */
+  private audit(caller: Caller, verb: string, trigger: { id: number; projectId: number }, details?: Record<string, unknown>) {
+    return this.hooks.audit({
+      actor: auditActor(caller),
+      action: `trigger.${verb}`,
+      target: { type: "trigger", id: trigger.id, projectId: trigger.projectId },
+      ...(details ? { details } : {}),
+    });
   }
 
   /** The campaign and its project, if the caller may do `action` on them. */
@@ -190,7 +202,7 @@ export class CampaignService {
     await this.access.requireProject(caller, input.projectId, "write");
     await this.requireProjectTemplates(input.projectId, [input.templateId]);
 
-    return this.repos.campaigns.create({
+    const created = await this.repos.campaigns.create({
       name: input.name,
       description: input.description,
       projectId: input.projectId,
@@ -202,6 +214,8 @@ export class CampaignService {
       fromEmail: input.fromEmail,
       status: "DRAFT",
     });
+    await this.audit(caller, "created", created, { name: created.name });
+    return created;
   }
 
   async updateTriggered(caller: Caller, campaignId: number, rawInput: unknown): Promise<Campaign> {
@@ -222,12 +236,14 @@ export class CampaignService {
       localeTemplates,
     });
     if (!updated) throw new NotFoundError("Trigger");
+    await this.audit(caller, "updated", updated);
     return updated;
   }
 
   async delete(userId: string, campaignId: number): Promise<{ project: Project }> {
-    const { project } = await this.requireCampaign(userId, campaignId, "write");
+    const { project, campaign } = await this.requireCampaign(userId, campaignId, "write");
     await this.repos.campaigns.delete(campaignId);
+    if (campaign.type === "TRIGGERED") await this.audit(userId, "deleted", campaign, { name: campaign.name });
     return { project };
   }
 
@@ -264,7 +280,7 @@ export class CampaignService {
     const templates = await this.requireApiTemplates(projectId, input.templateId, input.localeTemplates);
     if (dryRun) return { valid: true, warnings: triggerVariableWarnings(templates, input.variablesSchema) };
 
-    return this.repos.campaigns.create({
+    const created = await this.repos.campaigns.create({
       name: input.name,
       description: input.description ?? null,
       projectId,
@@ -277,6 +293,8 @@ export class CampaignService {
       fromEmail: input.fromEmail ?? null,
       status: "DRAFT",
     });
+    await this.audit(caller, "created", created, { name: created.name });
+    return created;
   }
 
   /**
@@ -313,6 +331,7 @@ export class CampaignService {
       variablesSchema: input.variablesSchema,
     });
     if (!updated) throw new NotFoundError("Trigger", campaignId);
+    await this.audit(caller, "updated", updated, { fields: Object.keys(input).filter((k) => input[k as keyof typeof input] !== undefined) });
     return updated;
   }
 

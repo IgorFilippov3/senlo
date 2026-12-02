@@ -34,6 +34,13 @@ describe("Caller", () => {
     expect(isApiCaller(manager())).toBe(true);
     expect(auditActor("alice")).toEqual({ userId: "alice" });
     expect(auditActor(manager("mcp/1.0.0"))).toEqual({ apiKeyId: 3, client: "mcp/1.0.0" });
+    const oauth: ApiPrincipal = { projectId: 7, permissions: ["manage"], source: "oauth", actor: { userId: "u1" }, client: "mcp/0.2.1" };
+    expect(auditActor(oauth)).toEqual({ userId: "u1", client: "mcp/0.2.1" });
+    expect(auditActor({ ...oauth, application: { clientId: "https://chatgpt.com/oauth/client.json", name: "ChatGPT" } })).toEqual({
+      userId: "u1",
+      client: "mcp/0.2.1",
+      application: { clientId: "https://chatgpt.com/oauth/client.json", name: "ChatGPT" },
+    });
   });
 
   it("marks a version by where it came from", () => {

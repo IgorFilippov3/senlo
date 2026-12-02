@@ -21,5 +21,5 @@ export function auditActor(caller: Caller): AuditActor {
   if (!isApiCaller(caller)) return { userId: caller };
   return "apiKeyId" in caller.actor
     ? { apiKeyId: caller.actor.apiKeyId, client: caller.client }
-    : { userId: caller.actor.userId, client: caller.client };
+    : { userId: caller.actor.userId, client: caller.client, ...(caller.application ? { application: caller.application } : {}) };
 }

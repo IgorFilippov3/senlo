@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { OwnerScope } from "./access";
+import type { ApiApplication } from "./api-principal";
 import type { EmailProviderType } from "./domain";
 import { QuotaExceededError } from "./errors";
 import { consoleLogger, type Logger } from "./logger";
@@ -59,14 +60,14 @@ export interface QuotaPolicy {
   check(action: QuotaAction): Promise<QuotaDecision>;
 }
 
-/** A change someone made, for an audit trail. */
 /**
  * Who made a change: a user (in the UI, or through the API with an OAuth
  * token), or an API key. `client` is the API caller's `Senlo-Client` label
- * (`mcp/1.0.0`); absent for the UI.
+ * (`mcp/1.0.0`); absent for the UI. `application` is the AI app behind an
+ * OAuth token (Cursor, ChatGPT).
  */
 export type AuditActor =
-  | { userId: string; client?: string | null }
+  | { userId: string; client?: string | null; application?: ApiApplication | null }
   | { apiKeyId: number; client: string | null };
 
 export interface AuditEntry {
@@ -84,7 +85,8 @@ export type AuditTargetType =
   | "ai_provider"
   | "api_key"
   | "workflow"
-  | "template";
+  | "template"
+  | "trigger";
 
 export interface AuditLog {
   record(entry: AuditEntry): Promise<void>;
