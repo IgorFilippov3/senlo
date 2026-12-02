@@ -17,7 +17,7 @@ const principal = {
   client: null,
 };
 
-function setup() {
+function setup(apiCalls?: SenloHost["apiCalls"]) {
   const idempotency = {
     begin: vi.fn(async () => ({ run: true as const, id: 11 })),
     complete: vi.fn(async () => {}),
@@ -35,6 +35,7 @@ function setup() {
     getConfig: () => ({ appUrl: "http://localhost:3000", defaultFromEmail: "hello@senlo.io" }),
     logger,
     rateLimit: { limitRequest: vi.fn(async () => null) } as unknown as SenloRateLimit,
+    apiCalls,
   };
   return { route: createV1Route(host), idempotency, logger };
 }
@@ -145,3 +146,68 @@ describe("createV1Route", () => {
     });
   });
 });
+
+describe("createV1Route call log", () => {
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it("records a known caller's call: operation, status, dry run and time", async () => {
+    const record = vi.fn();
+    const { route } = setup({ record });
+    const response = await route("createThing", { permission: "manage" }, async () => ({ data: 1, status: 201 }))(
+      new NextRequest("http://localhost/api/v1/things?dryRun=true", {
+        method: "POST",
+        headers: { Authorization: "Bearer snl_good", "content-type": "application/json" },
+        body: "{}",
+      }),
+    );
+    await flush();
+
+    expect(response.status).toBe(201);
+    expect(record).toHaveBeenCalledWith({
+      at: expect.any(Date),
+      projectId: 7,
+      apiKeyId: 1,
+      userId: null,
+      client: null,
+      appClientId: null,
+      operation: "createThing",
+      status: 201,
+      errorCode: null,
+      durationMs: expect.any(Number),
+      dryRun: true,
+    });
+  });
+
+  it("records the error code of a failed call, and keeps the answer readable", async () => {
+    const record = vi.fn();
+    const { route } = setup({ record });
+    const response = await route("getThing", { permission: "manage" }, async () => {
+      throw new NotFoundError("Thing", 5);
+    })(request(undefined, {}, "GET"));
+    await flush();
+
+    expect(record).toHaveBeenCalledWith(expect.objectContaining({ operation: "getThing", status: 404, errorCode: "NOT_FOUND", dryRun: false }));
+    expect((await response.json()).error.code).toBe("NOT_FOUND");
+  });
+
+  it("records nothing for a request that did not sign in", async () => {
+    const record = vi.fn();
+    const { route } = setup({ record });
+    await route("t", { permission: "manage" }, async () => ({ data: 1 }))(request(undefined, { Authorization: "Bearer snl_bad" }, "GET"));
+    await flush();
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it("answers even when the log fails", async () => {
+    const { route, logger } = setup({
+      record: async () => {
+        throw new Error("db down");
+      },
+    });
+    const response = await route("t", { permission: "manage" }, async () => ({ data: 1 }))(request(undefined, {}, "GET"));
+    await flush();
+    expect(response.status).toBe(200);
+    expect(logger.error).toHaveBeenCalled();
+  });
+});
+

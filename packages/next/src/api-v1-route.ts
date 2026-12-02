@@ -135,8 +135,9 @@ function limitedResponse(
 export function createV1Route(host: SenloHost) {
   const services = () => host.getServices();
 
-  return <P = Record<string, never>>(operation: string, options: V1RouteOptions, run: V1Run<P>) =>
-    async (req: NextRequest, context?: V1RouteContext<P>): Promise<Response> => {
+  return <P = Record<string, never>>(operation: string, options: V1RouteOptions, run: V1Run<P>) => {
+    /** The request itself; `seen.principal` is set once the caller is known, for the call log. */
+    const handle = async (req: NextRequest, context: V1RouteContext<P> | undefined, seen: { principal: ApiPrincipal | null }): Promise<Response> => {
       const requestId = newRequestId();
       let principal: ApiPrincipal | null = null;
       let idempotencyId: number | null = null;
@@ -161,6 +162,7 @@ export function createV1Route(host: SenloHost) {
           if (limited) return limitedResponse(limited, requestId);
           throw refused ?? new UnauthorizedError(token ? "Invalid API key." : "Missing or malformed Authorization header.");
         }
+        seen.principal = principal;
 
         const project = `project:${principal.projectId}`;
         for (const [bucket, caller] of [
@@ -227,4 +229,50 @@ export function createV1Route(host: SenloHost) {
         return v1ErrorResponse(error, requestId);
       }
     };
+
+    return async (req: NextRequest, context?: V1RouteContext<P>): Promise<Response> => {
+      const startedAt = Date.now();
+      const seen: { principal: ApiPrincipal | null } = { principal: null };
+      const response = await handle(req, context, seen);
+      if (host.apiCalls && seen.principal) recordCall(host, seen.principal, operation, req, response, startedAt);
+      return response;
+    };
+  };
+}
+
+/**
+ * Hands the finished call to the host's log without holding the answer:
+ * the error code is read from a copy of the body, and a log that fails or
+ * throws only costs a warning.
+ */
+function recordCall(
+  host: SenloHost,
+  principal: ApiPrincipal,
+  operation: string,
+  req: NextRequest,
+  response: Response,
+  startedAt: number,
+): void {
+  const log = host.apiCalls!;
+  const copy = response.status >= 400 ? response.clone() : null;
+  void (async () => {
+    let errorCode: string | null = null;
+    if (copy) {
+      const body = (await copy.json().catch(() => null)) as { error?: { code?: unknown } } | null;
+      errorCode = typeof body?.error?.code === "string" ? body.error.code : null;
+    }
+    await log.record({
+      at: new Date(startedAt),
+      projectId: principal.projectId,
+      apiKeyId: "apiKeyId" in principal.actor ? principal.actor.apiKeyId : null,
+      userId: "userId" in principal.actor ? principal.actor.userId : null,
+      client: principal.client,
+      appClientId: principal.application?.clientId ?? null,
+      operation,
+      status: response.status,
+      errorCode,
+      durationMs: Date.now() - startedAt,
+      dryRun: isDryRun(req),
+    });
+  })().catch((error: unknown) => logError(host.logger, "API call not logged", error, { operation }));
 }

@@ -4,6 +4,7 @@
 
 import type { Logger, SenloConfig } from "@senlo/core";
 import type { Services } from "@senlo/core/server";
+import type { ApiCallLog } from "./api-calls";
 import type { SenloRateLimit } from "./rate-limit";
 
 /**
@@ -26,6 +27,8 @@ export interface SenloHost {
   getConfig(): Pick<SenloConfig, "appUrl" | "defaultFromEmail">;
   logger: Logger;
   rateLimit: SenloRateLimit;
+  /** Where API v1 calls are kept for metrics (managed); absent: not kept. */
+  apiCalls?: ApiCallLog;
   /** What `GET /api/v1/me` reports as the instance. Default: `"self-hosted"`; the managed host sets `"cloud"`. */
   edition?: "cloud" | "self-hosted";
   /**
