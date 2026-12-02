@@ -55,15 +55,39 @@ export const RATE_LIMITS = {
 export type RateLimitBucket = keyof typeof RATE_LIMITS;
 
 /**
- * The caller's address. `x-real-ip` is what a reverse proxy sets; failing
- * that, the last `x-forwarded-for` hop is the one the nearest proxy added.
- * The first hop is whatever the client claimed, so it is not used here.
+ * The end client's address as a trusted service in front of the API passes
+ * it on: the MCP server calls the API directly on the internal network, so
+ * the request carries no proxy header and every MCP user would otherwise be
+ * one unknown caller. Read only when the host's `trustedClientIp` accepts
+ * the request (the managed host: the MCP server's shared secret is there);
+ * anyone else may send it, and it is ignored.
+ */
+export const CLIENT_IP_HEADER = "Senlo-Client-Ip";
+
+/** An IPv4 or IPv6 address as text; anything else in the header is ignored. */
+const IP_SHAPE = /^[0-9A-Fa-f:.]{2,45}$/;
+
+/**
+ * Decides whether a request comes from a trusted service, so its
+ * `Senlo-Client-Ip` header names the end client. Absent: the header is never read.
+ */
+export type TrustedClientIp = (headers: Headers) => boolean;
+
+/**
+ * The caller's address. `Senlo-Client-Ip` first, when `trusted` accepts the
+ * request; then `x-real-ip`, what a reverse proxy sets; failing that, the
+ * last `x-forwarded-for` hop is the one the nearest proxy added. The first
+ * hop is whatever the client claimed, so it is not used here.
  *
- * Null when neither header is there. Callers must not fall back to a shared
+ * Null when none of them is there. Callers must not fall back to a shared
  * placeholder: every request would then land in one counter, and one limit
  * would be shared by the whole instance.
  */
-export function clientIp(source: Headers): string | null {
+export function clientIp(source: Headers, trusted?: TrustedClientIp): string | null {
+  if (trusted) {
+    const forwarded = source.get(CLIENT_IP_HEADER)?.trim();
+    if (forwarded && IP_SHAPE.test(forwarded) && trusted(source)) return forwarded;
+  }
   const real = source.get("x-real-ip")?.trim();
   if (real) return real;
   const last = source.get("x-forwarded-for")?.split(",").pop()?.trim();
@@ -79,6 +103,12 @@ export interface RateLimitOptions {
   logger: Logger;
   /** Overrides per bucket; the rest keep `RATE_LIMITS`. */
   limits?: Partial<Record<RateLimitBucket, RateLimitRule>>;
+  /**
+   * Which requests may name their end client in `Senlo-Client-Ip` (a
+   * service such as the MCP server, proven by a secret it sends). Absent:
+   * the header is ignored, as on a self-hosted install.
+   */
+  trustedClientIp?: TrustedClientIp;
 }
 
 export interface SenloRateLimit {
@@ -127,7 +157,7 @@ export function createRateLimit(options: RateLimitOptions): SenloRateLimit {
 
   /** The IP caller key, when the IP is known, followed by the given ones. */
   const callersFor = async (extra: string[]) => {
-    const ip = clientIp(await headers());
+    const ip = clientIp(await headers(), options.trustedClientIp);
     return [...(ip ? [`ip:${ip}`] : []), ...extra];
   };
 
@@ -135,7 +165,7 @@ export function createRateLimit(options: RateLimitOptions): SenloRateLimit {
     limits,
 
     async limitRequest(request, bucket, caller) {
-      const key = caller ?? clientIp(request.headers);
+      const key = caller ?? clientIp(request.headers, options.trustedClientIp);
       if (!key) return null;
 
       const result = await getLimiter().check(bucket, key, limits[bucket]);

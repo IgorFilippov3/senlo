@@ -4,7 +4,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import type { Logger, RateLimitStore } from "@senlo/core";
-import { RATE_LIMITS, clientIp, createRateLimit } from "../rate-limit";
+import { CLIENT_IP_HEADER, RATE_LIMITS, clientIp, createRateLimit } from "../rate-limit";
 
 const memoryStore = (): RateLimitStore & { counts: Map<string, number> } => {
   const counts = new Map<string, number>();
@@ -93,5 +93,47 @@ describe("clientIp", () => {
     expect(clientIp(new Headers({ "x-real-ip": "9.9.9.9", "x-forwarded-for": "1.1.1.1" }))).toBe("9.9.9.9");
     expect(clientIp(new Headers({ "x-forwarded-for": "6.6.6.6, 10.0.0.1" }))).toBe("10.0.0.1");
     expect(clientIp(new Headers())).toBeNull();
+  });
+
+  const fromMcp = (ip: string, secret = "s3cret") => new Headers({ [CLIENT_IP_HEADER]: ip, "x-mcp-secret": secret });
+  const trusted = (headers: Headers) => headers.get("x-mcp-secret") === "s3cret";
+
+  it("takes Senlo-Client-Ip only from a request the host trusts", () => {
+    expect(clientIp(fromMcp("203.0.113.7"), trusted)).toBe("203.0.113.7");
+    expect(clientIp(fromMcp("2001:db8::1"), trusted)).toBe("2001:db8::1");
+    // Wrong secret, or a host that trusts nobody: the header is ignored.
+    expect(clientIp(fromMcp("203.0.113.7", "guess"), trusted)).toBeNull();
+    expect(clientIp(fromMcp("203.0.113.7"))).toBeNull();
+  });
+
+  it("ignores a Senlo-Client-Ip that is not an address and falls back to the proxy headers", () => {
+    const headers = new Headers({ [CLIENT_IP_HEADER]: "everyone", "x-mcp-secret": "s3cret", "x-real-ip": "9.9.9.9" });
+    expect(clientIp(headers, trusted)).toBe("9.9.9.9");
+  });
+
+  it("does not ask the host when the header is absent", () => {
+    const check = vi.fn(() => true);
+    expect(clientIp(new Headers({ "x-real-ip": "9.9.9.9" }), check)).toBe("9.9.9.9");
+    expect(check).not.toHaveBeenCalled();
+  });
+});
+
+describe("createRateLimit with trustedClientIp", () => {
+  it("limits a trusted service's callers one by one, by the address it passes on", async () => {
+    const store = memoryStore();
+    const rateLimit = createRateLimit({
+      store,
+      prefix: "t:rl",
+      logger,
+      limits: { apiAuthFailure: { limit: 1, windowSeconds: 60 } },
+      trustedClientIp: (headers) => headers.get("x-mcp-secret") === "s3cret",
+    });
+    const viaMcp = (ip: string) =>
+      new Request("http://web:3000/api/v1/templates", { headers: { [CLIENT_IP_HEADER]: ip, "x-mcp-secret": "s3cret" } });
+
+    expect(await rateLimit.limitRequest(viaMcp("203.0.113.7"), "apiAuthFailure")).toBeNull();
+    expect((await rateLimit.limitRequest(viaMcp("203.0.113.7"), "apiAuthFailure"))?.status).toBe(429);
+    // Another user behind the same MCP server keeps its own counter.
+    expect(await rateLimit.limitRequest(viaMcp("198.51.100.4"), "apiAuthFailure")).toBeNull();
   });
 });

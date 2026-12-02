@@ -21,12 +21,14 @@ export {
   type FormActionResult,
 } from "./errors";
 export {
+  CLIENT_IP_HEADER,
   RATE_LIMITS,
   clientIp,
   createRateLimit,
   type RateLimitBucket,
   type RateLimitOptions,
   type SenloRateLimit,
+  type TrustedClientIp,
 } from "./rate-limit";
 export { confirmLeavingResponse, pixelResponse, requestMetadata } from "./tracking";
 export { handleProviderWebhook } from "./webhooks";
