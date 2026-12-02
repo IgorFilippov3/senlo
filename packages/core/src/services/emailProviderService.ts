@@ -21,6 +21,7 @@ export const EMAIL_PROVIDER_TYPES = [
   "CLOUDFLARE",
   "GROUNDMAIL",
   "MAILTRAP",
+  "TENEO",
   "SMTP",
 ] as const satisfies readonly EmailProviderType[];
 
@@ -270,6 +271,16 @@ export function buildProviderConfig(input: EmailProviderInput): ConfigOutcome {
       // No webhook secret yet: delivery webhooks are a separate step.
       return { config: { apiKey: input.apiKey } };
 
+    case "TENEO":
+      if (!input.username || !input.password) {
+        return missing({
+          username: input.username ? undefined : "Teneo username is required",
+          password: input.password ? undefined : "Teneo password is required",
+        });
+      }
+      // Host, port and encryption are fixed in the mailer. No webhook secret yet: delivery webhooks are a separate step.
+      return { config: { username: input.username, password: input.password } };
+
     case "SMTP": {
       if (!input.host || !input.port) {
         return missing({
@@ -378,6 +389,10 @@ export function mergeProviderConfig(
       break;
     case "MAILTRAP":
       if (input.apiKey) config.apiKey = input.apiKey;
+      break;
+    case "TENEO":
+      if (input.username) config.username = input.username;
+      if (input.password) config.password = input.password;
       break;
     case "SMTP":
       if (input.host) config.host = input.host;
