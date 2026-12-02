@@ -205,7 +205,7 @@ export function createSenloRoutes(host: SenloHost) {
     v1TemplateTestSend: {
       POST: v1Route<{ id: string }>(
         "sendTestTemplate",
-        { permission: "manage", idempotent: true },
+        { permission: "manage", idempotent: true, projectLimits: ["apiV1Test", "apiV1TestHourly"] },
         async ({ principal, params, body }) => {
           const result = await services().template.sendTestFromApi(principal, pathId(params.id, "Template"), body);
           return { data: { sent: true, ...result } };
@@ -297,7 +297,7 @@ export function createSenloRoutes(host: SenloHost) {
     v1AutomationTestRuns: {
       POST: v1Route<{ id: string }>(
         "testAutomation",
-        { permission: "manage", idempotent: true },
+        { permission: "manage", idempotent: true, projectLimits: ["apiV1Test", "apiV1TestHourly"] },
         async ({ principal, params, body }) => ({
           data: await services().automationRuns.startTestRun(principal, pathId(params.id, "Automation"), body ?? {}),
           status: 201,

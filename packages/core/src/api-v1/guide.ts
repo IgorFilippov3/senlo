@@ -21,7 +21,7 @@ extendZodWithOpenApi(z);
  */
 
 /** Bumped when the guide changes in a way a client may want to notice. */
-export const API_GUIDE_VERSION = 2;
+export const API_GUIDE_VERSION = 3;
 
 export const AUTOMATION_STEP_TYPES: Array<{ type: string; summary: string; data: string }> = [
   {
@@ -161,6 +161,8 @@ Test emails and automation test runs go only to allowed addresses, and they are 
 - **Self-hosted:** the project owner's address only. There are no organizations to add anyone to.
 
 A refused address answers \`RECIPIENT_NOT_ALLOWED\` with the allowed addresses in \`details.allowed\`. To reach any other address, the user's code sends through the trigger (\`POST /api/triggered\`): a real send, not a test.
+
+Test sends and test runs are limited per workspace, by the minute and by the hour. Send one, let the user check it, fix and send again; never send tests in a loop. Over the limit the answer is \`RATE_LIMITED\`, and its hint says how many seconds to wait.
 
 ## Errors
 

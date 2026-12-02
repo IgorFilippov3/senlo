@@ -260,13 +260,12 @@ export class UnauthorizedError extends AppError {
 }
 
 export class RateLimitedError extends AppError {
-  constructor(retryAfter: number) {
-    super(
-      "RATE_LIMITED",
-      "Too many attempts. Please wait a moment and try again.",
-      { retryAfter },
-      429,
-    );
+  /**
+   * `message` names the limit when the caller can do something about it (an
+   * agent sending test after test); the hint always says how long to wait.
+   */
+  constructor(retryAfter: number, message = "Too many attempts. Please wait a moment and try again.") {
+    super("RATE_LIMITED", message, { retryAfter }, 429, `Wait ${retryAfter} seconds, then retry.`);
     this.name = "RateLimitedError";
   }
 }

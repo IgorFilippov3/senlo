@@ -29,6 +29,17 @@ export const RATE_LIMITS = {
    * shared by all of them.
    */
   apiV1: { limit: 300, windowSeconds: 60 },
+  /**
+   * API v1 per project, all its keys and users together: one runaway agent
+   * (or several keys) cannot take more than this from the instance.
+   */
+  apiV1Project: { limit: 600, windowSeconds: 60 },
+  /**
+   * Test sends and test runs, per project: each is a real email, so an agent
+   * in a loop must not be able to send hundreds of them.
+   */
+  apiV1Test: { limit: 10, windowSeconds: 60 },
+  apiV1TestHourly: { limit: 100, windowSeconds: 3600 },
   /** API v1 requests whose key was missing or wrong, per IP: only failures count. */
   apiAuthFailure: { limit: 60, windowSeconds: 60 },
   /** Provider webhooks; already authenticated, just a flood guard. */

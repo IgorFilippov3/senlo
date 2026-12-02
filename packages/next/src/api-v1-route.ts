@@ -14,9 +14,11 @@ import {
   requirePermission,
   type ApiPermission,
   type ApiPrincipal,
+  type RateLimitRule,
 } from "@senlo/core";
 import { REQUEST_ID_HEADER, newRequestId, v1ErrorResponse, v1Json } from "./api-v1";
 import type { SenloHost } from "./host";
+import type { RateLimitBucket } from "./rate-limit";
 
 /** What Next passes as the second argument to a handler of a dynamic route. */
 export interface V1RouteContext<P> {
@@ -31,6 +33,11 @@ export interface V1RouteOptions {
    * nothing. For routes that create something.
    */
   idempotent?: boolean;
+  /**
+   * Extra limits per project for a costly route, checked after the
+   * permission (test sends and test runs: each is a real email).
+   */
+  projectLimits?: RateLimitBucket[];
 }
 
 export interface V1RunContext<P> {
@@ -74,22 +81,54 @@ export function isDryRun(req: NextRequest): boolean {
   return new URL(req.url).searchParams.get("dryRun") === "true";
 }
 
-/** The rate-limit caller of a principal: its key, or its user and project. */
-function principalCaller(principal: ApiPrincipal): string {
-  return "apiKeyId" in principal.actor
-    ? `key:${principal.actor.apiKeyId}`
-    : `user:${principal.actor.userId}:${principal.projectId}`;
+/**
+ * The rate-limit caller of a principal: its key, or its user. A user is
+ * counted across every project they connected, so connecting more of them
+ * does not multiply the limit.
+ */
+export function principalCaller(principal: ApiPrincipal): string {
+  return "apiKeyId" in principal.actor ? `key:${principal.actor.apiKeyId}` : `user:${principal.actor.userId}`;
+}
+
+/** How a limit reads to an agent: "300 a minute", "100 an hour". */
+function perWindow(rule: RateLimitRule | undefined): string {
+  if (!rule) return "";
+  const window =
+    rule.windowSeconds === 60 ? "a minute" : rule.windowSeconds === 3600 ? "an hour" : `per ${rule.windowSeconds} seconds`;
+  return ` (${rule.limit} ${window})`;
+}
+
+/** What an agent is told when a limit is hit, by bucket; the hint adds how long to wait. */
+function limitMessage(bucket: RateLimitBucket, rule: RateLimitRule | undefined): string | undefined {
+  switch (bucket) {
+    case "apiV1":
+      return `Too many API requests from this key or user${perWindow(rule)}.`;
+    case "apiV1Project":
+      return `Too many API requests in this workspace, all keys and users together${perWindow(rule)}.`;
+    case "apiV1Test":
+    case "apiV1TestHourly":
+      return `Too many test sends and test runs in this workspace${perWindow(rule)}. Each one is a real email.`;
+    default:
+      return undefined;
+  }
 }
 
 /** A 429 from the rate limiter, in the v1 error shape. */
-function limitedResponse(limited: Response, requestId: string): NextResponse {
-  return v1ErrorResponse(new RateLimitedError(Number(limited.headers.get("Retry-After") ?? 60)), requestId);
+function limitedResponse(
+  limited: Response,
+  requestId: string,
+  bucket?: RateLimitBucket,
+  rule?: RateLimitRule,
+): NextResponse {
+  const retryAfter = Number(limited.headers.get("Retry-After") ?? 60);
+  return v1ErrorResponse(new RateLimitedError(retryAfter, bucket ? limitMessage(bucket, rule) : undefined), requestId);
 }
 
 /**
  * Builds API v1 route handlers for a host. Each request: a request id, the
- * principal from the bearer token, a limit per principal (failed
- * authentication is limited per IP instead), the permission, the JSON body,
+ * principal from the bearer token, a limit per principal and one per project
+ * (failed authentication is limited per IP instead), the permission, the
+ * route's own project limits, the JSON body,
  * `Idempotency-Key` when the route takes it, then `run`. Answers `{ data }`
  * or the v1 error shape, always with `X-Request-Id`.
  */
@@ -123,10 +162,21 @@ export function createV1Route(host: SenloHost) {
           throw refused ?? new UnauthorizedError(token ? "Invalid API key." : "Missing or malformed Authorization header.");
         }
 
-        const limited = await host.rateLimit.limitRequest(req, "apiV1", principalCaller(principal));
-        if (limited) return limitedResponse(limited, requestId);
+        const project = `project:${principal.projectId}`;
+        for (const [bucket, caller] of [
+          ["apiV1", principalCaller(principal)],
+          ["apiV1Project", project],
+        ] as const) {
+          const limited = await host.rateLimit.limitRequest(req, bucket, caller);
+          if (limited) return limitedResponse(limited, requestId, bucket, host.rateLimit.limits?.[bucket]);
+        }
 
         requirePermission(principal, options.permission);
+
+        for (const bucket of options.projectLimits ?? []) {
+          const limited = await host.rateLimit.limitRequest(req, bucket, project);
+          if (limited) return limitedResponse(limited, requestId, bucket, host.rateLimit.limits?.[bucket]);
+        }
 
         const params = context ? await context.params : ({} as P);
         const body = await readBody(req);

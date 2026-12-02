@@ -502,10 +502,38 @@ describe("API v1", () => {
     expect(rateLimit.limitRequest).not.toHaveBeenCalledWith(expect.anything(), "apiAuthFailure");
   });
 
-  it("limits per key, not per IP", async () => {
+  it("limits per key and per project, not per IP", async () => {
     const { routes, rateLimit } = v1Host();
     await routes.v1Me.GET(new NextRequest("http://localhost/api/v1/me", { headers: bearer }));
     expect(rateLimit.limitRequest).toHaveBeenCalledWith(expect.anything(), "apiV1", "key:1");
+    expect(rateLimit.limitRequest).toHaveBeenCalledWith(expect.anything(), "apiV1Project", "project:7");
+    // An ordinary route has no test-send limit.
+    expect(rateLimit.limitRequest).not.toHaveBeenCalledWith(expect.anything(), "apiV1Test", expect.anything());
+  });
+
+  it("limits an OAuth user across all their projects", async () => {
+    const { routes, rateLimit } = v1Host({}, { ...principal, source: "oauth", actor: { userId: "u9" } });
+    await routes.v1Me.GET(new NextRequest("http://localhost/api/v1/me", { headers: bearer }));
+    expect(rateLimit.limitRequest).toHaveBeenCalledWith(expect.anything(), "apiV1", "user:u9");
+  });
+
+  it("names the limit that was hit, and how long to wait", async () => {
+    const limited = NextResponse.json({ error: "Too many requests" }, { status: 429, headers: { "Retry-After": "20" } });
+    const limitRequest = vi.fn(async (_req: unknown, bucket: string) => (bucket === "apiV1Project" ? limited : null));
+    const rateLimit = {
+      limitRequest,
+      limits: { apiV1Project: { limit: 600, windowSeconds: 60 } },
+    } as unknown as SenloRateLimit;
+    const { routes } = v1Host({ rateLimit });
+
+    const response = await routes.v1Me.GET(new NextRequest("http://localhost/api/v1/me", { headers: bearer }));
+    expect(response.status).toBe(429);
+    expect((await response.json()).error).toMatchObject({
+      code: "RATE_LIMITED",
+      message: "Too many API requests in this workspace, all keys and users together (600 a minute).",
+      hint: "Wait 20 seconds, then retry.",
+      details: { retryAfter: 20 },
+    });
   });
 
   it("answers the limiter's 429 in the v1 shape, with Retry-After", async () => {
@@ -662,6 +690,30 @@ describe("API v1 templates", () => {
     );
     expect(await sent.json()).toEqual({ data: { sent: true, to: "a@x.io", messageId: "m-1" } });
     expect(sendTestFromApi).toHaveBeenCalledWith(principal, 5, { to: "a@x.io" });
+  });
+
+  it("limits test sends per project, by the minute and by the hour", async () => {
+    const sendTestFromApi = vi.fn(async () => ({ to: "a@x.io", messageId: "m-1" }));
+    const { routes, rateLimit } = templatesHost({ sendTestFromApi });
+    await routes.v1TemplateTestSend.POST(call("POST", "/api/v1/templates/5/test-send", { to: "a@x.io" }), params({ id: "5" }));
+    expect(rateLimit.limitRequest).toHaveBeenCalledWith(expect.anything(), "apiV1Test", "project:7");
+    expect(rateLimit.limitRequest).toHaveBeenCalledWith(expect.anything(), "apiV1TestHourly", "project:7");
+  });
+
+  it("sends no test once the test-send limit is hit", async () => {
+    const sendTestFromApi = vi.fn(async () => ({ to: "a@x.io", messageId: "m-1" }));
+    const { routes, rateLimit } = templatesHost({ sendTestFromApi });
+    const limited = NextResponse.json({ error: "Too many requests" }, { status: 429, headers: { "Retry-After": "40" } });
+    vi.mocked(rateLimit.limitRequest).mockImplementation((async (_req: unknown, bucket: string) =>
+      bucket === "apiV1Test" ? limited : null) as never);
+
+    const response = await routes.v1TemplateTestSend.POST(
+      call("POST", "/api/v1/templates/5/test-send", { to: "a@x.io" }),
+      params({ id: "5" }),
+    );
+    expect(response.status).toBe(429);
+    expect((await response.json()).error.message).toContain("Each one is a real email.");
+    expect(sendTestFromApi).not.toHaveBeenCalled();
   });
 });
 
@@ -852,7 +904,7 @@ describe("API v1 automations", () => {
       steps: [{ id: 1, executionId: 5, nodeId: "m1", status: "FAILED", result: { error: "No variable" }, startedAt: at, completedAt: at }],
       graph: { nodes: [{ id: "m1", type: "action", data: {} }], edges: [] },
     }));
-    const { routes } = host({ automationRuns: { startTestRun, getRun } });
+    const { routes, rateLimit } = host({ automationRuns: { startTestRun, getRun } });
 
     const started = await routes.v1AutomationTestRuns.POST(
       call("POST", "/api/v1/automations/30/test-runs", { email: "a@x.io" }),
@@ -861,6 +913,7 @@ describe("API v1 automations", () => {
     expect(started.status).toBe(201);
     expect(await started.json()).toEqual({ data: { runId: 5 } });
     expect(startTestRun).toHaveBeenCalledWith(principal, 30, { email: "a@x.io" });
+    expect(rateLimit.limitRequest).toHaveBeenCalledWith(expect.anything(), "apiV1Test", "project:7");
 
     const run = await routes.v1AutomationRun.GET(call("GET", "/api/v1/automation-runs/5"), params({ id: "5" }));
     expect((await run.json()).data).toMatchObject({
