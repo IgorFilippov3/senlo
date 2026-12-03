@@ -191,7 +191,7 @@ export function createSenloRoutes(host: SenloHost) {
     v1Template: {
       GET: v1Route<{ id: string }>("getTemplate", { permission: "manage" }, async ({ principal, params }) => {
         const { template, design } = await services().template.getWithDesign(principal, pathId(params.id, "Template"));
-        return { data: toApiTemplate(template, design) };
+        return { data: { ...toApiTemplate(template, design), warnings: templateDesignWarnings(design) } };
       }),
       PATCH: v1Route<{ id: string }>("updateTemplate", { permission: "manage" }, async ({ principal, params, req, body }) => {
         const id = pathId(params.id, "Template");
@@ -277,9 +277,15 @@ export function createSenloRoutes(host: SenloHost) {
 
     /** `/api/v1/automations/[id]`: one automation with its export, and replacing its draft. */
     v1Automation: {
-      GET: v1Route<{ id: string }>("getAutomation", { permission: "manage" }, async ({ principal, params }) => ({
-        data: await automationWithExport(principal, pathId(params.id, "Automation")),
-      })),
+      GET: v1Route<{ id: string }>("getAutomation", { permission: "manage" }, async ({ principal, params }) => {
+        const id = pathId(params.id, "Automation");
+        // The same warnings a write answers: an agent asked to review an automation reads it, it does not write.
+        const [automation, warnings] = await Promise.all([
+          automationWithExport(principal, id),
+          services().workflow.savedWarnings(principal, id),
+        ]);
+        return { data: { ...automation, warnings } };
+      }),
       PUT: v1Route<{ id: string }>("replaceAutomation", { permission: "manage" }, async ({ principal, params, req, body }) => {
         const id = pathId(params.id, "Automation");
         const { workflow: replaced, warnings } = await services().workflow.replaceFromApi(principal, id, body, {

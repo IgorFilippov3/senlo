@@ -156,16 +156,18 @@ describe("API v1 OpenAPI document", () => {
     expect(apiV1OpenApiDocument()).toBe(doc);
   });
 
-  it("answers creates and changes with warnings, and lists events", () => {
+  it("answers reads, creates and changes with warnings, and lists events", () => {
     for (const [path, method, status] of [
+      ["/api/v1/templates/{id}", "get", "200"],
+      ["/api/v1/automations/{id}", "get", "200"],
       ["/api/v1/templates", "post", "201"],
       ["/api/v1/templates/{id}", "patch", "200"],
       ["/api/v1/automations", "post", "201"],
       ["/api/v1/automations/{id}", "put", "200"],
     ] as const) {
-      expect(JSON.stringify(doc.paths?.[path]?.[method]?.responses?.[status]), `${method} ${path}`).toMatch(/Write"/);
+      expect(JSON.stringify(doc.paths?.[path]?.[method]?.responses?.[status]), `${method} ${path}`).toMatch(/WithWarnings"/);
     }
-    expect(doc.components?.schemas?.AutomationWrite).toBeDefined();
+    expect(doc.components?.schemas?.AutomationWithWarnings).toBeDefined();
     expect(JSON.stringify(doc.paths?.["/api/v1/events"]?.get?.responses?.["200"])).toContain("#/components/schemas/Event");
 
     const event = toApiEvent({ name: "order_paid", system: false, count: 3, lastSeenAt: new Date("2026-12-02T10:00:00Z"), fields: ["total"] });

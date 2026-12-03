@@ -736,6 +736,23 @@ describe("WorkflowService: events and warnings for agents", () => {
     expect((await service.replaceFromApi(agent, 10, { workflow: clean }, { dryRun: true })).warnings).toEqual([]);
   });
 
+  it("gives a saved draft's warnings by its own step ids, for an agent reviewing it", async () => {
+    const { service, rows } = fakes({
+      nodes: [
+        { id: "t", type: "trigger", data: { event: "trial_started" } },
+        { id: "w", type: "wait_event", data: { event: "paid", timeout: { duration: 3, unit: "days" } } },
+      ],
+      edges: [{ id: "e", sourceNodeId: "t", targetNodeId: "w", sourceHandle: null }],
+    });
+    rows.set(10, { ...rows.get(10)!, settings: { goal: { event: "paid" } } });
+
+    const warnings = await service.savedWarnings(agent, 10);
+    expect(warnings).toContainEqual(expect.stringContaining('The event "paid" (step "w" and the goal) has never come'));
+    expect(warnings).toContainEqual(expect.stringContaining('Step "w" waits for "paid", the goal\'s event.'));
+    const other = principalFromApiKey({ id: 2, projectId: 2, permissions: ["manage"] }, null);
+    await expect(service.savedWarnings(other, 10)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
   it("does not read another project's template for the warnings", async () => {
     const { service, templates } = fakes();
     templates.findById.mockResolvedValue({ id: 199, projectId: 2, designJson: offerDesign } as unknown as EmailTemplate);

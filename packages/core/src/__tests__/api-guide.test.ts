@@ -63,7 +63,7 @@ describe("API v1 guide", () => {
   // Lessons from the first runs through MCP (2026-11-29): each rule below is
   // something an agent got wrong without it.
   it("says templates and triggers are never published, and automations only with the user's go-ahead", () => {
-    expect(guide.version).toBe(5);
+    expect(guide.version).toBe(6);
     expect(guide.guide).toContain("Templates and triggers are never published");
     expect(guide.guide).toContain("only when the user asked for it or agrees");
   });
@@ -82,7 +82,7 @@ describe("API v1 guide", () => {
     expect(guide.guide).toContain("Do not also wait for the goal's event with `wait_event`");
     expect(guide.guide).toContain("**Branches by a value.**");
     expect(guide.guide).toContain("## Warnings");
-    expect(guide.guide).toContain("Read every warning.");
+    expect(guide.guide).toContain("Read every warning; when the user asks you to review");
   });
 
   it("gives the test-send rule for the cloud and for self-hosted", () => {

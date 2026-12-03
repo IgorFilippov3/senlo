@@ -22,7 +22,7 @@ extendZodWithOpenApi(z);
  */
 
 /** Bumped when the guide changes in a way a client may want to notice. */
-export const API_GUIDE_VERSION = 5;
+export const API_GUIDE_VERSION = 6;
 
 export const AUTOMATION_STEP_TYPES: Array<{ type: string; summary: string; data: string }> = [
   {
@@ -160,7 +160,7 @@ When the request leaves open what the build depends on (event names, payload fie
 
 ## Warnings
 
-Creating or changing a template or an automation (and its \`?dryRun=true\`) answers \`warnings\`: things that save but are probably wrong, such as an event the workspace never got, a field its events never carried, variants of an email with no fallback, or a button to a site's home page. Read every warning. Fix what you can; tell the user about the rest in your answer, in plain words. Do not hide them.
+Reading, creating or changing one template or automation (and a \`?dryRun=true\`) answers \`warnings\`: things that save but are probably wrong, such as an event the workspace never got, a field its events never carried, variants of an email with no fallback, or a button to a site's home page. Read every warning; when the user asks you to review an automation or template, start from them. Fix what you can; tell the user about the rest in your answer, in plain words. Do not hide them.
 
 ## Test sends
 

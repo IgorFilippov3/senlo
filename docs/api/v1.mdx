@@ -61,6 +61,15 @@ Success is `{ "data": ... }`. A failure is:
 
 Creating and changing operations take `?dryRun=true`: the request is checked exactly as it would be, nothing is stored, and a valid one answers `{ "data": { "valid": true, "warnings": [] } }`.
 
+## Warnings
+
+`warnings` are not errors: things that save but are probably wrong. One template or one automation answers them whenever it is read, created or changed (and on a dry run), so an agent sees them without asking:
+
+- **Templates:** two or more parts shown when the same variable equals different values, with nothing for any other value; a button that links to a site's bare home page.
+- **Automations:** an event the project never received (trigger, wait, goal, history rule); a field read from an event that its recent events never carried; a wait or history check on the goal's own event, which the goal already covers; and the warnings of the templates its emails send. Steps are named by the ids of the export.
+
+Events and fields are compared with the project's event log, so a new project, whose code sends nothing yet, warns about every custom event. Triggers warn only on a dry run, when their variables and templates disagree.
+
 ## Test sends
 
 <Callout type="warning" title="Only to your organization">

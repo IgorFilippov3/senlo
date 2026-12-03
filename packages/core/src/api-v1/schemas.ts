@@ -170,10 +170,10 @@ export type ApiTemplate = z.infer<typeof ApiTemplateSchema>;
 
 const warningsField = z
   .array(z.string())
-  .describe("Not errors: things that saved but are probably wrong. Fix them, or tell the user.");
+  .describe("Not errors: things that are saved but probably wrong. Fix them, or tell the user.");
 
-/** A template as a create or change answers it: with what is probably wrong in its design. */
-export const ApiTemplateWriteSchema = ApiTemplateSchema.extend({ warnings: warningsField });
+/** A template as API v1 answers it on its own (read, create, change): with what is probably wrong in its design. */
+export const ApiTemplateWithWarningsSchema = ApiTemplateSchema.extend({ warnings: warningsField });
 
 export const ApiTemplatePreviewSchema = z.object({
   subject: z.string().describe("The subject with variables filled in."),
@@ -345,8 +345,8 @@ export const ApiAutomationExportSchema = z
 
 export const ApiAutomationWithExportSchema = ApiAutomationSchema.extend({ workflow: ApiAutomationExportSchema });
 
-/** An automation as a create or replace answers it: with what is probably wrong in it. */
-export const ApiAutomationWriteSchema = ApiAutomationWithExportSchema.extend({ warnings: warningsField });
+/** An automation as API v1 answers it on its own (read, create, replace): with what is probably wrong in it. */
+export const ApiAutomationWithWarningsSchema = ApiAutomationWithExportSchema.extend({ warnings: warningsField });
 
 /** `POST /api/v1/automations` and `PUT /api/v1/automations/{id}`, as the spec shows them. */
 export const ApiImportAutomationDocSchema = z.object({

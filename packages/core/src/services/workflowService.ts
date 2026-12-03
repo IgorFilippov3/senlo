@@ -608,8 +608,27 @@ export class WorkflowService {
    * the event log answers which events and fields came, the email steps'
    * triggers lead to the templates they send.
    */
-  private async warningsFor(projectId: number, prepared: PreparedImport): Promise<string[]> {
-    const { snapshot, settings } = prepared;
+  private warningsFor(projectId: number, prepared: PreparedImport): Promise<string[]> {
+    return this.graphWarnings(projectId, prepared.snapshot, prepared.settings, (nodeId) => prepared.exportIdOf.get(nodeId) ?? nodeId);
+  }
+
+  /**
+   * The warnings for a saved draft, as the API reads it (`GET /automations/{id}`),
+   * so an agent asked to review an automation sees what a write would tell it.
+   * The draft's node ids are the export's, so no relabelling.
+   */
+  async savedWarnings(caller: Caller, id: number): Promise<string[]> {
+    const workflow = await this.requireWorkflow(caller, id, "read");
+    const [nodes, edges] = await Promise.all([this.repos.workflows.getNodes(id), this.repos.workflows.getEdges(id)]);
+    return this.graphWarnings(workflow.projectId, { nodes, edges }, workflow.settings ?? {}, (nodeId) => nodeId);
+  }
+
+  private async graphWarnings(
+    projectId: number,
+    snapshot: WorkflowGraphSnapshot,
+    settings: WorkflowSettings,
+    label: (nodeId: string) => string,
+  ): Promise<string[]> {
     const names = automationEventNames(snapshot, settings);
     const stats = await this.repos.contactEvents.eventStats(projectId, { names, limit: Math.max(names.length, 1) });
     const seenEvents = new Map<string, string[]>(
@@ -649,7 +668,7 @@ export class WorkflowService {
       settings,
       seenEvents,
       emails,
-      label: (nodeId) => prepared.exportIdOf.get(nodeId) ?? nodeId,
+      label,
     });
   }
 

@@ -39,6 +39,9 @@ Operations need a key with `manage`. See [the overview](./v1.mdx) for errors, `d
 | `POST /api/v1/automations/{id}/pause` | No new runs start; runs in flight finish. |
 | `POST /api/v1/automations/{id}/test-runs` | A test run of the saved draft: `{ email, payload? }` → `201 { runId }`. Takes `Idempotency-Key`. |
 | `GET /api/v1/automation-runs/{id}` | A run and its steps. |
+| `GET /api/v1/events` | The events the project gets: Senlo's system events, then up to 50 of its own, most recently seen first, each with `count`, `lastSeenAt` and the top-level `fields` of its payload. |
+
+Reading, creating or replacing one automation also answers `warnings` ([what they cover](./v1.mdx#warnings)). Take event names and `{{event.*}}` fields from `GET /api/v1/events`: a name not listed has never reached the project within its log retention.
 
 ## Replacing a draft
 

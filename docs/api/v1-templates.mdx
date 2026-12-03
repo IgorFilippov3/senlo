@@ -35,6 +35,8 @@ Operations need a key with `manage`. See [the overview](./v1.mdx) for errors, `d
 | `POST /api/v1/templates/preview` | Renders `templateId` (saved) or `design` (unsaved) with `data` for its variables: `{ subject, html, text }`. Stores and sends nothing. |
 | `POST /api/v1/templates/{id}/test-send` | Sends the saved template now to `to`, a member of the organization, with optional `data` and `from`. Takes `Idempotency-Key`. |
 
+Reading, creating or changing one template also answers `warnings` about its design ([what they cover](./v1.mdx#warnings)). A dry run of a change checks the `design` it was sent; without one it answers none.
+
 ## The template
 
 ```json

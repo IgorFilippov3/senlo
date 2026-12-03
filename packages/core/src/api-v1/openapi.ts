@@ -8,9 +8,9 @@ import {
   ApiAutomationRunSchema,
   ApiAutomationSchema,
   ApiAutomationWithExportSchema,
-  ApiAutomationWriteSchema,
+  ApiAutomationWithWarningsSchema,
   ApiEventSchema,
-  ApiTemplateWriteSchema,
+  ApiTemplateWithWarningsSchema,
   ApiImportAutomationDocSchema,
   ApiTestRunDocSchema,
   ApiCreateTemplateDocSchema,
@@ -113,7 +113,7 @@ function buildRegistry(): OpenAPIRegistry {
       .openapi({ description: "Retrying with the same key and body within a day answers as the first time and creates nothing twice." }),
   });
   const template = registry.register("Template", ApiTemplateSchema);
-  const templateWrite = registry.register("TemplateWrite", ApiTemplateWriteSchema);
+  const templateWithWarnings = registry.register("TemplateWithWarnings", ApiTemplateWithWarningsSchema);
   const templateSummary = registry.register("TemplateSummary", ApiTemplateSummarySchema);
   const validation = registry.register("ValidationResult", ApiValidationResultSchema);
   const invalid = { 400: errorResponse("The request is invalid; `issues` lists the fields, with their paths.") };
@@ -158,7 +158,7 @@ function buildRegistry(): OpenAPIRegistry {
     security,
     request: { query: dryRunQuery, headers: idempotencyHeader, body: json(ApiCreateTemplateDocSchema) },
     responses: {
-      201: { description: "The template, with warnings about its design.", ...json(dataEnvelope(templateWrite)) },
+      201: { description: "The template, with warnings about its design.", ...json(dataEnvelope(templateWithWarnings)) },
       200: { description: "dryRun: the request is valid.", ...json(dataEnvelope(validation)) },
       ...invalid,
       409: errorResponse("Idempotency-Key reused for another request, or the first one is still running."),
@@ -174,7 +174,7 @@ function buildRegistry(): OpenAPIRegistry {
     description: "One template with its design document.",
     security,
     request: { params: idParam },
-    responses: { 200: { description: "The template.", ...json(dataEnvelope(template)) }, ...notFound, ...commonErrors },
+    responses: { 200: { description: "The template, with warnings about its design.", ...json(dataEnvelope(templateWithWarnings)) }, ...notFound, ...commonErrors },
   });
 
   registry.registerPath({
@@ -187,7 +187,7 @@ function buildRegistry(): OpenAPIRegistry {
     security,
     request: { params: idParam, query: dryRunQuery, body: json(ApiUpdateTemplateDocSchema) },
     responses: {
-      200: { description: "The template as changed, with warnings about its design, or (dryRun) { valid, warnings }.", ...json(dataEnvelope(templateWrite)) },
+      200: { description: "The template as changed, with warnings about its design, or (dryRun) { valid, warnings }.", ...json(dataEnvelope(templateWithWarnings)) },
       ...invalid,
       ...notFound,
       ...commonErrors,
@@ -305,7 +305,7 @@ function buildRegistry(): OpenAPIRegistry {
 
   const automation = registry.register("Automation", ApiAutomationSchema);
   const automationWithExport = registry.register("AutomationWithExport", ApiAutomationWithExportSchema);
-  const automationWrite = registry.register("AutomationWrite", ApiAutomationWriteSchema);
+  const automationWithWarnings = registry.register("AutomationWithWarnings", ApiAutomationWithWarningsSchema);
   const event = registry.register("Event", ApiEventSchema);
   const notPublishable = {
     409: errorResponse("NOT_PUBLISHABLE: the automation cannot run as it is; details.reasons lists every problem."),
@@ -339,7 +339,7 @@ function buildRegistry(): OpenAPIRegistry {
     security,
     request: { query: dryRunQuery, headers: idempotencyHeader, body: json(ApiImportAutomationDocSchema) },
     responses: {
-      201: { description: "The draft, with its export and warnings.", ...json(dataEnvelope(automationWrite)) },
+      201: { description: "The draft, with its export and warnings.", ...json(dataEnvelope(automationWithWarnings)) },
       200: { description: "dryRun: the request is valid.", ...json(dataEnvelope(validation)) },
       ...invalid,
       409: errorResponse("Idempotency-Key reused for another request, or the first one is still running."),
@@ -356,7 +356,7 @@ function buildRegistry(): OpenAPIRegistry {
     security,
     request: { params: idParam },
     responses: {
-      200: { description: "The automation.", ...json(dataEnvelope(automationWithExport)) },
+      200: { description: "The automation, with warnings.", ...json(dataEnvelope(automationWithWarnings)) },
       ...notFound,
       ...commonErrors,
     },
@@ -372,7 +372,7 @@ function buildRegistry(): OpenAPIRegistry {
     security,
     request: { params: idParam, query: dryRunQuery, body: json(ApiImportAutomationDocSchema) },
     responses: {
-      200: { description: "The automation as replaced, with warnings, or (dryRun) { valid, warnings }.", ...json(dataEnvelope(automationWrite)) },
+      200: { description: "The automation as replaced, with warnings, or (dryRun) { valid, warnings }.", ...json(dataEnvelope(automationWithWarnings)) },
       ...invalid,
       ...notFound,
       ...notPublishable,

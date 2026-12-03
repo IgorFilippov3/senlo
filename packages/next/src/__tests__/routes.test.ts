@@ -680,6 +680,12 @@ describe("API v1 templates", () => {
     const dry = await (await routes.v1Templates.POST(call("POST", "/api/v1/templates?dryRun=true", body))).json();
     expect(dry).toEqual({ data: { valid: true, warnings: [homeWarning] } });
 
+    // Reading it answers the same warnings, for an agent asked to review the template.
+    const getWithDesign = vi.fn(async () => ({ template: stored, design: homeButton }));
+    const read = templatesHost({ getWithDesign }).routes;
+    const got = await (await read.v1Template.GET(call("GET", "/api/v1/templates/5"), params({ id: "5" }))).json();
+    expect(got.data.warnings).toEqual([homeWarning]);
+
     // A change answers for the whole stored design, even when only the subject was sent.
     const patched = await (await routes.v1Template.PATCH(call("PATCH", "/api/v1/templates/5", { subject: "New" }), params({ id: "5" }))).json();
     expect(patched.data.warnings).toEqual([homeWarning]);
@@ -696,7 +702,7 @@ describe("API v1 templates", () => {
     const { routes } = templatesHost({ getWithDesign, updateFromApi });
 
     const got = await routes.v1Template.GET(call("GET", "/api/v1/templates/5"), params({ id: "5" }));
-    expect((await got.json()).data).toMatchObject({ id: 5, design: { rows: [] } });
+    expect((await got.json()).data).toMatchObject({ id: 5, design: { rows: [] }, warnings: [] });
     expect(getWithDesign).toHaveBeenCalledWith(principal, 5);
 
     const patched = await routes.v1Template.PATCH(call("PATCH", "/api/v1/templates/5", { subject: "New" }), params({ id: "5" }));
@@ -894,10 +900,12 @@ describe("API v1 automations", () => {
     }));
     const publish = vi.fn(async () => ({ ...workflow, status: "ACTIVE" }));
     const pause = vi.fn(async () => ({ ...workflow, status: "PAUSED" }));
-    const { routes } = host({ workflow: workflowService({ replaceFromApi, publish, pause }) });
+    const savedWarnings = vi.fn(async () => ['Step "w" waits for "paid", the goal\'s event.']);
+    const { routes } = host({ workflow: workflowService({ replaceFromApi, publish, pause, savedWarnings }) });
 
     const got = await routes.v1Automation.GET(call("GET", "/api/v1/automations/30"), params({ id: "30" }));
-    expect((await got.json()).data).toEqual({ ...asJson, workflow: exp });
+    expect((await got.json()).data).toEqual({ ...asJson, workflow: exp, warnings: ['Step "w" waits for "paid", the goal\'s event.'] });
+    expect(savedWarnings).toHaveBeenCalledWith(principal, 30);
 
     const replaced = await routes.v1Automation.PUT(call("PUT", "/api/v1/automations/30", { workflow: exp }), params({ id: "30" }));
     expect((await replaced.json()).data).toEqual({ ...asJson, workflow: exp, warnings: ["w"] });
