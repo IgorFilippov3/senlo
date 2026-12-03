@@ -85,6 +85,12 @@ Sends, deliveries, bounces and engagement for every project, plus a live feed of
 
 Two endpoints do the work: `POST /api/triggered` sends one transactional email from a template, and `POST /api/events` feeds contact events into your automations. Every instance serves its own interactive reference at `/api-docs`.
 
+## Your coding agent builds the emails
+
+Connect Claude, ChatGPT, Cursor or Claude Code to Senlo's [MCP server](https://github.com/IgorFilippov3/senlo-mcp) and ask for the feature: *"Add password reset. The email goes through Senlo."* The agent creates the template and the trigger, writes the send call into your code and sends a test to your inbox. The template opens in the visual editor like any other, every change it makes is kept as a version, and it can neither delete anything nor email your customers.
+
+On senlo.io the server is at `https://mcp.senlo.io/mcp` with OAuth sign-in; a self-hosted instance runs its own next to the app. See [Connect your coding agent](https://senlo.io/docs/agents/mcp).
+
 ## Use Cases
 
 - **Transactional Emails**: Reliable delivery for password resets, receipts, and verification codes.

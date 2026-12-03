@@ -1,4 +1,4 @@
 {
   "title": "Self-hosting",
-  "pages": ["configuration", "production-checklist", "upgrading"]
+  "pages": ["configuration", "production-checklist", "mcp", "upgrading"]
 }

@@ -1,0 +1,107 @@
+---
+title: MCP server
+description: Run Senlo's MCP server next to your instance, so coding agents can create templates, triggers and automations in it.
+---
+
+<Callout type="info" title="Self-hosted only">
+  On senlo.io the MCP server runs at `https://mcp.senlo.io/mcp` with OAuth sign-in. Connecting agents is covered in [Connect your coding agent](../agents/mcp.mdx).
+</Callout>
+
+The MCP server is a small separate service ([senlo-mcp](https://github.com/IgorFilippov3/senlo-mcp), MIT). It holds no data and never touches the database: it turns an agent's tool calls into calls to your instance's [API v1](../api/v1.mdx), with the agent's API key. Your instance decides what the key may do.
+
+## 1. Add the service
+
+Next to `deploy/vps/docker-compose.yml`, create `docker-compose.override.yml`. Docker Compose reads it on its own, so `docker compose up -d` starts the MCP server with the rest:
+
+```yaml title="deploy/vps/docker-compose.override.yml"
+services:
+  mcp:
+    image: ghcr.io/igorfilippov3/senlo-mcp:latest
+    container_name: senlo-mcp
+    restart: always
+    ports:
+      - "127.0.0.1:3100:3000"
+    environment:
+      # Senlo inside the compose network.
+      SENLO_API_URL: http://app:3000
+      # Senlo as your app reaches it: the send snippets the agent writes use this address.
+      SENLO_PUBLIC_URL: https://mail.example.com
+    depends_on:
+      - app
+```
+
+```bash
+docker compose up -d
+curl http://127.0.0.1:3100/health    # 200
+```
+
+The image is built for linux/amd64 and linux/arm64. `:latest` is the newest release, `:0.3` the newest 0.3.x, `:main` the newest commit. Like the app, it listens on the server only (`127.0.0.1:3100`); the proxy publishes it.
+
+## 2. Route `/mcp` through the proxy
+
+Serve the MCP server on your instance's own domain, at `/mcp`, and everything else as before.
+
+```text tab="Caddy" title="/etc/caddy/Caddyfile"
+mail.example.com {
+    handle /mcp* {
+        reverse_proxy 127.0.0.1:3100 {
+            header_up X-Real-IP {remote_host}
+        }
+    }
+    handle {
+        reverse_proxy 127.0.0.1:3000 {
+            header_up X-Real-IP {remote_host}
+        }
+    }
+}
+```
+
+```nginx tab="nginx"
+location /mcp {
+    proxy_pass http://127.0.0.1:3100;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    # Answers can stream: pass them through as they come.
+    proxy_buffering off;
+    proxy_read_timeout 300s;
+}
+```
+
+Use `handle`, not `handle_path`, in Caddy: the server expects the `/mcp` path as it is. Check it from outside:
+
+```bash
+curl -i https://mail.example.com/mcp    # 401: the server is there and wants a key
+```
+
+## 3. Connect an agent
+
+Create an API key with the **manage** permission in the workspace (**API Keys → Create Key**) and give it to the agent's client as `Authorization: Bearer snl_...`. The configs for Claude Code, Cursor and a team's `.mcp.json` are in [Connect your coding agent](../agents/mcp.mdx#self-hosted). Then ask the agent: *"Call Senlo whoami."* It answers with the workspace and `self-hosted`.
+
+Test emails and automation test runs from an agent go only to the **project owner's address**: a self-hosted instance has no organizations to invite anyone to.
+
+## Variables
+
+| Variable | Default | What it is |
+| --- | --- | --- |
+| `SENLO_API_URL` | (required) | Where the server calls your instance's API v1. An internal address such as `http://app:3000` is fine. |
+| `SENLO_PUBLIC_URL` | `SENLO_API_URL` | Your instance as your app reaches it. The code the agent writes into your app calls this address, so set it whenever `SENLO_API_URL` is internal. |
+| `PORT` | `3000` | The port inside the container. |
+| `HOST` | `0.0.0.0` | |
+| `MCP_PATH` | `/mcp` | The endpoint's path. Change the proxy rule with it. |
+| `MCP_ALLOWED_ORIGINS` | (none) | Browser origins allowed to call the server, comma-separated hostnames. Agents and desktop clients send no `Origin` and are always allowed. |
+
+The OAuth variables in the server's README (`SENLO_OAUTH_ISSUER`, `MCP_RESOURCE_URL`, `SENLO_MCP_SECRET`) are for Senlo Cloud, which signs users in through an external authorization server. A self-hosted instance uses API keys and leaves them unset.
+
+## Updating
+
+```bash
+docker compose pull mcp && docker compose up -d mcp
+```
+
+Then start a new chat in Claude or ChatGPT, or reconnect the server in Claude Code (`/mcp`) and Cursor: clients load the list of tools when they connect. A newer server may need a newer instance for new tools (for example `list_events` needs `GET /api/v1/events`); upgrade the app first, see [Upgrading](./upgrading.mdx).
+
+## Known limits
+
+- **Failed keys are not limited per agent's address yet.** Your instance limits failed API v1 sign-ins to 60 a minute per IP, but requests from the MCP server arrive over the compose network without the client's address, so a wrong key sent through `/mcp` is not counted. Keep manage keys out of shared repositories, or put a rate limit on `/mcp` in the proxy.
+- **One workspace per key.** An agent works in the workspace its key belongs to; to switch, connect with another key.
