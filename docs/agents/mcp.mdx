@@ -32,6 +32,8 @@ What it deliberately cannot do:
 
 You need a Senlo account with a workspace. On the first call your client opens a browser: sign in to Senlo and choose the **workspace** the agent works in. To switch workspaces later, disconnect and connect again.
 
+You don't need an email provider to start. Until you connect one, test emails go through Senlo's sandbox: from Senlo's address, only to members of your organization whose email is confirmed, 30 per organization. Real sends (triggers from your code, live automations) and automation test runs need your own provider.
+
 ### Claude (web, desktop and mobile)
 
 1. In [claude.ai](https://claude.ai), open **Settings → Connectors** and click **Add custom connector**.
@@ -141,7 +143,9 @@ On a self-hosted instance, tests go only to the project owner's address.
 
 **The agent works in the wrong workspace.** The workspace is chosen at sign-in. Disconnect the app in **Organization → AI apps** and connect again.
 
-**`RECIPIENT_NOT_ALLOWED` on a test.** Tests go only to members of your organization. Invite the address to the organization, or send for real through the trigger from your code.
+**`RECIPIENT_NOT_ALLOWED` on a test.** Tests go only to members of your organization. Invite the address to the organization, or send for real through the trigger from your code. Without a provider (the sandbox), the member's email must also be confirmed.
+
+**`SANDBOX_LIMIT_REACHED` on a test.** The organization has used its 30 sandbox tests. Connect an email provider in the workspace's **Settings → Email Provider**; tests then go through it.
 
 **`RATE_LIMITED` on tests.** Test emails and test runs are limited to 10 a minute and 100 an hour per workspace. The agent is told to wait the seconds in the hint.
 

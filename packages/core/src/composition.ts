@@ -28,6 +28,7 @@ import type {
   IWorkflowExecutionRepository,
   IWorkflowRepository,
   ILogRetentionRepository,
+  TestSandbox,
 } from "./ports";
 import type { AutomationJobData, EmailJobData } from "./queue/types";
 import { AudienceService } from "./services/audienceService";
@@ -138,6 +139,7 @@ export function createServices({
   resolveBaseUrl = fixedBaseUrl(settings.appUrl),
   outbound = allowAllOutbound,
   tokenVerifiers = [],
+  sandbox,
 }: {
   repositories: Repositories;
   queues: ServiceQueues;
@@ -167,6 +169,8 @@ export function createServices({
   outbound?: OutboundPolicy;
   /** Bearer tokens API v1 accepts besides API keys (the managed host's OAuth tokens). Default: keys only. */
   tokenVerifiers?: readonly BearerTokenVerifier[];
+  /** Test emails for a workspace with no provider (managed). Default: none, such a test is refused. */
+  sandbox?: TestSandbox;
 }): Services {
   const guard = new AccessGuard(r.projects, access, r.users);
   const hooks = new ServiceHooks({ usage, quota, audit, retention }, logger);
@@ -212,7 +216,15 @@ export function createServices({
     project: new ProjectService(r, guard, hooks),
     settings: new SettingsService(r.apiKeys, r.projects, guard, hooks),
     savedRow: new SavedRowService(r.savedRows, r.projects, guard),
-    template: new TemplateService(r, (provider) => MailerFactory.create(provider, outbound), settings, guard, hooks, resolveBaseUrl),
+    template: new TemplateService(
+      r,
+      (provider) => MailerFactory.create(provider, outbound),
+      settings,
+      guard,
+      hooks,
+      resolveBaseUrl,
+      sandbox,
+    ),
     tracking: new TrackingService(r, settings),
     unsubscribe: new UnsubscribeService(r, settings, automation.onContactBlocked, logger),
     upload: new UploadService(storage ?? noStorage),

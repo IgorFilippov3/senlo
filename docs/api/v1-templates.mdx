@@ -67,4 +67,4 @@ A field the format does not know is dropped inside the design, but refused at th
 
 ## Test sends
 
-The test goes through the project's provider to an address of the organization only; `details.allowed` in the `403 RECIPIENT_NOT_ALLOWED` answer lists them. `data` fills the variables in the body and the subject, as a trigger send would. The answer is `{ "sent": true, "to", "messageId" }` once the provider has accepted the email; a refusal is `502 PROVIDER_ERROR` with the provider's reason.
+The test goes through the project's provider to an address of the organization only; `details.allowed` in the `403 RECIPIENT_NOT_ALLOWED` answer lists them. `data` fills the variables in the body and the subject, as a trigger send would. The answer is `{ "sent": true, "to", "messageId" }` once the provider has accepted the email; a refusal is `502 PROVIDER_ERROR` with the provider's reason. On Senlo Cloud, a project with no provider tests through Senlo's sandbox and the answer adds `sandbox: { "remaining", "next" }` (see [Test sends](./v1.mdx#test-sends)).

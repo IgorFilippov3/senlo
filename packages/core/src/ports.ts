@@ -103,6 +103,23 @@ export type KeyCheck =
   | { status: "valid" }
   | { status: "limited" | "invalid" | "unknown"; message: string };
 
+/**
+ * Test emails for a workspace with no provider yet (managed only; IHO-25).
+ * The host sends them from its own account, with its own sender and a note
+ * in the footer, and counts them against its limit. Absent (self-hosted), a
+ * test without a provider is refused as before.
+ */
+export interface TestSandbox {
+  /** The only addresses a sandbox test may go to, from the editor too. */
+  recipients(project: Project): Promise<string[]>;
+  /**
+   * Sends one test, `from` chosen by the sandbox. Throws `SandboxLimitError`
+   * when the organization has used its allowance; a refused or failed send
+   * is not counted. `remaining` is what is left after this one.
+   */
+  send(project: Project, mail: Omit<SendMailOptions, "from">): Promise<SendMailResult & { remaining: number }>;
+}
+
 export interface IMailer {
   send(options: SendMailOptions): Promise<SendMailResult>;
   /** One cheap call that tells whether the credentials work; never throws. */

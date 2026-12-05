@@ -23,6 +23,8 @@ export const TestSendModal = ({ isOpen, onClose }: TestSendModalProps) => {
     "idle" | "sending" | "success" | "error"
   >("idle");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  /** Sandbox tests left after a sandbox send; null for a send through the provider. */
+  const [sandboxRemaining, setSandboxRemaining] = useState<number | null>(null);
 
   const design = useEditorStore((s) => s.design);
   const templateId = useEditorStore((s) => s.templateId);
@@ -30,6 +32,8 @@ export const TestSendModal = ({ isOpen, onClose }: TestSendModalProps) => {
   const onSendTest = useEditorStore((s) => s.onSendTest);
   const { sendingSetup } = useEditorHost();
   const leave = useLeaveEditor();
+  // No provider yet, and the host tests through its sandbox: Senlo's sender, members only.
+  const sandbox = sendingSetup === "sandbox";
 
   useEffect(() => {
     if (isOpen) {
@@ -43,19 +47,20 @@ export const TestSendModal = ({ isOpen, onClose }: TestSendModalProps) => {
       }
       setStatus("idle");
       setErrorMessage(null);
+      setSandboxRemaining(null);
     }
   }, [isOpen]);
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email || !fromEmail || !onSendTest || !templateId) return;
+    if (!email || (!sandbox && !fromEmail) || !onSendTest || !templateId) return;
 
     setStatus("sending");
     setErrorMessage(null);
 
     try {
       localStorage.setItem(STORAGE_KEY, email);
-      localStorage.setItem(FROM_STORAGE_KEY, fromEmail);
+      if (!sandbox) localStorage.setItem(FROM_STORAGE_KEY, fromEmail);
 
       const result = await onSendTest(
         templateId,
@@ -67,9 +72,14 @@ export const TestSendModal = ({ isOpen, onClose }: TestSendModalProps) => {
 
       if (result.success) {
         setStatus("success");
-        setTimeout(() => {
-          onClose();
-        }, 2000);
+        if (result.sandbox) {
+          // Stays open: the next step (connect a provider) is the point.
+          setSandboxRemaining(result.sandbox.remaining);
+        } else {
+          setTimeout(() => {
+            onClose();
+          }, 2000);
+        }
       } else {
         setStatus("error");
         setErrorMessage(result.error || "Failed to send test email");
@@ -98,6 +108,13 @@ export const TestSendModal = ({ isOpen, onClose }: TestSendModalProps) => {
               (() => leave(sendingSetup === "no-providers" ? "providers" : "email-settings"))
             }
           />
+        ) : status === "success" && sandboxRemaining !== null ? (
+          <SandboxSent
+            email={email}
+            remaining={sandboxRemaining}
+            onClose={onClose}
+            onConnect={leave && (() => leave("providers"))}
+          />
         ) : status === "success" ? (
           <div className={styles.successState}>
             <CheckCircle2 size={48} className={styles.successIcon} />
@@ -109,23 +126,35 @@ export const TestSendModal = ({ isOpen, onClose }: TestSendModalProps) => {
         ) : (
           <form onSubmit={handleSend} className={styles.form}>
             <div className="space-y-4 mb-6">
-              <FormField
-                label="From Email"
-                description="The email address that will appear as the sender."
-              >
-                <Input
-                  type="email"
-                  placeholder="sender@example.com"
-                  value={fromEmail}
-                  onChange={(e) => setFromEmail(e.target.value)}
-                  required
-                  disabled={status === "sending"}
-                />
-              </FormField>
+              {sandbox ? (
+                <div className={styles.sandboxNotice} role="note">
+                  <strong>No email provider yet.</strong> This test goes through Senlo&apos;s sandbox, from
+                  Senlo&apos;s address, and only to members of your organization. To email anyone else, connect your own
+                  provider.
+                </div>
+              ) : (
+                <FormField
+                  label="From Email"
+                  description="The email address that will appear as the sender."
+                >
+                  <Input
+                    type="email"
+                    placeholder="sender@example.com"
+                    value={fromEmail}
+                    onChange={(e) => setFromEmail(e.target.value)}
+                    required
+                    disabled={status === "sending"}
+                  />
+                </FormField>
+              )}
 
               <FormField
                 label="Recipient Email"
-                description="Enter the email address where you want to receive the test."
+                description={
+                  sandbox
+                    ? "Your address, or another member's of this organization."
+                    : "Enter the email address where you want to receive the test."
+                }
               >
                 <Input
                   type="email"
@@ -203,6 +232,43 @@ function SendingSetupNotice({
         {onFix && (
           <Button type="button" onClick={onFix}>
             {noProviders ? "Add a provider" : "Open workspace settings"}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** After a sandbox test: where it went, what is left, and the next step. */
+function SandboxSent({
+  email,
+  remaining,
+  onClose,
+  onConnect,
+}: {
+  email: string;
+  remaining: number;
+  onClose: () => void;
+  onConnect: (() => void) | null;
+}) {
+  return (
+    <div className={styles.successState} role="status">
+      <CheckCircle2 size={48} className={styles.successIcon} />
+      <h3>Email Sent!</h3>
+      <p>
+        Check your inbox at <strong>{email}</strong>
+      </p>
+      <p>
+        It went through Senlo&apos;s sandbox ({remaining} {remaining === 1 ? "test" : "tests"} left). To email your
+        customers, connect your own email provider.
+      </p>
+      <div className={styles.actions}>
+        <Button type="button" variant="secondary" onClick={onClose}>
+          Done
+        </Button>
+        {onConnect && (
+          <Button type="button" onClick={onConnect}>
+            Add a provider
           </Button>
         )}
       </div>

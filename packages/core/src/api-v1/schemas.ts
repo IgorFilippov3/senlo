@@ -24,6 +24,7 @@ export const API_V1_ERROR_CODES = [
   "LIMIT_REACHED",
   "PERMISSION_REQUIRED",
   "RECIPIENT_NOT_ALLOWED",
+  "SANDBOX_LIMIT_REACHED",
   "FORBIDDEN",
   "NOT_FOUND",
   "CONFLICT",
@@ -186,6 +187,13 @@ export const ApiTestSendResultSchema = z.object({
   sent: z.literal(true),
   to: z.string(),
   messageId: z.string().nullable().describe("The provider's id for the message, when it gives one."),
+  sandbox: z
+    .object({
+      remaining: z.number().int().describe("Sandbox test emails this organization has left."),
+      next: z.string().describe("What to tell the user next: connect a provider to email anyone else."),
+    })
+    .optional()
+    .describe("Present when the workspace has no provider and the test went through Senlo's sandbox (Senlo Cloud only)."),
 });
 
 export const ApiValidationResultSchema = z.object({

@@ -50,6 +50,7 @@ Success is `{ "data": ... }`. A failure is:
 | `402` | `QUOTA_EXCEEDED` | Cloud: a plan limit is reached. |
 | `403` | `PERMISSION_REQUIRED` | The key has no `manage` permission. |
 | `403` | `RECIPIENT_NOT_ALLOWED` | A test send to an address outside the organization (below). |
+| `403` | `SANDBOX_LIMIT_REACHED` | Cloud, no provider yet: the organization's 30 sandbox tests are used (below). |
 | `404` | `NOT_FOUND` | No such record in the key's project. |
 | `409` | `IDEMPOTENCY_KEY_REUSED`, `IDEMPOTENCY_IN_PROGRESS` | See Idempotency below. |
 | `409` | `NOT_PUBLISHABLE` | An automation cannot run as it is; `details.reasons` lists why. |
@@ -77,6 +78,8 @@ Events and fields are compared with the project's event log, so a new project, w
 </Callout>
 
 A test is a real send through the project's provider: it counts toward the plan like any email.
+
+**No provider yet (Senlo Cloud).** A project with no email provider still gets test sends: they go through Senlo's sandbox, from Senlo's address (`from` is ignored), only to members of the organization with a confirmed email, 30 per organization in total. The answer then has `sandbox: { "remaining", "next" }`. When they are used up, the answer is `403 SANDBOX_LIMIT_REACHED`; connect a provider. Self-hosted instances have no sandbox.
 
 ## Idempotency
 

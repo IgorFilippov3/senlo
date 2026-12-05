@@ -253,13 +253,13 @@ const handlers: HandlerTable<SenloServerActions> = {
       try {
         const userId = await host.requireUserId();
         // Sent now, not queued: the dialog shows what the provider answered.
-        await host.getServices().template.sendTest(userId, templateId, {
+        const { sandbox } = await host.getServices().template.sendTest(userId, templateId, {
           to: targetEmail,
           from: fromEmail,
           design,
           subject,
         });
-        return { success: true };
+        return sandbox ? { success: true, sandbox } : { success: true };
       } catch (error) {
         logError(host.logger, "Failed to send test email from editor", error, { templateId });
         // Typed errors carry a message meant for the user; anything else stays in the log.

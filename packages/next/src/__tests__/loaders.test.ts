@@ -80,6 +80,16 @@ describe("loadEditorPage", () => {
     expect(withSome.sendingSetup).toBe("not-selected");
   });
 
+  it("tells the test send dialog that the host's sandbox sends the test", async () => {
+    const sandboxed = { ...editorData, project: { ...editorData.project, providerId: null }, testSandbox: true };
+    const loadEditorData = vi.fn(async () => sandboxed);
+    const props = await loadEditorPage(
+      fakeHost({ template: { loadEditorData }, emailProvider: { listForUser: vi.fn(async () => []) } }),
+      editorPage("12"),
+    );
+    expect(props.sendingSetup).toBe("sandbox");
+  });
+
   it("does not list providers when the workspace has one", async () => {
     const listForUser = vi.fn();
     const loadEditorData = vi.fn(async () => editorData);

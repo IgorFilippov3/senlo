@@ -217,7 +217,7 @@ function buildRegistry(): OpenAPIRegistry {
     operationId: "sendTestTemplate",
     summary: "Send a test",
     description:
-      "Sends the saved template now, through the project's provider, to a member of the project's organization (self-hosted: the project owner). Any other address is refused with RECIPIENT_NOT_ALLOWED and the allowed ones in details.allowed.",
+      "Sends the saved template now, through the project's provider, to a member of the project's organization (self-hosted: the project owner). Any other address is refused with RECIPIENT_NOT_ALLOWED and the allowed ones in details.allowed. Senlo Cloud, no provider yet: the test goes through Senlo's sandbox (Senlo's sender, members with a confirmed address only, 30 per organization) and the answer has `sandbox`; the used-up allowance is SANDBOX_LIMIT_REACHED.",
     security,
     request: { params: idParam, headers: idempotencyHeader, body: json(ApiTestSendSchema) },
     responses: {
@@ -226,6 +226,9 @@ function buildRegistry(): OpenAPIRegistry {
       ...notFound,
       502: errorResponse("The provider refused the email or did not answer (PROVIDER_ERROR)."),
       ...commonErrors,
+      403: errorResponse(
+        "The key lacks the permission (PERMISSION_REQUIRED), the address may not get tests (RECIPIENT_NOT_ALLOWED), or the sandbox allowance is used up (SANDBOX_LIMIT_REACHED).",
+      ),
     },
   });
 

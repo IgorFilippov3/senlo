@@ -19,6 +19,7 @@ import type {
 } from "../emailTemplate";
 import { sameJson } from "../canonical-json";
 import { NotFoundError, ProviderError, RecipientNotAllowedError, ValidationError } from "../errors";
+import type { SendMailOptions, SendMailResult, TestSandbox } from "../ports";
 import { auditActor, isApiCaller, type Caller } from "../caller";
 import { replaceMergeTags, type MergeTag } from "../merge-tags";
 import { parseApiInput } from "../api-issues";
@@ -88,6 +89,8 @@ export interface EditorData {
   mergeTags: MergeTag[];
   /** The project's public address, for the editor's preview, export and relative images. */
   baseUrl: string;
+  /** No provider, and tests go through the host's sandbox (managed). */
+  testSandbox: boolean;
 }
 
 /**
@@ -185,6 +188,8 @@ export class TemplateService {
     private readonly hooks: ServiceHooks = ServiceHooks.none,
     /** Where a project's links and relative images point; see `ResolveBaseUrl`. */
     private readonly resolveBaseUrl: ResolveBaseUrl = fixedBaseUrl(settings.appUrl),
+    /** Tests for a workspace with no provider (managed); absent, such a test is refused. */
+    private readonly sandbox?: TestSandbox,
   ) {
     this.access = access ?? new AccessGuard(repos.projects);
   }
@@ -269,6 +274,7 @@ export class TemplateService {
       design: template.designJson ?? EMPTY_EMAIL_DESIGN,
       mergeTags: mergeTagsFromVariables(campaign?.variablesSchema),
       baseUrl: await resolveProjectBaseUrl(this.resolveBaseUrl, project.id),
+      testSandbox: !project.providerId && Boolean(this.sandbox),
     };
   }
 
@@ -441,16 +447,20 @@ export class TemplateService {
     caller: Caller,
     templateId: number,
     rawInput: unknown,
-  ): Promise<{ to: string; messageId: string | null }> {
+  ): Promise<{ to: string; messageId: string | null; sandbox?: { remaining: number; next: string } }> {
     const input = parseApiInput(ApiTestSendSchema, rawInput);
     const { template } = await this.requireTemplate(caller, templateId, "write");
-    const { messageId } = await this.sendTest(caller, templateId, {
+    const { messageId, sandbox } = await this.sendTest(caller, templateId, {
       to: input.to,
       from: input.from,
       design: template.designJson ?? EMPTY_EMAIL_DESIGN,
       data: input.data,
     });
-    return { to: input.to, messageId: messageId ?? null };
+    return {
+      to: input.to,
+      messageId: messageId ?? null,
+      ...(sandbox ? { sandbox: { remaining: sandbox.remaining, next: SANDBOX_NEXT_STEP } } : {}),
+    };
   }
 
   /**
@@ -504,40 +514,49 @@ export class TemplateService {
    * `TEST_SEND_TIMEOUT_MS` is an error that says the email may still arrive.
    * Counted like any send (quota, usage) and written to the audit log; not to
    * a trigger's send log, which a test does not belong to.
+   *
+   * A workspace with no provider tests through the host's sandbox when there
+   * is one (managed, IHO-25): only to its members with a confirmed address,
+   * from the editor too, with the sandbox's sender; `sandbox` in the answer
+   * says so and how many such tests are left.
    */
   async sendTest(
     caller: Caller,
     templateId: number,
     input: TestSendInput,
-  ): Promise<{ messageId?: string }> {
+  ): Promise<{ messageId?: string; sandbox?: { remaining: number } }> {
     const { template, project } = await this.requireTemplate(caller, templateId, "write");
 
     if (!SINGLE_ADDRESS.test(input.to)) {
       throw new ValidationError("Enter a single valid recipient address.");
     }
-    // The editor may test on any address; an API caller (a coding agent)
-    // only on the organization's own, so it cannot mail strangers.
-    if (isApiCaller(caller)) {
-      const { allowed, scope } = await this.access.testRecipientRule(project);
-      if (!allowed.includes(input.to.trim().toLowerCase())) throw new RecipientNotAllowedError(allowed, scope);
-    }
-    if (input.from && !SINGLE_ADDRESS.test(input.from)) {
-      throw new ValidationError("Enter a single valid sender address.");
-    }
-    if (!project.providerId) {
+    const sandbox = project.providerId ? undefined : this.sandbox;
+    if (!project.providerId && !sandbox) {
       throw new ValidationError(
         "No email provider is selected for this workspace. Choose one in Settings → Email Provider, or add one on the Providers page first.",
       );
     }
+    const recipient = input.to.trim().toLowerCase();
+    if (sandbox) {
+      const allowed = (await sandbox.recipients(project)).map((e) => e.trim().toLowerCase()).filter(Boolean);
+      if (!allowed.includes(recipient)) throw new RecipientNotAllowedError(allowed, "sandbox");
+    } else if (isApiCaller(caller)) {
+      // The editor may test on any address; an API caller (a coding agent)
+      // only on the organization's own, so it cannot mail strangers.
+      const { allowed, scope } = await this.access.testRecipientRule(project);
+      if (!allowed.includes(recipient)) throw new RecipientNotAllowedError(allowed, scope);
+    }
+    // The sandbox picks its own sender, so `from` is not even checked there.
+    if (!sandbox && input.from && !SINGLE_ADDRESS.test(input.from)) {
+      throw new ValidationError("Enter a single valid sender address.");
+    }
     // Through the policy, like every provider check: an organization's
     // provider is usable by its members. Sending through it changes nothing
     // about the provider, so reading it is enough (the template needed write).
-    const provider = await this.access.requireOwned(
-      caller,
-      await this.repos.providers.findById(project.providerId),
-      "Email provider",
-      "read",
-    );
+    const provider = sandbox
+      ? null
+      : await this.access.requireOwned(caller, await this.repos.providers.findById(project.providerId!), "Email provider", "read");
+    const via = provider ? provider.type : "sandbox";
     await this.hooks.requireQuota({ type: "email.send", projectId: project.id });
 
     const html = renderEmailDesign(input.design, {
@@ -556,29 +575,29 @@ export class TemplateService {
       },
     });
 
-    const result = await withTimeout(
-      this.mailerFor(provider).send({
-        from: input.from || this.settings.defaultFromEmail,
-        to: input.to,
-        subject: `[TEST] ${testSubject(input.subject || template.subject || "No Subject", input, project)}`,
-        html,
-        text: htmlToPlainText(html),
-        tags: { project_id: String(project.id), campaign_id: "0", contact_id: "0" },
-        stream: "transactional",
-      }),
+    const mail: Omit<SendMailOptions, "from"> = {
+      to: input.to,
+      subject: `[TEST] ${testSubject(input.subject || template.subject || "No Subject", input, project)}`,
+      html,
+      text: htmlToPlainText(html),
+      tags: { project_id: String(project.id), campaign_id: "0", contact_id: "0" },
+      stream: "transactional",
+    };
+    const result: (SendMailResult & { remaining?: number }) | null = await withTimeout<SendMailResult & { remaining?: number }>(
+      sandbox
+        ? sandbox.send(project, mail)
+        : this.mailerFor(provider!).send({ from: input.from || this.settings.defaultFromEmail, ...mail }),
       TEST_SEND_TIMEOUT_MS,
     );
 
     const outcome = !result
-      ? { success: false, error: `No answer from ${provider.type} within ${TEST_SEND_TIMEOUT_MS / 1000} seconds` }
+      ? { success: false, error: `No answer from ${via} within ${TEST_SEND_TIMEOUT_MS / 1000} seconds` }
       : result;
     await this.hooks.audit({
       actor: auditActor(caller),
       action: "template.test_sent",
       target: { type: "template", id: templateId, projectId: project.id },
-      details: outcome.success
-        ? { provider: provider.type, success: true }
-        : { provider: provider.type, success: false, error: outcome.error },
+      details: outcome.success ? { provider: via, success: true } : { provider: via, success: false, error: outcome.error },
     });
 
     if (!result) {
@@ -589,10 +608,17 @@ export class TemplateService {
     if (!result.success) {
       throw new ProviderError(`The provider refused the test email: ${result.error || "no reason given"}`);
     }
-    await this.hooks.recordUsage({ type: "email.sent", projectId: project.id, campaignId: null, provider: provider.type, test: true });
-    return { messageId: result.messageId };
+    await this.hooks.recordUsage({ type: "email.sent", projectId: project.id, campaignId: null, provider: via, test: true });
+    return {
+      messageId: result.messageId,
+      ...(sandbox ? { sandbox: { remaining: result.remaining ?? 0 } } : {}),
+    };
   }
 }
+
+/** What an agent tells the user after a sandbox test (API v1 `sandbox.next`). */
+export const SANDBOX_NEXT_STEP =
+  "The test went through Senlo's sandbox, which only emails your organization's members. To email your customers, connect your own email provider (Settings → Email Provider); production email always goes through it.";
 
 /** How long the editor waits for the provider to accept a test email. */
 export const TEST_SEND_TIMEOUT_MS = 15_000;

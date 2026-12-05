@@ -26,7 +26,8 @@ export type UsageEvent =
       projectId: number;
       /** `null` for a send that belongs to no campaign. */
       campaignId: number | null;
-      provider: EmailProviderType;
+      /** `"sandbox"`: a test through the host's sandbox, for a workspace with no provider. */
+      provider: EmailProviderType | "sandbox";
       /**
        * A test send from the template editor: counted like any other send,
        * but not a sign that the workspace sends real mail (a host's

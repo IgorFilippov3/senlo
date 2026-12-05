@@ -62,7 +62,7 @@ describe("API v1 guide", () => {
   // Lessons from the first runs through MCP (2026-11-29): each rule below is
   // something an agent got wrong without it.
   it("says templates and triggers are never published, and automations only with the user's go-ahead", () => {
-    expect(guide.version).toBe(6);
+    expect(guide.version).toBe(7);
     expect(guide.guide).toContain("Templates and triggers are never published");
     expect(guide.guide).toContain("only when the user asked for it or agrees");
   });
@@ -93,5 +93,12 @@ describe("API v1 guide", () => {
     expect(guide.guide).toContain("{{contact.first_name}}` reads `data.first_name`");
     expect(guide.guide).toContain("**Reusing what exists.**");
     expect(guide.guide).toContain("Before you create a trigger, list the triggers");
+  });
+
+  // Version 7 (IHO-25): with no provider the agent sends the first test through the sandbox instead of asking for one.
+  it("says a workspace with no provider tests through the sandbox, and what to tell the user", () => {
+    expect(guide.guide).toContain("Senlo's sandbox");
+    expect(guide.guide).toContain("Do not ask the user to set up a provider before the first test");
+    expect(guide.guide).toContain("SANDBOX_LIMIT_REACHED");
   });
 });

@@ -30,6 +30,7 @@ import {
   migrateRow,
 } from "@senlo/core";
 import { LayoutPreset } from "../types/layout-preset";
+import type { TestSendResult } from "../types/test-send";
 import { SidebarTab } from "../types/sidebar-tab";
 import { createColumns } from "./columns/create-columns";
 import { findBlock, findColumn } from "./helpers";
@@ -142,7 +143,7 @@ export interface EditorState {
     fromEmail: string,
     design: EmailDesignDocument,
     subject: string,
-  ) => Promise<{ success: boolean; error?: string }>;
+  ) => Promise<TestSendResult>;
   /** Callback functions for saved rows */
   savedRowCallbacks: {
     onList?: () => Promise<SavedRow[]>;
@@ -333,7 +334,7 @@ export interface EditorState {
       fromEmail: string,
       design: EmailDesignDocument,
       subject: string,
-    ) => Promise<{ success: boolean; error?: string }>,
+    ) => Promise<TestSendResult>,
   ) => void;
   /** Set saved row callback functions */
   setSavedRowCallbacks: (callbacks: EditorState["savedRowCallbacks"]) => void;

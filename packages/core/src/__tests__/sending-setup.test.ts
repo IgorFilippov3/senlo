@@ -14,4 +14,10 @@ describe("sendingSetupOf", () => {
   it("asks to select one when providers exist but none is selected", () => {
     expect(sendingSetupOf({ providerId: null }, 2)).toBe("not-selected");
   });
+
+  it("tests through the host's sandbox when there is one and no provider is selected", () => {
+    expect(sendingSetupOf({ providerId: null }, 0, true)).toBe("sandbox");
+    expect(sendingSetupOf({ providerId: null }, 2, true)).toBe("sandbox");
+    expect(sendingSetupOf({ providerId: 3 }, 1, true)).toBe("ready");
+  });
 });

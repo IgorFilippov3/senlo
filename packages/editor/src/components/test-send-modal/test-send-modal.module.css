@@ -97,3 +97,18 @@
   align-self: stretch;
   margin-top: 16px;
 }
+
+/* No provider yet: the test goes through the host's sandbox (IHO-25). */
+.sandboxNotice {
+  padding: 12px;
+  border: 1px solid var(--sl-color-border);
+  border-radius: 6px;
+  background-color: var(--sl-color-bg-muted, transparent);
+  color: var(--sl-color-text-secondary);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.sandboxNotice strong {
+  color: var(--sl-color-text-primary);
+}

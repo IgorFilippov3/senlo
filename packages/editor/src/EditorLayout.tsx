@@ -12,6 +12,7 @@ import { PropsManager } from "./components/props-manager/props-manager";
 import { useEditorStore } from "./state/editor.store";
 import { DndEditorContent } from "./components/dnd-editor-content/dnd-editor-content";
 import { EditorHost, EditorHostProvider } from "./host";
+import type { TestSendResult } from "./types/test-send";
 
 export interface EditorLayoutProps extends EditorHost {
   initialDesign: EmailDesignDocument;
@@ -38,7 +39,7 @@ export interface EditorLayoutProps extends EditorHost {
     fromEmail: string,
     design: EmailDesignDocument,
     subject: string,
-  ) => Promise<{ success: boolean; error?: string }>;
+  ) => Promise<TestSendResult>;
   onListSavedRows?: () => Promise<SavedRow[]>;
   onSaveRow?: (
     name: string,

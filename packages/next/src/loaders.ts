@@ -65,7 +65,7 @@ export async function loadEditorPage(host: SenloHost, page: EditorPageProps): Pr
   const templateId = pageId(id);
   const campaignId = campaignParam ? pageId(campaignParam) : null;
 
-  const { template, project, design, mergeTags, baseUrl, providerCount } = await orNotFound(async () => {
+  const { template, project, design, mergeTags, baseUrl, providerCount, testSandbox } = await orNotFound(async () => {
     const userId = await host.requireUserId();
     const services = host.getServices();
     const data = await services.template.loadEditorData(userId, templateId, campaignId);
@@ -80,7 +80,7 @@ export async function loadEditorPage(host: SenloHost, page: EditorPageProps): Pr
     projectId: template.projectId,
     campaignId,
     baseUrl,
-    sendingSetup: sendingSetupOf(project, providerCount),
+    sendingSetup: sendingSetupOf(project, providerCount, testSandbox),
     previewData: { workspaceName: project.name },
     templateName: template.name,
     templateSubject: template.subject,

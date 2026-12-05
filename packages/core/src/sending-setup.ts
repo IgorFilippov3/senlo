@@ -10,13 +10,19 @@
  * - `not-selected`: providers exist, but this workspace uses none (pick one
  *   in its Settings).
  */
-export type SendingSetup = "ready" | "no-providers" | "not-selected";
+export type SendingSetup = "ready" | "no-providers" | "not-selected" | "sandbox";
 
 /**
  * `providerCount` is the number of email providers the user can choose
  * from (the account's or the organization's).
  */
-export function sendingSetupOf(workspace: { providerId?: number | null }, providerCount: number): SendingSetup {
+export function sendingSetupOf(
+  workspace: { providerId?: number | null },
+  providerCount: number,
+  /** The host tests through its sandbox when the workspace has no provider (managed, IHO-25). */
+  testSandbox = false,
+): SendingSetup {
   if (workspace.providerId) return "ready";
+  if (testSandbox) return "sandbox";
   return providerCount > 0 ? "not-selected" : "no-providers";
 }

@@ -5,13 +5,13 @@ import { ProjectService } from "../services/projectService";
 import { SettingsService } from "../services/settingsService";
 import { EMPTY_EMAIL_DESIGN } from "../constants";
 import { ServiceHooks } from "../hooks";
-import { FormValidationError, LimitReachedError, NotFoundError, ProviderError, RecipientNotAllowedError, ValidationError } from "../errors";
+import { FormValidationError, LimitReachedError, NotFoundError, ProviderError, RecipientNotAllowedError, SandboxLimitError, ValidationError } from "../errors";
 import { AccessGuard, ownerAccessPolicy } from "../access";
 import { principalFromApiKey } from "../api-principal";
 import type { ApiKey, Campaign, EmailProvider, Project, SavedRow } from "../domain";
 import type { EmailDesignDocument } from "../emailDesign";
 import type { EmailTemplate, EmailTemplateVersion, NewEmailTemplateVersion } from "../emailTemplate";
-import type { SendMailResult } from "../ports";
+import type { SendMailOptions, SendMailResult, TestSandbox } from "../ports";
 
 const p1 = { id: 1, userId: "alice", name: "Alpha", providerId: 5, createdAt: new Date(), updatedAt: new Date() } as Project;
 const p2 = { id: 2, userId: "bob", name: "Beta", providerId: 6, createdAt: new Date(), updatedAt: new Date() } as Project;
@@ -307,6 +307,94 @@ describe("TemplateService", () => {
     // The editor still tests on any address.
     await service.sendTest("alice", 10, { to: "eve@x.io", design: EMPTY_EMAIL_DESIGN });
     expect(mailer.send).toHaveBeenCalledTimes(2);
+  });
+
+  describe("sendTest through the host's sandbox (no provider)", () => {
+    /** Project 3 has no provider; template 12 is in it. */
+    function sandboxed(sandboxOver: Partial<TestSandbox> = {}) {
+      const { repos, mailer, mailerFor } = templateFakes();
+      const record = vi.fn(async () => {});
+      const audit = vi.fn(async () => {});
+      const sandbox = {
+        recipients: vi.fn(async () => ["Alice@x.io"]),
+        send: vi.fn(async (_p: Project, _m: Omit<SendMailOptions, "from">) => ({ success: true, messageId: "sb-1", remaining: 29 })),
+        ...sandboxOver,
+      };
+      const service = new TemplateService(
+        repos,
+        mailerFor,
+        { appUrl: "https://app.test", defaultFromEmail: "hello@app.test" },
+        undefined,
+        new ServiceHooks({ usage: { record }, audit: { record: audit } }),
+        undefined,
+        sandbox as TestSandbox,
+      );
+      return { service, sandbox, mailer, mailerFor, record, audit };
+    }
+
+    it("sends through the sandbox to a confirmed member, without a sender, and says what is left", async () => {
+      const { service, sandbox, mailerFor, record, audit } = sandboxed();
+      const r = await service.sendTest("alice", 12, { to: "ALICE@x.io", from: "Me <not checked>", design: EMPTY_EMAIL_DESIGN });
+      expect(r).toEqual({ messageId: "sb-1", sandbox: { remaining: 29 } });
+      expect(mailerFor).not.toHaveBeenCalled();
+      const [project, mail] = (sandbox.send as ReturnType<typeof vi.fn>).mock.calls[0] as [Project, Omit<SendMailOptions, "from">];
+      expect(project.id).toBe(3);
+      expect(mail).not.toHaveProperty("from");
+      expect(mail).toMatchObject({ to: "ALICE@x.io", subject: "[TEST] Old subject" });
+      expect(record).toHaveBeenCalledWith({ type: "email.sent", projectId: 3, campaignId: null, provider: "sandbox", test: true });
+      expect(audit).toHaveBeenCalledWith(expect.objectContaining({ details: { provider: "sandbox", success: true } }));
+    });
+
+    it("refuses other addresses, from the editor too", async () => {
+      const { service, sandbox } = sandboxed();
+      const e = await service.sendTest("alice", 12, { to: "eve@x.io", design: EMPTY_EMAIL_DESIGN }).catch((x) => x);
+      expect(e).toBeInstanceOf(RecipientNotAllowedError);
+      expect(e.details).toEqual({ allowed: ["alice@x.io"], scope: "sandbox" });
+      expect(e.message).toContain("sandbox");
+      expect(e.hint).toContain("connect an email provider");
+      expect(sandbox.send).not.toHaveBeenCalled();
+    });
+
+    it("passes the sandbox's limit through and records nothing", async () => {
+      const { service, record } = sandboxed({ send: vi.fn(async () => Promise.reject(new SandboxLimitError(30))) });
+      const e = await service.sendTest("alice", 12, { to: "alice@x.io", design: EMPTY_EMAIL_DESIGN }).catch((x) => x);
+      expect(e).toBeInstanceOf(SandboxLimitError);
+      expect(e.code).toBe("SANDBOX_LIMIT_REACHED");
+      expect(record).not.toHaveBeenCalled();
+    });
+
+    it("turns a refusal into a ProviderError", async () => {
+      const { service } = sandboxed({ send: vi.fn(async () => ({ success: false, error: "Resend said no", remaining: 30 })) });
+      const e = await service.sendTest("alice", 12, { to: "alice@x.io", design: EMPTY_EMAIL_DESIGN }).catch((x) => x);
+      expect(e).toBeInstanceOf(ProviderError);
+      expect(e.message).toContain("Resend said no");
+    });
+
+    it("leaves a workspace with a provider on its provider", async () => {
+      const { service, sandbox, mailer } = sandboxed();
+      expect(await service.sendTest("alice", 10, { to: "eve@x.io", design: EMPTY_EMAIL_DESIGN })).toEqual({ messageId: "m-1" });
+      expect(mailer.send).toHaveBeenCalled();
+      expect(sandbox.send).not.toHaveBeenCalled();
+      expect(sandbox.recipients).not.toHaveBeenCalled();
+    });
+
+    it("tells the editor and the API about the sandbox", async () => {
+      const { service } = sandboxed();
+      expect((await service.loadEditorData("alice", 12)).testSandbox).toBe(true);
+      expect((await service.loadEditorData("alice", 10)).testSandbox).toBe(false);
+      const agent = principalFromApiKey({ id: 3, projectId: 3, permissions: ["manage"] }, "mcp/1.0.0");
+      // The API sends the saved design; template 12's stand-in design does not render.
+      service["repos"].templates.findById = async (id: number) => (id === 12 ? tpl(12, 3, { designJson: EMPTY_EMAIL_DESIGN }) : null);
+      const r = await service.sendTestFromApi(agent, 12, { to: "alice@x.io" });
+      expect(r).toMatchObject({ to: "alice@x.io", messageId: "sb-1", sandbox: { remaining: 29 } });
+      expect(r.sandbox!.next).toContain("connect your own email provider");
+    });
+  });
+
+  it("has no sandbox on its own: a test without a provider is refused as before", async () => {
+    const { service } = templateFakes();
+    expect((await service.loadEditorData("alice", 12)).testSandbox).toBe(false);
+    await expect(service.sendTest("alice", 12, { to: "a@b.co", design: EMPTY_EMAIL_DESIGN })).rejects.toThrow(/No email provider/);
   });
 
   it("sendTest records the send as a test", async () => {

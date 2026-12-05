@@ -22,6 +22,7 @@ export type ErrorCode =
   | "RATE_LIMITED"
   | "QUOTA_EXCEEDED"
   | "LIMIT_REACHED"
+  | "SANDBOX_LIMIT_REACHED"
   | "EXTERNAL_SERVICE_ERROR"
   | "DATABASE_ERROR"
   | "UNKNOWN_ERROR";
@@ -32,6 +33,7 @@ const DEFAULT_STATUS: Record<ErrorCode, number> = {
   FORBIDDEN: 403,
   PERMISSION_REQUIRED: 403,
   RECIPIENT_NOT_ALLOWED: 403,
+  SANDBOX_LIMIT_REACHED: 403,
   IDEMPOTENCY_KEY_REUSED: 409,
   IDEMPOTENCY_IN_PROGRESS: 409,
   NOT_PUBLISHABLE: 409,
@@ -189,7 +191,12 @@ export class PermissionRequiredError extends AppError {
  * organization (Senlo Cloud), or the project owner alone (self-hosted, where
  * there are no organizations).
  */
-export type TestRecipientScope = "organization" | "owner";
+/**
+ * Whose addresses a test may go to: the organization's members (managed),
+ * the project owner (self-hosted), or, for a test through the host's
+ * sandbox (no provider yet), members with a confirmed address.
+ */
+export type TestRecipientScope = "organization" | "owner" | "sandbox";
 
 /**
  * A test send through the API to an address it may not mail: API and MCP
@@ -206,7 +213,9 @@ export class RecipientNotAllowedError extends AppError {
       "RECIPIENT_NOT_ALLOWED",
       scope === "owner"
         ? "Test emails through the API go only to the project owner's address."
-        : "Test emails through the API go only to members of the workspace's organization.",
+        : scope === "sandbox"
+          ? "This workspace has no email provider yet, so tests go through Senlo's sandbox, and only to members of the organization with a confirmed address."
+          : "Test emails through the API go only to members of the workspace's organization.",
       { allowed, scope },
       403,
       RecipientNotAllowedError.hintFor(allowed, scope),
@@ -219,6 +228,11 @@ export class RecipientNotAllowedError extends AppError {
       return allowed.length
         ? `Send the test to ${allowed.join(", ")}. On a self-hosted instance that is the only address tests go to; to reach another one, send through a trigger from code instead.`
         : "The project owner has no email address, so no test can be sent through the API.";
+    }
+    if (scope === "sandbox") {
+      return allowed.length
+        ? `Send the test to one of: ${allowed.join(", ")}. To email any other address, connect an email provider to the workspace (Settings → Email Provider).`
+        : "No member of this organization has a confirmed address yet. Confirm the email, or connect an email provider to the workspace (Settings → Email Provider).";
     }
     return allowed.length
       ? `Send the test to one of: ${allowed.join(", ")}. To test on another address, invite it to the organization first.`
@@ -287,6 +301,23 @@ export class LimitReachedError extends AppError {
       `Reuse or update an existing one (list them first) instead of creating another. If the old ones are not needed, ask the user to delete them in Senlo.`,
     );
     this.name = "LimitReachedError";
+  }
+}
+
+/**
+ * The host's sandbox (test emails for a workspace with no provider) has
+ * sent all it allows for this organization. Only a provider helps now.
+ */
+export class SandboxLimitError extends AppError {
+  constructor(public readonly limit: number) {
+    super(
+      "SANDBOX_LIMIT_REACHED",
+      `This organization has used all ${limit} test emails of Senlo's sandbox.`,
+      { limit },
+      403,
+      "Connect an email provider to the workspace (Settings → Email Provider); tests and real sends then go through it. Retrying does not help.",
+    );
+    this.name = "SandboxLimitError";
   }
 }
 
