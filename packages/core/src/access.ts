@@ -26,7 +26,7 @@ export interface OwnedRecord {
 
 /**
  * What the caller is about to do with a record. `read` covers everything that
- * changes nothing stored (viewing, stats, previews, AI generation); `write`
+ * changes nothing stored (viewing, stats, previews); `write`
  * is creating inside it, editing, deleting, sending.
  */
 export type AccessAction = "read" | "write";
@@ -246,7 +246,7 @@ export class AccessGuard {
 
   /**
    * A record owned by a user or an organization rather than through a
-   * project (email and AI providers), if the policy lets the user do `action`.
+   * project (email providers), if the policy lets the user do `action`.
    */
   async requireOwned<T extends OwnedRecord>(
     caller: Caller,

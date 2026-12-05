@@ -76,7 +76,6 @@ describe("services under a viewer role", () => {
       {
         projects: { ...projects, update } as never,
         providers: { findById: async () => orgProvider },
-        aiProviders: { findById: async () => null },
       },
       guard,
     );
@@ -118,7 +117,6 @@ describe("AccessGuard.requireCreate", () => {
       {
         projects: { ...projects, create: async (d: unknown) => (created.push(d), orgProject) } as never,
         providers: { findById: async () => null },
-        aiProviders: { findById: async () => null },
       },
       createGuard,
     );

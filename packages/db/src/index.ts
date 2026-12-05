@@ -28,7 +28,6 @@ export * from "./repositories/campaignRepository";
 export * from "./repositories/contactRepository";
 export * from "./repositories/contactEventRepository";
 export * from "./repositories/emailProviderRepository";
-export * from "./repositories/aiProviderRepository";
 export * from "./repositories/apiKeyRepository";
 export * from "./repositories/triggeredSendLogRepository";
 export * from "./repositories/savedRowRepository";

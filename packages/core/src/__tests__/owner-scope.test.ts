@@ -1,8 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { AccessGuard, listInScope, type AccessPolicy } from "../access";
-import type { AiProvider, EmailProvider, Project } from "../domain";
+import type { EmailProvider, Project } from "../domain";
 import { NotFoundError, ValidationError } from "../errors";
-import { AiProviderService } from "../services/ai";
 import { DashboardService } from "../services/dashboardService";
 import { EmailProviderService } from "../services/emailProviderService";
 import { ProjectService } from "../services/projectService";
@@ -49,7 +48,7 @@ describe("listInScope", () => {
 
 describe("services in an organization scope", () => {
   it("lists the organization's projects and stamps it on a new one", async () => {
-    const service = new ProjectService({ projects, providers: { findById: async () => null }, aiProviders: { findById: async () => null } }, guard);
+    const service = new ProjectService({ projects, providers: { findById: async () => null } }, guard);
     expect((await service.listForUser("bob")).map((p) => p.id)).toEqual([3]);
     expect((await service.listForUser("alice")).map((p) => p.id)).toEqual([1]);
 
@@ -59,7 +58,7 @@ describe("services in an organization scope", () => {
     expect(projects.create).toHaveBeenLastCalledWith({ name: "Mine", description: null, userId: "alice", organizationId: null });
   });
 
-  it("lists and creates email and AI providers in the scope", async () => {
+  it("lists and creates email providers in the scope", async () => {
     const email = [{ id: 1, userId: "carol", organizationId: "acme" }, { id: 2, userId: "bob" }] as EmailProvider[];
     const emailRepo = {
       ...listing(email),
@@ -73,20 +72,6 @@ describe("services in an organization scope", () => {
     expect((await emailService.listForUser("bob")).map((p) => p.id)).toEqual([1]);
     await emailService.create("bob", { name: "Shared", type: "RESEND", apiKey: "k" });
     expect(emailRepo.create.mock.calls[0][0]).toMatchObject({ userId: "bob", organizationId: "acme" });
-
-    const ai = [{ id: 7, userId: "carol", organizationId: "acme" }] as AiProvider[];
-    const aiRepo = {
-      ...listing(ai),
-      findById: async () => null,
-      create: vi.fn(async (d: Omit<AiProvider, "id" | "createdAt" | "updatedAt">) => ({ ...d, id: 8, createdAt: at, updatedAt: at })),
-      update: async () => null,
-      delete: async () => {},
-    };
-    const aiService = new AiProviderService(aiRepo, guard);
-    expect((await aiService.listForUser("bob")).map((p) => p.id)).toEqual([7]);
-    expect(await aiService.listForUser("alice")).toEqual([]);
-    await aiService.create("bob", { name: "Shared", type: "OPENAI", apiKey: "k" });
-    expect(aiRepo.create.mock.calls[0][0]).toMatchObject({ userId: "bob", organizationId: "acme" });
   });
 
   it("aggregates the dashboard over the checked project or the whole scope", async () => {

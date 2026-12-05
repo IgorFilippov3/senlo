@@ -23,10 +23,6 @@ const components: DialogComponents<SenloDialogProps> = {
   DELETE_PROVIDER: lazy(() =>
     deleteProviderDialogs().then((m) => ({ default: m.DeleteEmailProviderConfirmDialog })),
   ),
-  ADD_AI_PROVIDER: lazy(() => import("./AiProviderFormDialog")),
-  DELETE_AI_PROVIDER: lazy(() =>
-    deleteProviderDialogs().then((m) => ({ default: m.DeleteAiProviderConfirmDialog })),
-  ),
 };
 
 /**

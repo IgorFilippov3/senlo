@@ -28,7 +28,7 @@ function fakeHost(services: Record<string, unknown>, overrides: Partial<SenloHos
 
 const editorData = {
   template: { projectId: 7, name: "Welcome", subject: "Hi", locale: "en", preheader: "p" },
-  project: { id: 7, name: "Shop", aiProviderId: 3, providerId: 2 },
+  project: { id: 7, name: "Shop", providerId: 2 },
   campaign: null,
   design: { rows: [] },
   mergeTags: [{ value: "{{name}}" }],
@@ -50,7 +50,6 @@ describe("loadEditorPage", () => {
       projectId: 7,
       campaignId: 5,
       baseUrl: "https://mail.example",
-      hasAiProvider: true,
       sendingSetup: "ready",
       previewData: { workspaceName: "Shop" },
       templateName: "Welcome",

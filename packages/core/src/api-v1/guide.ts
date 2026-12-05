@@ -7,7 +7,7 @@ import { PROJECT_CAPS } from "../project-caps";
 import { z } from "zod";
 import { BLOCK_REGISTRY, CONTENT_BLOCK_TYPES } from "../blocks/registry";
 import { emailDesignDocumentSchema, emailDesignVersion, type EmailDesignDocument } from "../emailDesign";
-import { DESIGN_DOCUMENT_FORMAT } from "../services/ai/aiDesignService";
+import { DESIGN_DOCUMENT_FORMAT } from "./design-format";
 import { WorkflowExportSchema } from "../workflow-export";
 import { WORKFLOW_TEMPLATES } from "../workflow-templates";
 

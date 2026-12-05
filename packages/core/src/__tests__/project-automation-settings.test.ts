@@ -17,7 +17,7 @@ function setup() {
       return rows.get(id)!;
     }),
   };
-  const service = new ProjectService({ projects: projects as never, providers: {} as never, aiProviders: {} as never });
+  const service = new ProjectService({ projects: projects as never, providers: {} as never });
   return { service, projects, rows };
 }
 

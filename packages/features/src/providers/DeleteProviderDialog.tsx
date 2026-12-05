@@ -6,8 +6,6 @@ import { FormErrorBanner } from "../shared/FormErrorBanner";
 import { ProviderSelect } from "../workspaces/WorkspaceFields";
 
 export interface DeleteProviderDialogProps {
-  /** Which list the provider is from; only changes the wording. */
-  kind: "email" | "ai";
   name: string;
   isOpen: boolean;
   onClose: () => void;
@@ -15,7 +13,7 @@ export interface DeleteProviderDialogProps {
   isDeleting?: boolean;
   /** Why the last attempt failed. */
   error?: string | null;
-  /** Email only: the workspaces that send through it now, and what they switch to. */
+  /** The workspaces that send through it now, and what they switch to. */
   replacement?: ProviderReplacementProps;
 }
 
@@ -30,7 +28,6 @@ export interface ProviderReplacementProps {
 }
 
 export function DeleteProviderDialog({
-  kind,
   name,
   isOpen,
   onClose,
@@ -39,14 +36,12 @@ export function DeleteProviderDialog({
   error,
   replacement,
 }: DeleteProviderDialogProps) {
-  const noun = kind === "ai" ? "AI Provider" : "Provider";
-
   return (
     <Dialog
       isOpen={isOpen}
       onClose={onClose}
       disableAnimation={true}
-      title={kind === "ai" ? "Delete AI Provider" : "Delete Email Provider"}
+      title="Delete Email Provider"
       description={`Are you sure you want to delete "${name}"? This action cannot be undone.`}
       footer={
         <div className="flex justify-end gap-3">
@@ -54,13 +49,13 @@ export function DeleteProviderDialog({
             Cancel
           </Button>
           <Button variant="destructive" onClick={onConfirm} disabled={isDeleting}>
-            {isDeleting ? "Deleting..." : `Delete ${noun}`}
+            {isDeleting ? "Deleting..." : "Delete Provider"}
           </Button>
         </div>
       }
     >
       <p className="text-sm text-zinc-500">
-        This will permanently remove the {kind === "ai" ? "AI provider" : "provider"} configuration.
+        This will permanently remove the provider configuration.
       </p>
       {replacement && replacement.usedBy.length > 0 && (
         <div className="mt-4 space-y-2">

@@ -61,9 +61,9 @@ describe("createRateLimit", () => {
       store: memoryStore(),
       prefix: "t:rl",
       logger,
-      limits: { ai: { limit: 5, windowSeconds: 60 } },
+      limits: { upload: { limit: 5, windowSeconds: 60 } },
     });
-    expect(rateLimit.limits.ai).toEqual({ limit: 5, windowSeconds: 60 });
+    expect(rateLimit.limits.upload).toEqual({ limit: 5, windowSeconds: 60 });
     expect(rateLimit.limits.api).toEqual(RATE_LIMITS.api);
   });
 

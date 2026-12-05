@@ -1,9 +1,8 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { PublicAiProvider, PublicEmailProvider } from "@senlo/core";
+import type { PublicEmailProvider } from "@senlo/core";
 import type { EmailProviderValues } from "../providers/EmailProviderDialog";
-import type { AiProviderValues } from "../providers/AiProviderDialog";
 import { useSenloActions } from "./provider";
 import { queryKeys } from "./query-keys";
 import { unwrap, unwrapForm } from "./result";
@@ -28,7 +27,6 @@ const PROVIDER_FIELDS = [
   "username",
   "password",
 ];
-const AI_PROVIDER_FIELDS = ["name", "type", "apiKey", "model"];
 
 // Email providers
 
@@ -83,39 +81,6 @@ export function useDeleteProvider() {
   return useMutation({
     mutationFn: async ({ providerId, replacementId }: { providerId: number; replacementId?: number | null }) => {
       unwrap(await actions.emailProviders.delete(providerId, { replacementId }));
-      return providerId;
-    },
-    onSettled: invalidate,
-  });
-}
-
-// AI providers
-
-export function useAiProviders() {
-  const actions = useSenloActions();
-  return useQuery({
-    queryKey: queryKeys.aiProviders.list(),
-    queryFn: async () => unwrap(await actions.aiProviders.list()),
-  });
-}
-
-/** Rejects with the message to show when the form does not validate. */
-export function useCreateAiProvider() {
-  const actions = useSenloActions();
-  const invalidate = useInvalidate(queryKeys.aiProviders.all);
-  return useMutation({
-    mutationFn: async (values: AiProviderValues) =>
-      unwrapForm(await actions.aiProviders.create(values), AI_PROVIDER_FIELDS),
-    onSettled: invalidate,
-  });
-}
-
-export function useDeleteAiProvider() {
-  const actions = useSenloActions();
-  const invalidate = useInvalidate(queryKeys.aiProviders.all);
-  return useMutation({
-    mutationFn: async (providerId: number) => {
-      unwrap(await actions.aiProviders.delete(providerId));
       return providerId;
     },
     onSettled: invalidate,

@@ -1,6 +1,5 @@
 import type { ApiPermission } from "./api-principal";
 import type {
-  AiProvider,
   User,
   Project,
   Contact,
@@ -143,22 +142,6 @@ export interface IEmailProviderRepository {
     id: number,
     data: Partial<Omit<EmailProvider, "id" | "createdAt" | "updatedAt">>,
   ): Promise<EmailProvider | null>;
-  delete(id: number): Promise<void>;
-}
-
-export interface IAiProviderRepository {
-  findById(id: number): Promise<AiProvider | null>;
-  /** Rows owned by the user personally (no organization). */
-  listForUser(userId: string): Promise<AiProvider[]>;
-  /** Rows owned by the organization. */
-  listForOrganization(organizationId: string): Promise<AiProvider[]>;
-  create(
-    data: Omit<AiProvider, "id" | "createdAt" | "updatedAt">,
-  ): Promise<AiProvider>;
-  update(
-    id: number,
-    data: Partial<Omit<AiProvider, "id" | "createdAt" | "updatedAt">>,
-  ): Promise<AiProvider | null>;
   delete(id: number): Promise<void>;
 }
 

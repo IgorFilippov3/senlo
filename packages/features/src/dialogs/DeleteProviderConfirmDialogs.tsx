@@ -6,7 +6,7 @@
 
 import React, { useState } from "react";
 import type { UseMutationResult } from "@tanstack/react-query";
-import { useDeleteAiProvider, useDeleteProvider, useProjects, useProviders } from "../data";
+import { useDeleteProvider, useProjects, useProviders } from "../data";
 import { DeleteProviderDialog, type ProviderReplacementProps } from "../providers";
 import type { DialogControlProps } from "../shared/dialogs";
 import type { SenloDialogProps } from "./registry";
@@ -14,7 +14,6 @@ import type { SenloDialogProps } from "./registry";
 type Props = SenloDialogProps["DELETE_PROVIDER"] & DialogControlProps;
 
 function DeleteDialog({
-  kind,
   mutation,
   name,
   isOpen,
@@ -22,7 +21,6 @@ function DeleteDialog({
   onConfirm,
   replacement,
 }: Omit<Props, "providerId"> & {
-  kind: "email" | "ai";
   mutation: Pick<UseMutationResult<number, Error, never>, "reset" | "isPending" | "error">;
   onConfirm: (onSuccess: () => void) => void;
   replacement?: ProviderReplacementProps;
@@ -35,7 +33,6 @@ function DeleteDialog({
 
   return (
     <DeleteProviderDialog
-      kind={kind}
       name={name}
       isOpen={isOpen}
       onClose={close}
@@ -63,7 +60,6 @@ export function DeleteEmailProviderConfirmDialog(props: Props) {
 
   return (
     <DeleteDialog
-      kind="email"
       mutation={mutation}
       {...props}
       replacement={{ usedBy, options, value, onChange: setChoice }}
@@ -73,18 +69,6 @@ export function DeleteEmailProviderConfirmDialog(props: Props) {
           { onSuccess },
         )
       }
-    />
-  );
-}
-
-export function DeleteAiProviderConfirmDialog(props: Props) {
-  const mutation = useDeleteAiProvider();
-  return (
-    <DeleteDialog
-      kind="ai"
-      mutation={mutation}
-      {...props}
-      onConfirm={(onSuccess) => mutation.mutate(props.providerId, { onSuccess })}
     />
   );
 }

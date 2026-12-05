@@ -119,6 +119,11 @@ export const emailProviderTypeEnum = pgEnum("email_provider_type", [
   "MAILTRAP",
 ]);
 
+/**
+ * AI providers were removed from the app (agents use the MCP server instead).
+ * The enum, `ai_providers` and `projects.ai_provider_id` stay until a later
+ * migration drops them; nothing reads or writes them any more.
+ */
 export const aiProviderTypeEnum = pgEnum("ai_provider_type", [
   "OPENAI",
   "ANTHROPIC",
@@ -149,6 +154,7 @@ export const projects = pgTable(
     providerId: integer("provider_id").references(() => emailProviders.id, {
       onDelete: "set null",
     }),
+    /** Unused; see `aiProviderTypeEnum`. */
     aiProviderId: integer("ai_provider_id").references(() => aiProviders.id, {
       onDelete: "set null",
     }),
@@ -338,6 +344,7 @@ export const emailProviders = pgTable(
   }),
 );
 
+/** Unused; see `aiProviderTypeEnum`. Still re-sealed by `reseal-secrets`, as it holds keys. */
 export const aiProviders = pgTable(
   "ai_providers",
   {

@@ -19,7 +19,6 @@ export const SENLO_ACTION_METHODS = {
   templates: ["list", "create", "delete"],
   campaigns: ["listForProject", "events", "linkStats", "timeSeries", "createTriggered", "updateTriggered", "delete"],
   emailProviders: ["list", "create", "update", "delete"],
-  aiProviders: ["list", "create", "delete"],
   apiKeys: ["list", "create", "delete"],
   suppressions: ["listForProject", "delete"],
   dashboard: ["get"],

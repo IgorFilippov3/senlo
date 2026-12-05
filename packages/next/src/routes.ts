@@ -145,7 +145,7 @@ export function createSenloRoutes(host: SenloHost) {
 
   /** Signed-in user, rate limited per user. */
   const userRoute =
-    (bucket: "upload" | "ai", run: (userId: string, req: NextRequest) => Promise<Response>): Handler =>
+    (bucket: "upload", run: (userId: string, req: NextRequest) => Promise<Response>): Handler =>
     async (req) => {
       const userId = await host.currentUserId();
       if (!userId) {
@@ -569,20 +569,6 @@ export function createSenloRoutes(host: SenloHost) {
         } catch (error) {
           logError(host.logger, "Upload failed", error, { userId });
           return errorResponse(error);
-        }
-      }),
-    },
-
-    /** `POST /api/ai/generate`: a design from a prompt, through the workspace's AI provider. */
-    aiGenerate: {
-      POST: userRoute("ai", async (userId, req) => {
-        try {
-          const body = await req.json().catch(() => ({}));
-          const design = await services().aiDesign.generate(userId, body);
-          return NextResponse.json({ design });
-        } catch (error) {
-          logError(host.logger, "AI generation failed", error, { userId });
-          return errorResponse(error, "Failed to generate template");
         }
       }),
     },

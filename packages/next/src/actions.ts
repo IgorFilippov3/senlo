@@ -161,12 +161,6 @@ const handlers: HandlerTable<SenloServerActions> = {
     await s.emailProvider.delete(userId, providerId, options ?? {});
   }),
 
-  "aiProviders.list": read((s, userId) => s.aiProvider.listForUser(userId)),
-  "aiProviders.create": form((s, userId, values) => s.aiProvider.create(userId, values)),
-  "aiProviders.delete": write(async (s, userId, providerId: number) => {
-    await s.aiProvider.delete(userId, providerId);
-  }),
-
   "apiKeys.list": read((s, userId, projectId: number) =>
     s.settings.listApiKeys(userId, validateId(projectId, "projectId")),
   ),

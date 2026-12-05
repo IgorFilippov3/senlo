@@ -8,7 +8,6 @@ import { ServiceHooks } from "../hooks";
 import type { Project, ProjectAutomationSettings } from "../domain";
 import { NotFoundError } from "../errors";
 import type {
-  IAiProviderRepository,
   IEmailProviderRepository,
   IProjectRepository,
 } from "../ports";
@@ -49,7 +48,6 @@ export const UpdateWorkspaceSchema = z.object({
     .optional()
     .transform((v) => (v === undefined ? undefined : v || null)),
   providerId: referenceUpdate,
-  aiProviderId: referenceUpdate,
 });
 
 /** A workspace's automation limits; `frequencyCap: null` removes the cap. */
@@ -71,7 +69,6 @@ export type UpdateWorkspaceInput = z.input<typeof UpdateWorkspaceSchema>;
 export interface ProjectServiceRepositories {
   projects: IProjectRepository;
   providers: Pick<IEmailProviderRepository, "findById">;
-  aiProviders: Pick<IAiProviderRepository, "findById">;
 }
 
 /**
@@ -170,14 +167,6 @@ export class ProjectService {
         "read",
       );
     }
-    if (input.aiProviderId) {
-      await this.access.requireOwned(
-        userId,
-        await this.repos.aiProviders.findById(input.aiProviderId),
-        "AI provider",
-        "read",
-      );
-    }
 
     // Absent fields are left out, not passed as undefined: a repository
     // should not have to know that undefined means "keep".
@@ -186,7 +175,6 @@ export class ProjectService {
         name: input.name,
         description: input.description,
         providerId: input.providerId,
-        aiProviderId: input.aiProviderId,
       }).filter(([, v]) => v !== undefined),
     );
     const updated = await this.repos.projects.update(projectId, changes);
@@ -196,11 +184,7 @@ export class ProjectService {
       action: "project.updated",
       target: { type: "project", id: projectId, projectId },
       // Only what the update named: an absent field was not touched.
-      details: Object.fromEntries(
-        Object.entries({ providerId: input.providerId, aiProviderId: input.aiProviderId }).filter(
-          ([, v]) => v !== undefined,
-        ),
-      ),
+      details: input.providerId === undefined ? {} : { providerId: input.providerId },
     });
     return updated;
   }

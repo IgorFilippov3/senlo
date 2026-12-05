@@ -9,7 +9,7 @@ import { queryKeys } from "./query-keys";
 import { unwrap, unwrapForm } from "./result";
 
 /** Form fields in the order the workspace forms show them. */
-const WORKSPACE_FIELDS = ["name", "description", "providerId", "aiProviderId"];
+const WORKSPACE_FIELDS = ["name", "description", "providerId"];
 
 export function useProjects() {
   const actions = useSenloActions();

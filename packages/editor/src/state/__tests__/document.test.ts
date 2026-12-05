@@ -53,25 +53,6 @@ describe("setDesign", () => {
   });
 });
 
-describe("updateDesignFromAi", () => {
-  it("replaces the document, records a step and marks it unsaved", () => {
-    const generated = design([]);
-
-    store().updateDesignFromAi(generated);
-
-    expect(store().design.rows).toHaveLength(0);
-    expect(store().historyPast).toHaveLength(1);
-    expect(store().isDirty).toBe(true);
-  });
-
-  it("can be undone back to what the user had", () => {
-    store().updateDesignFromAi(design([]));
-    store().undo();
-
-    expect(store().design.rows).toHaveLength(2);
-  });
-});
-
 describe("restoreVersion", () => {
   it("loads a saved version as unsaved changes: design, subject and preheader", () => {
     store().setTemplateMetadata("Name", "Current subject", "en", "Current pre");
@@ -202,14 +183,6 @@ describe("ui state", () => {
 
     expect(store().previewMode).toBe(true);
     expect(store().previewContact).toEqual({ first_name: "Ada" });
-  });
-
-  it("tracks AI generation", () => {
-    store().setIsAiGenerating(true);
-    expect(store().isAiGenerating).toBe(true);
-
-    store().setIsAiGenerating(false);
-    expect(store().isAiGenerating).toBe(false);
   });
 
   it("lets the header mark the document saved", () => {

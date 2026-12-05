@@ -9,7 +9,6 @@
  * stays free of anything Node-only. Services and mail adapters live here;
  * queues, workers and the Redis connection live in `@senlo/core/queue`.
  */
-export * from "./services/ai";
 export * from "./services/audienceService";
 export * from "./services/authService";
 export * from "./services/automationService";

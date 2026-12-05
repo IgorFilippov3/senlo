@@ -13,9 +13,9 @@ import type { EmailDesignDocument } from "../emailDesign";
 import type { EmailTemplate, EmailTemplateVersion, NewEmailTemplateVersion } from "../emailTemplate";
 import type { SendMailResult } from "../ports";
 
-const p1 = { id: 1, userId: "alice", name: "Alpha", providerId: 5, aiProviderId: null, createdAt: new Date(), updatedAt: new Date() } as Project;
-const p2 = { id: 2, userId: "bob", name: "Beta", providerId: 6, aiProviderId: null, createdAt: new Date(), updatedAt: new Date() } as Project;
-const p3 = { id: 3, userId: "alice", name: "NoProvider", providerId: null, aiProviderId: null, createdAt: new Date(), updatedAt: new Date() } as Project;
+const p1 = { id: 1, userId: "alice", name: "Alpha", providerId: 5, createdAt: new Date(), updatedAt: new Date() } as Project;
+const p2 = { id: 2, userId: "bob", name: "Beta", providerId: 6, createdAt: new Date(), updatedAt: new Date() } as Project;
+const p3 = { id: 3, userId: "alice", name: "NoProvider", providerId: null, createdAt: new Date(), updatedAt: new Date() } as Project;
 const projectsRepo = () => {
   const rows = new Map([p1, p2, p3].map((p) => [p.id, p]));
   return {
@@ -378,9 +378,8 @@ describe("SavedRowService", () => {
 });
 
 describe("ProjectService", () => {
-  const aiProviders = { findById: async (id: number) => (id === 7 ? { id: 7, userId: "alice" } as any : id === 8 ? { id: 8, userId: "bob" } as any : null) };
   const providers = { findById: async (id: number) => (id === 5 ? { id: 5, userId: "alice" } as any : id === 6 ? { id: 6, userId: "bob" } as any : null) };
-  const make = () => new ProjectService({ projects: projectsRepo(), providers, aiProviders });
+  const make = () => new ProjectService({ projects: projectsRepo(), providers });
 
   it("creates with a trimmed name and null description", async () => {
     const p = await make().create("alice", { name: " New ", description: " " });
@@ -394,20 +393,16 @@ describe("ProjectService", () => {
     const s = make();
     await expect(s.update("alice", 2, { name: "x" })).rejects.toBeInstanceOf(NotFoundError);
     await expect(s.update("alice", 1, { name: "x", providerId: "6" })).rejects.toBeInstanceOf(NotFoundError);
-    await expect(s.update("alice", 1, { name: "x", aiProviderId: "8" })).rejects.toBeInstanceOf(NotFoundError);
-    const p = await s.update("alice", 1, { name: "Renamed", description: "", providerId: "none", aiProviderId: "7" });
-    expect(p).toMatchObject({ name: "Renamed", description: null, providerId: null, aiProviderId: 7 });
+    const p = await s.update("alice", 1, { name: "Renamed", description: "", providerId: "none" });
+    expect(p).toMatchObject({ name: "Renamed", description: null, providerId: null });
   });
 
   it("keeps what an update leaves out, and clears only on an explicit empty value", async () => {
     const s = make();
-    await s.update("alice", 1, { name: "Linked", description: "About", providerId: "5", aiProviderId: "7" });
+    await s.update("alice", 1, { name: "Linked", description: "About", providerId: "5" });
 
     const renamed = await s.update("alice", 1, { name: "Only the name" });
-    expect(renamed).toMatchObject({ name: "Only the name", description: "About", providerId: 5, aiProviderId: 7 });
-
-    const unlinked = await s.update("alice", 1, { aiProviderId: null });
-    expect(unlinked).toMatchObject({ name: "Only the name", description: "About", providerId: 5, aiProviderId: null });
+    expect(renamed).toMatchObject({ name: "Only the name", description: "About", providerId: 5 });
 
     const cleared = await s.update("alice", 1, { description: "", providerId: "" });
     expect(cleared).toMatchObject({ description: null, providerId: null });

@@ -61,11 +61,9 @@ export const EditorLayout: FC<EditorLayoutProps> = ({
   onSaveRow,
   onDeleteSavedRow,
   baseUrl,
-  hasAiProvider = false,
   sendingSetup,
   onNavigate,
   uploadImage,
-  generateWithAi,
   previewData,
   listVersions,
   getVersion,
@@ -160,16 +158,14 @@ export const EditorLayout: FC<EditorLayoutProps> = ({
   const host = useMemo<EditorHost>(
     () => ({
       baseUrl,
-      hasAiProvider,
       sendingSetup,
       onNavigate,
       uploadImage,
-      generateWithAi,
       previewData,
       listVersions,
       getVersion,
     }),
-    [baseUrl, hasAiProvider, sendingSetup, onNavigate, uploadImage, generateWithAi, previewData, listVersions, getVersion],
+    [baseUrl, sendingSetup, onNavigate, uploadImage, previewData, listVersions, getVersion],
   );
 
   return (

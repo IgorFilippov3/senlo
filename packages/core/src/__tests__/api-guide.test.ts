@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { apiV1Guide, AUTOMATION_STEP_TYPES, EXAMPLE_PASSWORD_RESET_DESIGN } from "../api-v1/guide";
 import { CONTENT_BLOCK_TYPES } from "../blocks/registry";
 import { emailDesignDocumentSchema, emailDesignVersion } from "../emailDesign";
-import { DESIGN_DOCUMENT_FORMAT, DESIGN_SYSTEM_PROMPT } from "../services/ai/aiDesignService";
+import { DESIGN_DOCUMENT_FORMAT } from "../api-v1/design-format";
 import { WORKFLOW_NODE_TYPES } from "../services/workflowService";
 import { WorkflowExportSchema } from "../workflow-export";
 import { ApiCreateTemplateSchema } from "../api-v1/schemas";
@@ -14,9 +14,8 @@ describe("API v1 guide", () => {
     expect(apiV1Guide()).toBe(guide);
   });
 
-  it("describes the design format with the same words as the AI prompt", () => {
+  it("describes the design format in words", () => {
     expect(guide.guide).toContain(DESIGN_DOCUMENT_FORMAT);
-    expect(DESIGN_SYSTEM_PROMPT).toContain(DESIGN_DOCUMENT_FORMAT);
     expect(DESIGN_DOCUMENT_FORMAT.startsWith("Row:")).toBe(true);
     expect(guide.designVersion).toBe(emailDesignVersion);
   });

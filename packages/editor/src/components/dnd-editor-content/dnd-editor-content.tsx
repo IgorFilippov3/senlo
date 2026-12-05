@@ -29,7 +29,6 @@ export const DndEditorContent = () => {
   const handleDragEnd = useEditorStore((s) => s.handleDragEnd);
   const setDragActive = useEditorStore((s) => s.setDragActive);
   const clearSelection = useEditorStore((s) => s.clearSelection);
-  const isAiGenerating = useEditorStore((s) => s.isAiGenerating);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [activeData, setActiveData] = useState<{
     type: string;
@@ -150,11 +149,6 @@ export const DndEditorContent = () => {
             <Sidebar />
           </aside>
           <main className="senlo-editor-canvas">
-            {isAiGenerating && (
-              <div className="senlo-canvas-overlay">
-                <div className="senlo-spinner" />
-              </div>
-            )}
             <EmailCanvas />
           </main>
           <aside className="senlo-editor-inspector">

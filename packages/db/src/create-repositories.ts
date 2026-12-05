@@ -5,7 +5,6 @@
 import type { SecretCipher } from "@senlo/core";
 import type { Repositories } from "@senlo/core/server";
 import type { Database } from "./client";
-import { AiProviderRepository } from "./repositories/aiProviderRepository";
 import { ApiKeyRepository } from "./repositories/apiKeyRepository";
 import { CampaignRepository } from "./repositories/campaignRepository";
 import { ContactRepository } from "./repositories/contactRepository";
@@ -36,7 +35,6 @@ export interface RepositoryOptions {
  */
 export function createRepositories(db: Database, { secrets }: RepositoryOptions) {
   const repositories = {
-    aiProviders: new AiProviderRepository(db, secrets),
     apiKeys: new ApiKeyRepository(db),
     campaigns: new CampaignRepository(db),
     contacts: new ContactRepository(db),

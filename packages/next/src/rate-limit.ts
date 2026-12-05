@@ -58,8 +58,6 @@ export const RATE_LIMITS = {
   /** Failed password sign-ins, per address and per IP. */
   login: { limit: 10, windowSeconds: 300 },
   register: { limit: 10, windowSeconds: 3600 },
-  /** AI generation costs the user money per call. */
-  ai: { limit: 20, windowSeconds: 60 },
   upload: { limit: 60, windowSeconds: 60 },
 } satisfies Record<string, RateLimitRule>;
 

@@ -85,14 +85,6 @@ describe("loading an older document", () => {
     expect(store().isDirty).toBe(false);
     expect(store().historyPast).toHaveLength(0);
   });
-
-  it("reshapes what the AI returns too", () => {
-    store().setDesign(legacyDesign() as any);
-    store().updateDesignFromAi(legacyDesign() as any);
-
-    const block: any = store().design.rows[0].columns[0].blocks[0];
-    expect(block.data.items).toHaveLength(1);
-  });
 });
 
 describe("the saved-row library", () => {

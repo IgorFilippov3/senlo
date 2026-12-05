@@ -25,8 +25,6 @@ export interface SenloDialogProps {
   ADD_PROVIDER: Record<string, never>;
   EDIT_PROVIDER: { provider: PublicEmailProvider };
   DELETE_PROVIDER: { providerId: number; name: string };
-  ADD_AI_PROVIDER: Record<string, never>;
-  DELETE_AI_PROVIDER: { providerId: number; name: string };
 }
 
 export type SenloDialogName = keyof SenloDialogProps;

@@ -13,7 +13,6 @@ import { consoleLogger, type Logger } from "./logger";
 import type {
   ContactRepository,
   IContactEventRepository,
-  IAiProviderRepository,
   IDashboardRepository,
   IApiKeyRepository,
   ICampaignRepository,
@@ -31,7 +30,6 @@ import type {
   ILogRetentionRepository,
 } from "./ports";
 import type { AutomationJobData, EmailJobData } from "./queue/types";
-import { AiDesignService, AiProviderService } from "./services/ai";
 import { AudienceService } from "./services/audienceService";
 import { AuthService } from "./services/authService";
 import { ApiIdempotency } from "./api-idempotency";
@@ -60,7 +58,6 @@ import { WorkflowService } from "./services/workflowService";
  * on core and not the other way round.
  */
 export interface Repositories {
-  aiProviders: IAiProviderRepository;
   apiKeys: IApiKeyRepository;
   campaigns: ICampaignRepository;
   contacts: ContactRepository;
@@ -91,8 +88,6 @@ export interface ServiceQueues {
 }
 
 export interface Services {
-  aiDesign: AiDesignService;
-  aiProvider: AiProviderService;
   audience: AudienceService;
   auth: AuthService;
   automation: AutomationService;
@@ -210,8 +205,6 @@ export function createServices({
     automationRuns: new AutomationRunsService(r, automation, guard, hooks),
     audience,
     events: new EventIngestionService(r.contacts, r.contactEvents, audience, automation),
-    aiDesign: new AiDesignService(r.projects, r.aiProviders, undefined, guard),
-    aiProvider: new AiProviderService(r.aiProviders, guard, hooks),
     auth: new AuthService(r.apiKeys, r.projects, tokenVerifiers),
     campaign: new CampaignService(r, guard, hooks),
     dashboard: new DashboardService(r.dashboard, r.projects, guard),

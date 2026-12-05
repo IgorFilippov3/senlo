@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import type { Project, PublicAiProvider, PublicEmailProvider } from "@senlo/core";
+import type { Project, PublicEmailProvider } from "@senlo/core";
 import { Button, Card } from "@senlo/ui";
 import { AlertTriangle, Save, Trash2 } from "lucide-react";
 import { FormErrorBanner } from "../shared";
@@ -16,7 +16,6 @@ import {
 export interface WorkspaceSettingsProps {
   workspace: Project;
   emailProviders: PublicEmailProvider[];
-  aiProviders: PublicAiProvider[];
   renderProvidersLink: WorkspaceFieldsProps["renderProvidersLink"];
   onSave: (values: WorkspaceFormValues) => void;
   /** Asks for confirmation; the app opens the delete dialog. */
@@ -30,7 +29,6 @@ export interface WorkspaceSettingsProps {
 export function WorkspaceSettings({
   workspace,
   emailProviders,
-  aiProviders,
   renderProvidersLink,
   onSave,
   onDelete,
@@ -56,7 +54,6 @@ export function WorkspaceSettings({
             values={values}
             onChange={setValues}
             emailProviders={emailProviders}
-            aiProviders={aiProviders}
             renderProvidersLink={renderProvidersLink}
           />
 

@@ -5,10 +5,8 @@
 "use client";
 
 import React, { useCallback, useMemo } from "react";
-import type { EmailDesignDocument } from "@senlo/core";
 import {
   EditorLayout,
-  type AiGenerateRequest,
   type EditorLayoutProps,
   type EditorNavigationTarget,
 } from "@senlo/editor";
@@ -18,7 +16,6 @@ import { createEditorActions } from "./editor-actions";
 type HostCallbacks =
   | "onNavigate"
   | "uploadImage"
-  | "generateWithAi"
   | "onSave"
   | "onSendTest"
   | "onListSavedRows"
@@ -27,13 +24,12 @@ type HostCallbacks =
   | "listVersions"
   | "getVersion";
 
-/** Where the editor's two non-action calls go; self-hosted's routes by default. */
+/** Where the editor's one non-action call goes; self-hosted's route by default. */
 export interface EditorEndpoints {
   upload: string;
-  aiGenerate: string;
 }
 
-const DEFAULT_ENDPOINTS: EditorEndpoints = { upload: "/api/upload", aiGenerate: "/api/ai/generate" };
+const DEFAULT_ENDPOINTS: EditorEndpoints = { upload: "/api/upload" };
 
 export interface EditorScreenProps extends Omit<EditorLayoutProps, HostCallbacks> {
   projectId: number;
@@ -58,9 +54,8 @@ function errorMessage(data: Record<string, unknown>, fallback: string): string {
 
 /**
  * The editor wired to a host: its server calls through the action
- * transport, image upload and AI generation through the host's routes
- * (`createSenloRoutes` serves both), Back and "AI settings" through the
- * navigation port. Needs a navigation provider above it. Its own entry
+ * transport, image upload through the host's route (`createSenloRoutes`
+ * serves it), Back and the settings links through the navigation port. Needs a navigation provider above it. Its own entry
  * (`@senlo/next/editor`), so the editor stays out of the bundle of every
  * page that only needs `@senlo/next/client`.
  */
@@ -68,11 +63,10 @@ export function EditorScreen({ projectId, campaignId, call, endpoints, ...props 
   const { paths, push } = useSenloNavigation();
   const serverActions = useMemo(() => createEditorActions(call), [call]);
   const upload = endpoints?.upload ?? DEFAULT_ENDPOINTS.upload;
-  const aiGenerate = endpoints?.aiGenerate ?? DEFAULT_ENDPOINTS.aiGenerate;
 
   const onNavigate = useCallback(
     (target: EditorNavigationTarget) => {
-      if (target === "ai-settings" || target === "email-settings") push(paths.settings(projectId));
+      if (target === "email-settings") push(paths.settings(projectId));
       else if (target === "providers") push(paths.providers());
       else if (campaignId) push(paths.trigger(projectId, campaignId));
       else push(paths.templates(projectId));
@@ -94,32 +88,12 @@ export function EditorScreen({ projectId, campaignId, call, endpoints, ...props 
     [upload],
   );
 
-  const generateWithAi = useCallback(
-    async ({ prompt, currentDesign }: AiGenerateRequest) => {
-      const response = await fetch(aiGenerate, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt, projectId, currentDesign }),
-      });
-      const data = await readJson(response);
-      if (!response.ok) {
-        throw new Error(errorMessage(data, "Failed to generate template"));
-      }
-      if (!data.design) {
-        throw new Error("Invalid response from AI");
-      }
-      return data.design as EmailDesignDocument;
-    },
-    [aiGenerate, projectId],
-  );
-
   return (
     <EditorLayout
       {...props}
       {...serverActions}
       onNavigate={onNavigate}
       uploadImage={uploadImage}
-      generateWithAi={generateWithAi}
     />
   );
 }

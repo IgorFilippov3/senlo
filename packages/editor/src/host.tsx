@@ -6,7 +6,6 @@
 
 import { createContext, useContext } from "react";
 import type {
-  EmailDesignDocument,
   EmailTemplateVersion,
   EmailTemplateVersionSummary,
   SendingSetup,
@@ -16,18 +15,10 @@ import type {
 export type EditorNavigationTarget =
   /** Leave the editor (the host knows where the user came from). */
   | "back"
-  /** Where an AI provider is connected to the workspace. */
-  | "ai-settings"
   /** Where the workspace's email provider is selected (its settings). */
   | "email-settings"
   /** Where email providers are added (the Providers page). */
   | "providers";
-
-export interface AiGenerateRequest {
-  prompt: string;
-  /** The current document when the user asks to change it, not build anew. */
-  currentDesign?: EmailDesignDocument;
-}
 
 /**
  * Sample values for merge tags the preview has no recipient for. Each one
@@ -50,8 +41,6 @@ export interface EditorPreviewData {
 export interface EditorHost {
   /** Absolute origin for relative URLs (uploaded images) in rendered HTML. */
   baseUrl?: string;
-  /** Whether the workspace has an AI provider connected. */
-  hasAiProvider?: boolean;
   /**
    * Whether the workspace can send email; the test send dialog says what to
    * fix instead of offering a send that would fail. Unset: assumed ready.
@@ -61,8 +50,6 @@ export interface EditorHost {
   onNavigate?: (target: EditorNavigationTarget) => void;
   /** Stores an image and resolves to its public URL. Throws with a message. */
   uploadImage?: (file: File) => Promise<string>;
-  /** Resolves to the generated document. Throws with a message. */
-  generateWithAi?: (request: AiGenerateRequest) => Promise<EmailDesignDocument>;
   /** Sample merge tag values for the preview; see `EditorPreviewData`. */
   previewData?: EditorPreviewData;
   /** The template's saved versions, newest first. Unset: no History button. */

@@ -18,7 +18,6 @@ export interface Project {
   name: string;
   description?: string | null;
   providerId?: number | null;
-  aiProviderId?: number | null;
   /** Automation limits of the project (frequency cap). */
   automationSettings?: ProjectAutomationSettings;
   createdAt: Date;
@@ -345,45 +344,12 @@ export interface EmailProvider {
   updatedAt: Date;
 }
 
-export type AiProviderType = "OPENAI" | "ANTHROPIC";
-
 /**
  * A provider as a browser may see it: the config without its credentials,
  * plus the names of the credential fields that hold a value.
  */
 export interface PublicEmailProvider extends Omit<EmailProvider, "config"> {
   config: Record<string, string | number>;
-  secretsSet: string[];
-}
-
-export interface AiProvider {
-  id: number;
-  userId?: string | null;
-  /** See `Project.organizationId`. */
-  organizationId?: string | null;
-  name: string;
-  type: AiProviderType;
-  config: Record<string, any>;
-  /**
-   * The stored config could not be decrypted (sealed with another
-   * `SECRETS_KEY`); `config` is empty. Listed so the credentials can be
-   * re-entered; refused for sending.
-   */
-  configUnreadable?: boolean;
-  isActive: boolean;
-  createdAt: Date;
-  updatedAt: Date;
-}
-
-/** The model used when an AI provider form leaves it empty. */
-export const DEFAULT_AI_MODELS: Record<AiProviderType, string> = {
-  OPENAI: "gpt-4o",
-  ANTHROPIC: "claude-3-5-sonnet-20240620",
-};
-
-/** An AI provider as a browser may see it: the model, never the key. */
-export interface PublicAiProvider extends Omit<AiProvider, "config"> {
-  config: { model?: string };
   secretsSet: string[];
 }
 

@@ -27,10 +27,6 @@ export const queryKeys = {
     all: ["email-providers"] as const,
     list: () => [...queryKeys.emailProviders.all, "list"] as const,
   },
-  aiProviders: {
-    all: ["ai-providers"] as const,
-    list: () => [...queryKeys.aiProviders.all, "list"] as const,
-  },
   apiKeys: {
     all: ["api-keys"] as const,
     byProject: (projectId: number) => [...queryKeys.apiKeys.all, "project", projectId] as const,

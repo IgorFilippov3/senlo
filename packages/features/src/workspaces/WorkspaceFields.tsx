@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import type { Project, PublicAiProvider, PublicEmailProvider } from "@senlo/core";
+import type { Project, PublicEmailProvider } from "@senlo/core";
 import {
   FormField,
   Input,
@@ -18,7 +18,6 @@ export interface WorkspaceFormValues {
   name: string;
   description: string;
   providerId: number | null;
-  aiProviderId: number | null;
 }
 
 export function workspaceFormValues(workspace: Project): WorkspaceFormValues {
@@ -26,7 +25,6 @@ export function workspaceFormValues(workspace: Project): WorkspaceFormValues {
     name: workspace.name,
     description: workspace.description ?? "",
     providerId: workspace.providerId ?? null,
-    aiProviderId: workspace.aiProviderId ?? null,
   };
 }
 
@@ -35,8 +33,7 @@ export function isWorkspaceFormChanged(workspace: Project, values: WorkspaceForm
   return (
     values.name !== saved.name ||
     values.description !== saved.description ||
-    values.providerId !== saved.providerId ||
-    values.aiProviderId !== saved.aiProviderId
+    values.providerId !== saved.providerId
   );
 }
 
@@ -44,8 +41,7 @@ export interface WorkspaceFieldsProps {
   values: WorkspaceFormValues;
   onChange: (values: WorkspaceFormValues) => void;
   emailProviders: PublicEmailProvider[];
-  aiProviders: PublicAiProvider[];
-  /** Link to the providers page, shown when a list is empty. */
+  /** Link to the providers page, shown when there are none. */
   renderProvidersLink: (children: React.ReactNode) => React.ReactNode;
   autoFocus?: boolean;
 }
@@ -83,25 +79,22 @@ export function ProviderSelect({
 }
 
 function NoProvidersHint({
-  kind,
   renderProvidersLink,
 }: {
-  kind: string;
   renderProvidersLink: WorkspaceFieldsProps["renderProvidersLink"];
 }) {
   return (
     <p className="text-sm text-amber-600 bg-amber-50 p-3 rounded-lg">
-      No {kind} providers configured yet. Go to {renderProvidersLink("Providers")} to add one.
+      No email providers configured yet. Go to {renderProvidersLink("Providers")} to add one.
     </p>
   );
 }
 
-/** Name, description and the two provider pickers; controlled. */
+/** Name, description and the email provider picker; controlled. */
 export function WorkspaceFields({
   values,
   onChange,
   emailProviders,
-  aiProviders,
   renderProvidersLink,
   autoFocus,
 }: WorkspaceFieldsProps) {
@@ -140,19 +133,7 @@ export function WorkspaceFields({
         />
       </FormField>
       {emailProviders.length === 0 && (
-        <NoProvidersHint kind="email" renderProvidersLink={renderProvidersLink} />
-      )}
-
-      <FormField label="AI Provider" hint="Used for AI template generation in this workspace.">
-        <ProviderSelect
-          value={values.aiProviderId}
-          onChange={(aiProviderId) => set({ aiProviderId })}
-          noneLabel="None"
-          providers={aiProviders}
-        />
-      </FormField>
-      {aiProviders.length === 0 && (
-        <NoProvidersHint kind="AI" renderProvidersLink={renderProvidersLink} />
+        <NoProvidersHint renderProvidersLink={renderProvidersLink} />
       )}
     </div>
   );

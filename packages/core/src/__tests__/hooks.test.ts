@@ -72,7 +72,7 @@ describe("services call the ports once per action", () => {
   it("project create: quota, usage and audit", async () => {
     const p = ports();
     const service = new ProjectService(
-      { projects, providers: { findById: async () => null }, aiProviders: { findById: async () => null } },
+      { projects, providers: { findById: async () => null } },
       new AccessGuard(projects),
       p.hooks,
     );
@@ -83,7 +83,7 @@ describe("services call the ports once per action", () => {
 
     const refused = ports("No more projects");
     const blocked = new ProjectService(
-      { projects, providers: { findById: async () => null }, aiProviders: { findById: async () => null } },
+      { projects, providers: { findById: async () => null } },
       new AccessGuard(projects),
       refused.hooks,
     );

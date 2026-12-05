@@ -276,21 +276,14 @@ describe("one-click unsubscribe", () => {
 });
 
 describe("signed-in routes", () => {
-  it("refuse upload and AI generation without a session", async () => {
+  it("refuse upload without a session", async () => {
     const { routes } = fakeHost({}, { currentUserId: async () => null });
     expect((await routes.upload.POST(post("/api/upload"))).status).toBe(401);
-    expect((await routes.aiGenerate.POST(post("/api/ai/generate", {}))).status).toBe(401);
   });
 
-  it("limit AI generation per user", async () => {
-    const generate = vi.fn(async () => ({ rows: [] }));
-    const { routes, rateLimit } = fakeHost({ aiDesign: { generate } });
-
-    const response = await routes.aiGenerate.POST(post("/api/ai/generate", { prompt: "hi" }));
-
-    expect(response.status).toBe(200);
-    expect(rateLimit.limitRequest).toHaveBeenCalledWith(expect.anything(), "ai", "user:u1");
-    expect(generate).toHaveBeenCalledWith("u1", { prompt: "hi" });
+  it("have no AI generation route any more", () => {
+    const { routes } = fakeHost();
+    expect("aiGenerate" in routes).toBe(false);
   });
 });
 

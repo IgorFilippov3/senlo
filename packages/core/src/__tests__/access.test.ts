@@ -151,7 +151,6 @@ describe("AccessGuard with a membership policy", () => {
       {
         projects: { ...projectRepo, update } as never,
         providers: { findById: async () => orgProvider },
-        aiProviders: { findById: async () => null },
       },
       orgGuard,
     );

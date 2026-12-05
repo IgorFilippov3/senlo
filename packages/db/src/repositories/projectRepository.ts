@@ -38,7 +38,6 @@ export class ProjectRepository
       name: row.name,
       description: row.description ?? undefined,
       providerId: row.providerId ?? undefined,
-      aiProviderId: row.aiProviderId ?? undefined,
       automationSettings: (row.automationSettings as ProjectAutomationSettings | null) ?? {},
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
@@ -103,7 +102,6 @@ export class ProjectRepository
       name?: string;
       description?: string | null;
       providerId?: number | null;
-      aiProviderId?: number | null;
       organizationId?: string | null;
       automationSettings?: ProjectAutomationSettings;
     },

@@ -80,7 +80,6 @@ export async function loadEditorPage(host: SenloHost, page: EditorPageProps): Pr
     projectId: template.projectId,
     campaignId,
     baseUrl,
-    hasAiProvider: !!project.aiProviderId,
     sendingSetup: sendingSetupOf(project, providerCount),
     previewData: { workspaceName: project.name },
     templateName: template.name,

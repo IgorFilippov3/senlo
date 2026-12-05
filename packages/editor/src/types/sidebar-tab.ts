@@ -1,1 +1,1 @@
-export type SidebarTab = "rows" | "content" | "ai";
+export type SidebarTab = "rows" | "content";

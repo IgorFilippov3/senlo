@@ -111,8 +111,6 @@ export interface EditorState {
   savedRows: SavedRow[];
   /** Whether saved rows are currently being loaded */
   isLoadingSavedRows: boolean;
-  /** Whether AI is currently generating a template */
-  isAiGenerating: boolean;
 
   // History State
   /** Array of past design states for undo functionality */
@@ -160,8 +158,6 @@ export interface EditorState {
   setDesign: (design: EmailDesignDocument) => void;
   /** Reset the store to its initial state (the store is a module singleton) */
   resetEditor: () => void;
-  /** Update design document from AI with history tracking */
-  updateDesignFromAi: (design: EmailDesignDocument) => void;
   /**
    * Loads a saved version as unsaved changes: the design (one undo step, so
    * Undo brings the previous document back), the subject and the preheader.
@@ -191,8 +187,6 @@ export interface EditorState {
   ) => void;
   /** Mark design as dirty/clean */
   setDirty: (isDirty: boolean) => void;
-  /** Set AI generation state */
-  setIsAiGenerating: (isGenerating: boolean) => void;
 
   // Selection Actions
   /** Select a specific element */
@@ -467,7 +461,6 @@ export const useEditorStore = create<EditorState>()(
     rowsSidebarMode: "empty",
     savedRows: [],
     isLoadingSavedRows: false,
-    isAiGenerating: false,
 
     setPreviewMode: (enabled) => {
       set((s) => {
@@ -519,17 +512,6 @@ export const useEditorStore = create<EditorState>()(
         // component below works with the current format only.
         s.design = migrateEmailDesign(design);
         s.isDirty = false;
-        // Initialize settings if missing in loaded design
-        if (!s.design.settings) {
-          s.design.settings = { ...DEFAULT_GLOBAL_SETTINGS };
-        }
-      });
-    },
-
-    updateDesignFromAi: (design) => {
-      commit(set, get, (s) => {
-        s.design = migrateEmailDesign(design);
-        s.isDirty = true;
         // Initialize settings if missing in loaded design
         if (!s.design.settings) {
           s.design.settings = { ...DEFAULT_GLOBAL_SETTINGS };
@@ -602,12 +584,6 @@ export const useEditorStore = create<EditorState>()(
     setDirty: (isDirty) => {
       set((s) => {
         s.isDirty = isDirty;
-      });
-    },
-
-    setIsAiGenerating: (isGenerating) => {
-      set((s) => {
-        s.isAiGenerating = isGenerating;
       });
     },
 

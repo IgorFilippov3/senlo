@@ -82,6 +82,7 @@ export interface AuditEntry {
 export type AuditTargetType =
   | "project"
   | "email_provider"
+  /** No longer written; kept so audit rows recorded before AI providers were removed still type-check. */
   | "ai_provider"
   | "api_key"
   | "workflow"

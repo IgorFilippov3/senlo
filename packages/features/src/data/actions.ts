@@ -12,7 +12,6 @@ import type {
   ApiPermission,
   LinkStat,
   Project,
-  PublicAiProvider,
   PublicEmailProvider,
   KeyCheck,
   Suppression,
@@ -30,7 +29,6 @@ import type { CreateWorkspaceValues } from "../workspaces/CreateWorkspaceDialog"
 import type { WorkspaceFormValues } from "../workspaces/WorkspaceFields";
 import type { CreateTemplateValues } from "../templates/CreateTemplateDialog";
 import type { EmailProviderValues } from "../providers/EmailProviderDialog";
-import type { AiProviderValues } from "../providers/AiProviderDialog";
 
 /** Filters of the runs list. */
 export interface RunsFilter {
@@ -96,11 +94,6 @@ export interface SenloActions {
     ): Promise<FormActionResult<PublicEmailProvider & { keyCheck?: KeyCheck }>>;
     /** `replacementId`: what the workspaces using it switch to; absent leaves them without one. */
     delete(providerId: number, options?: { replacementId?: number | null }): Promise<ActionResult<void>>;
-  };
-  aiProviders: {
-    list(): Promise<ActionResult<PublicAiProvider[]>>;
-    create(values: AiProviderValues): Promise<FormActionResult<PublicAiProvider>>;
-    delete(providerId: number): Promise<ActionResult<void>>;
   };
   apiKeys: {
     list(projectId: number): Promise<ActionResult<ApiKey[]>>;

@@ -1,9 +1,9 @@
 "use client";
 
 import React from "react";
-import type { PublicAiProvider, PublicEmailProvider } from "@senlo/core";
-import { Card, Button, ProviderIcon, Tabs, TabsList, TabsTrigger, TabsContent } from "@senlo/ui";
-import { Cloud, Trash2, Bot, Plus, Pencil, AlertTriangle } from "lucide-react";
+import type { PublicEmailProvider } from "@senlo/core";
+import { Card, Button, ProviderIcon } from "@senlo/ui";
+import { Cloud, Trash2, Plus, Pencil, AlertTriangle } from "lucide-react";
 import { ErrorScreen } from "../shared/ErrorScreen";
 import { PageSkeleton } from "../shared/Skeletons";
 
@@ -87,7 +87,6 @@ const Field = ({ label, value }: { label: string; value: React.ReactNode }) => (
 
 export interface ProvidersViewProps {
   emailProviders: PublicEmailProvider[];
-  aiProviders: PublicAiProvider[];
   isLoading?: boolean;
   /** Set when loading failed; replaces the lists. */
   error?: string | null;
@@ -95,22 +94,17 @@ export interface ProvidersViewProps {
   onAddEmailProvider: () => void;
   onEditEmailProvider: (provider: PublicEmailProvider) => void;
   onDeleteEmailProvider: (provider: PublicEmailProvider) => void;
-  onAddAiProvider: () => void;
-  onDeleteAiProvider: (provider: PublicAiProvider) => void;
 }
 
-/** The providers page: sending providers and AI model providers, one tab each. */
+/** The providers page: the email sending providers. */
 export function ProvidersView({
   emailProviders,
-  aiProviders,
   isLoading,
   error,
   onRetry,
   onAddEmailProvider,
   onEditEmailProvider,
   onDeleteEmailProvider,
-  onAddAiProvider,
-  onDeleteAiProvider,
 }: ProvidersViewProps) {
   if (isLoading) {
     return <PageSkeleton variant="cards" />;
@@ -122,95 +116,42 @@ export function ProvidersView({
 
   return (
     <main className="max-w-7xl mx-auto py-10 px-8">
-      <Tabs defaultValue="email">
-        <div className="flex items-center justify-between mb-8">
-          <div className="space-y-1">
-            <h1 className="text-2xl font-bold text-zinc-900">Providers</h1>
-            <p className="text-zinc-500">Manage your email and AI service configurations.</p>
-          </div>
-          <TabsList className="mb-0 border-none">
-            <TabsTrigger value="email">Email Services</TabsTrigger>
-            <TabsTrigger value="ai">AI Models</TabsTrigger>
-          </TabsList>
+      <div className="flex items-center justify-between mb-8">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-bold text-zinc-900">Providers</h1>
+          <p className="text-zinc-500">Manage the services your emails are sent through.</p>
         </div>
-
-        <TabsContent value="email">
-          <div className="flex justify-between items-center mb-6">
-            <h2 className="text-lg font-semibold">Email Sending Providers</h2>
-            <Button onClick={onAddEmailProvider}>
-              <Plus size={16} />
-              Add Provider
-            </Button>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {emailProviders.length === 0 ? (
-              <EmptyProviders
-                icon={<Cloud size={48} />}
-                title="No email providers configured"
-                text="Add your first email provider to start sending campaigns."
-              />
-            ) : (
-              emailProviders.map((provider) => (
-                <ProviderCard
-                  key={provider.id}
-                  icon={<ProviderIcon type={provider.type} size={24} />}
-                  name={provider.name}
-                  createdAt={provider.createdAt}
-                  details={<Field label="Type" value={provider.type} />}
-                  warning={
-                    provider.configUnreadable
-                      ? "Credentials can't be decrypted. Edit the provider and enter them again."
-                      : undefined
-                  }
-                  onEdit={() => onEditEmailProvider(provider)}
-                  onDelete={() => onDeleteEmailProvider(provider)}
-                />
-              ))
-            )}
-          </div>
-        </TabsContent>
-
-        <TabsContent value="ai">
-          <div className="flex justify-between items-center mb-6">
-            <h2 className="text-lg font-semibold">AI Model Providers</h2>
-            <Button onClick={onAddAiProvider}>
-              <Plus size={16} />
-              Add AI Provider
-            </Button>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {aiProviders.length === 0 ? (
-              <EmptyProviders
-                icon={<Bot size={48} />}
-                title="No AI providers configured"
-                text="Configure OpenAI or Anthropic to enable AI template generation."
-              />
-            ) : (
-              aiProviders.map((provider) => (
-                <ProviderCard
-                  key={provider.id}
-                  icon={<Bot size={24} />}
-                  name={provider.name}
-                  createdAt={provider.createdAt}
-                  details={
-                    <>
-                      <Field label="Type" value={provider.type} />
-                      <br />
-                      <Field label="Model" value={provider.config.model} />
-                    </>
-                  }
-                  warning={
-                    provider.configUnreadable
-                      ? "API key can't be decrypted. Delete this provider and add it again."
-                      : undefined
-                  }
-                  onDelete={() => onDeleteAiProvider(provider)}
-                />
-              ))
-            )}
-          </div>
-        </TabsContent>
-      </Tabs>
+        <Button onClick={onAddEmailProvider}>
+          <Plus size={16} />
+          Add Provider
+        </Button>
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {emailProviders.length === 0 ? (
+          <EmptyProviders
+            icon={<Cloud size={48} />}
+            title="No email providers configured"
+            text="Add your first email provider to start sending campaigns."
+          />
+        ) : (
+          emailProviders.map((provider) => (
+            <ProviderCard
+              key={provider.id}
+              icon={<ProviderIcon type={provider.type} size={24} />}
+              name={provider.name}
+              createdAt={provider.createdAt}
+              details={<Field label="Type" value={provider.type} />}
+              warning={
+                provider.configUnreadable
+                  ? "Credentials can't be decrypted. Edit the provider and enter them again."
+                  : undefined
+              }
+              onEdit={() => onEditEmailProvider(provider)}
+              onDelete={() => onDeleteEmailProvider(provider)}
+            />
+          ))
+        )}
+      </div>
     </main>
   );
 }

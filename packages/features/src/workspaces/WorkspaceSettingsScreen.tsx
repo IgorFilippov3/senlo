@@ -6,7 +6,7 @@
 
 import React from "react";
 import { PageHeader } from "@senlo/ui";
-import { useAiProviders, useProviders } from "../data/providers";
+import { useProviders } from "../data/providers";
 import { useLogRetention, useUpdateProject } from "../data/workspaces";
 import { useSenloDialogs } from "../dialogs/registry";
 import { useSenloNavigation } from "../layout/navigation-context";
@@ -28,7 +28,6 @@ export function WorkspaceSettingsScreen({ retentionNote }: WorkspaceSettingsScre
   const workspace = useCurrentWorkspace();
   const { paths, renderLink } = useSenloNavigation();
   const { data: providers = [], isLoading: providersLoading } = useProviders();
-  const { data: aiProviders = [], isLoading: aiProvidersLoading } = useAiProviders();
   const update = useUpdateProject();
   const retention = useLogRetention(workspace.id);
   const { open: openDialog } = useSenloDialogs();
@@ -37,7 +36,7 @@ export function WorkspaceSettingsScreen({ retentionNote }: WorkspaceSettingsScre
     <main className="max-w-7xl mx-auto py-10 px-8">
       <PageHeader title="General Settings" description="Manage your workspace details and configuration." />
       <div className="mt-8">
-        {providersLoading || aiProvidersLoading ? (
+        {providersLoading ? (
           <div className="animate-pulse space-y-8">
             <div className="h-64 bg-zinc-100 rounded-xl w-full" />
             <div className="h-32 bg-zinc-100 rounded-xl w-full" />
@@ -48,7 +47,6 @@ export function WorkspaceSettingsScreen({ retentionNote }: WorkspaceSettingsScre
             key={workspace.updatedAt.toString()}
             workspace={workspace}
             emailProviders={providers}
-            aiProviders={aiProviders}
             renderProvidersLink={(children) =>
               renderLink(paths.providers(), children, "underline font-medium")
             }
