@@ -174,6 +174,11 @@ export function TemplatePreviewDialog({
             <p className="text-gray-500">
               Email steps start empty: choose an email for each in the editor (a trigger with the same name is picked for you).
             </p>
+            {template.workflow.nodes.some((n) => n.type === "send_slack") && (
+              <p className="text-gray-500">
+                The Slack step needs an incoming webhook URL of your Slack: paste it in the editor before going live.
+              </p>
+            )}
           </div>
           <h4 className="text-sm font-semibold text-gray-900 pt-2">Your app sends</h4>
           <ul className="space-y-2">

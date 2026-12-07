@@ -10,8 +10,9 @@
  * Each is a workflow export (`workflow-export.ts`) without a source
  * workspace: email steps carry a suggested trigger name (`emailRef`, also
  * their label), matched to a trigger of that name when the workspace has
- * one, else left empty for the user to choose. `events` lists what the app
- * must send for the flow to work.
+ * one, else left empty for the user to choose. A Slack step carries its
+ * text but no webhook URL: that is the user's own and entered in the editor.
+ * `events` lists what the app must send for the flow to work.
  */
 
 import type { WorkflowSettings } from "./domain";
@@ -76,6 +77,8 @@ const waitFor = (id: string, event: string, duration: number, unit: "minutes" | 
   node(id, "wait_event", { event, timeout: { duration, unit } });
 const rules = (id: string, conditions: ConditionGroup, label?: string) =>
   node(id, "condition", { mode: "rules", conditions, ...(label ? { label } : {}) });
+/** A message to the team's Slack. A broken webhook must not hold back the customer's emails. */
+const slack = (id: string, label: string, text: string) => node(id, "send_slack", { label, text, onError: "continue" });
 const end = (id: string) => node(id, "exit");
 
 const template = (
@@ -225,6 +228,20 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
     settings: { kind: "transactional" },
     nodes: [trigger("renewal_scheduled"), waitUntil("d1", "renews_at", 7), email("m1", "Your plan renews in 7 days")],
     edges: chain("t", "d1", "m1"),
+  }),
+  template({
+    id: "upgrade-team-alert",
+    name: "Upgrade thank-you with a team alert",
+    summary: "Thank a customer for upgrading and tell your team in Slack the moment it happens.",
+    category: "billing",
+    events: [{ name: "plan_upgraded", role: "trigger", payload: { plan: "pro" } }],
+    settings: {},
+    nodes: [
+      trigger("plan_upgraded"),
+      slack("s1", "Tell the team", ":tada: *{{contact.email}}* upgraded to {{event.plan}}"),
+      email("m1", "Thanks for upgrading"),
+    ],
+    edges: chain("t", "s1", "m1"),
   }),
   template({
     id: "usage-threshold",

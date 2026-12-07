@@ -9,9 +9,9 @@ const graphOf = (nodes: Array<{ id: string; type: string; data: Record<string, u
   validateWorkflowGraph(nodes, edges);
 
 describe("template gallery", () => {
-  it("has the 14 reference flows with unique ids, in known categories, some popular", () => {
-    expect(WORKFLOW_TEMPLATES).toHaveLength(14);
-    expect(new Set(WORKFLOW_TEMPLATES.map((t) => t.id)).size).toBe(14);
+  it("has the 15 reference flows with unique ids, in known categories, some popular", () => {
+    expect(WORKFLOW_TEMPLATES).toHaveLength(15);
+    expect(new Set(WORKFLOW_TEMPLATES.map((t) => t.id)).size).toBe(15);
     const categories = WORKFLOW_TEMPLATE_CATEGORIES.map((c) => c.id);
     for (const t of WORKFLOW_TEMPLATES) expect(categories).toContain(t.category);
     expect(WORKFLOW_TEMPLATES.filter((t) => t.popular).length).toBeGreaterThanOrEqual(3);
@@ -19,8 +19,20 @@ describe("template gallery", () => {
     expect(findWorkflowTemplate("digest")).toBeUndefined();
   });
 
+  it("one of them shows the Slack step: a team alert next to the customer's email", () => {
+    const t = findWorkflowTemplate("upgrade-team-alert")!;
+    const slack = t.workflow.nodes.find((n) => n.type === "send_slack")!;
+    expect(slack.data).toEqual({
+      label: "Tell the team",
+      text: ":tada: *{{contact.email}}* upgraded to {{event.plan}}",
+      // A revoked webhook must not stop the customer's thank-you email.
+      onError: "continue",
+    });
+    expect(t.events).toEqual([{ name: "plan_upgraded", role: "trigger", payload: { plan: "pro" } }]);
+  });
+
   for (const template of WORKFLOW_TEMPLATES) {
-    it(`${template.id}: a valid export that only needs its emails chosen to go live`, () => {
+    it(`${template.id}: a valid export that only needs its emails chosen (and a Slack webhook entered) to go live`, () => {
       const parsed = parseWorkflowExport(template.workflow);
       expect(parsed.success).toBe(true);
       expect(validateWorkflowSettings(template.workflow.settings)).toEqual([]);
@@ -32,16 +44,33 @@ describe("template gallery", () => {
       const goal = template.workflow.settings.goal?.event;
       if (goal) expect(template.events.some((e) => e.name === goal && e.role === "goal")).toBe(true);
 
-      // As created: only the email steps are missing.
+      // A Slack step comes with its text but never with a webhook URL: that is the user's own.
+      const slackSteps = template.workflow.nodes.filter((n) => n.type === "send_slack");
+      for (const step of slackSteps) {
+        expect(step.data.webhookUrl).toBeUndefined();
+        expect(step.data.webhookSealed).toBeUndefined();
+        expect(String(step.data.text).trim()).not.toBe("");
+      }
+      const slackReasons = slackSteps.map(() => "A Slack message has no webhook URL; enter it.");
+
+      // As created: only the email steps (and the Slack webhook) are missing.
       const empty = instantiateWorkflowExport(template.workflow, new Map(), (() => { let i = 0; return () => `n${++i}`; })());
       const before = graphOf(empty.nodes, empty.edges);
-      expect(before).toEqual({ valid: false, reasons: ["Choose the email for every Send email step."] });
+      expect(before.valid).toBe(false);
+      expect([...(before.valid ? [] : before.reasons)].sort()).toEqual(
+        ["Choose the email for every Send email step.", ...slackReasons].sort(),
+      );
 
       // With every email chosen it can go live.
       const refs = exportEmailRefs(template.workflow);
       expect(refs.length).toBeGreaterThan(0);
       const chosen = instantiateWorkflowExport(template.workflow, new Map(refs.map((r) => [r, 1])), (() => { let i = 0; return () => `n${++i}`; })());
-      expect(graphOf(chosen.nodes, chosen.edges)).toEqual({ valid: true });
+      // The user pastes their webhook URL in the editor; the service seals it.
+      const ready = chosen.nodes.map((n) => (n.type === "send_slack" ? { ...n, data: { ...n.data, webhookSealed: "sealed" } } : n));
+      if (slackSteps.length > 0) {
+        expect(graphOf(chosen.nodes, chosen.edges)).toEqual({ valid: false, reasons: slackReasons });
+      }
+      expect(graphOf(ready, chosen.edges)).toEqual({ valid: true });
     });
   }
 });
