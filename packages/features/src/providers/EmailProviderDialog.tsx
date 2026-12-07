@@ -57,6 +57,7 @@ export const EMAIL_PROVIDER_OPTIONS: { type: EmailProviderType; name: string }[]
   { type: "CLOUDFLARE", name: "Cloudflare Email" },
   { type: "GROUNDMAIL", name: "Groundmail" },
   { type: "MAILTRAP", name: "Mailtrap" },
+  { type: "TENEO", name: "Teneo" },
   { type: "SMTP", name: "SMTP server" },
 ];
 
@@ -443,6 +444,28 @@ export function EmailProviderDialog({
               Cloudflare has no delivery webhook, so emails stay at Sent: no Delivered status, and
               bounces and spam complaints after sending are not tracked. Addresses Cloudflare refuses
               outright are still marked Bounced and suppressed.
+            </p>
+          </>
+        )}
+
+        {type === "TENEO" && (
+          <>
+            <FormField
+              label="Username"
+              required
+              hint="The full username of a relay account, including @tlsrelay.teneo.be. It is on the Relay accounts page of the Teneo console."
+            >
+              <Input name="username" defaultValue={text("username")} placeholder="mailclass-orders@tlsrelay.teneo.be" required />
+            </FormField>
+            {secret(
+              "password",
+              "password",
+              "Password",
+              "The relay account's password. Teneo shows it once, when the account is created or the password is rotated",
+              "••••••••",
+            )}
+            <p className="text-sm text-zinc-600">
+              Senlo connects to tlsrelay.teneo.be on port 587 with STARTTLS; there is nothing else to set.
             </p>
           </>
         )}
