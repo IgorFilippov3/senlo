@@ -25,7 +25,7 @@ Open **Settings** → **API Tokens** → **Add Token** and give it access to you
 ## 4. Add the provider in Senlo
 
 1. Open **Providers** → **Add Provider**.
-2. **Provider Type**: Mailtrap. **Display Name**: anything, e.g. `Mailtrap acme.com`.
+2. Choose **Mailtrap**. **Display Name**: anything, e.g. `Mailtrap acme.com`.
 3. **API Token**: the token from step 3. Click **Create Provider**, then select it in your workspace's **Settings**.
 
 Senlo sends through the transactional stream (`send.api.mailtrap.io`). Each email carries Senlo's own `List-Unsubscribe` header, and the workspace, trigger and contact ids as custom variables, which you can see on the message in Mailtrap's **Email Logs**.

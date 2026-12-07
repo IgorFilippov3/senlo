@@ -1,11 +1,13 @@
 "use client";
 
 import React from "react";
-import type { PublicEmailProvider } from "@senlo/core";
+import type { EmailProviderType, PublicEmailProvider } from "@senlo/core";
 import { Card, Button, ProviderIcon } from "@senlo/ui";
-import { Cloud, Trash2, Plus, Pencil, AlertTriangle } from "lucide-react";
+import { Trash2, Plus, Pencil, AlertTriangle } from "lucide-react";
 import { ErrorScreen } from "../shared/ErrorScreen";
 import { PageSkeleton } from "../shared/Skeletons";
+import { EMAIL_PROVIDER_OPTIONS } from "./catalog";
+import { ProviderPicker } from "./ProviderPicker";
 
 interface ProviderCardProps {
   icon: React.ReactNode;
@@ -69,12 +71,16 @@ function ProviderCard({
   );
 }
 
-function EmptyProviders({ icon, title, text }: { icon: React.ReactNode; title: string; text: string }) {
+/** No providers yet: the catalog itself, so the first provider is one click away. */
+function EmptyProviders({ onPick }: { onPick: (type: EmailProviderType) => void }) {
   return (
-    <Card className="col-span-full py-20 text-center border-dashed border-2">
-      <div className="mx-auto text-zinc-300 mb-4 w-fit">{icon}</div>
-      <h3 className="text-lg font-semibold text-zinc-900">{title}</h3>
-      <p className="text-zinc-500 max-w-sm mx-auto mt-2">{text}</p>
+    <Card className="p-8">
+      <h3 className="text-lg font-semibold text-zinc-900">Connect your email provider</h3>
+      <p className="text-zinc-500 mt-1 mb-6">
+        Senlo sends through a provider account of your own. Choose one to connect it.
+      </p>
+      {/* A short catalog is read at a glance; a long one needs the search. The page scrolls, not the grid. */}
+      <ProviderPicker onPick={onPick} search={EMAIL_PROVIDER_OPTIONS.length > 12} />
     </Card>
   );
 }
@@ -91,7 +97,8 @@ export interface ProvidersViewProps {
   /** Set when loading failed; replaces the lists. */
   error?: string | null;
   onRetry?: () => void;
-  onAddEmailProvider: () => void;
+  /** With a type when a card of the empty state was clicked: the dialog opens on that form. */
+  onAddEmailProvider: (type?: EmailProviderType) => void;
   onEditEmailProvider: (provider: PublicEmailProvider) => void;
   onDeleteEmailProvider: (provider: PublicEmailProvider) => void;
 }
@@ -121,20 +128,16 @@ export function ProvidersView({
           <h1 className="text-2xl font-bold text-zinc-900">Providers</h1>
           <p className="text-zinc-500">Manage the services your emails are sent through.</p>
         </div>
-        <Button onClick={onAddEmailProvider}>
+        <Button onClick={() => onAddEmailProvider()}>
           <Plus size={16} />
           Add Provider
         </Button>
       </div>
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {emailProviders.length === 0 ? (
-          <EmptyProviders
-            icon={<Cloud size={48} />}
-            title="No email providers configured"
-            text="Add your first email provider to start sending campaigns."
-          />
-        ) : (
-          emailProviders.map((provider) => (
+      {emailProviders.length === 0 ? (
+        <EmptyProviders onPick={onAddEmailProvider} />
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {emailProviders.map((provider) => (
             <ProviderCard
               key={provider.id}
               icon={<ProviderIcon type={provider.type} size={24} />}
@@ -149,9 +152,9 @@ export function ProvidersView({
               onEdit={() => onEditEmailProvider(provider)}
               onDelete={() => onDeleteEmailProvider(provider)}
             />
-          ))
-        )}
-      </div>
+          ))}
+        </div>
+      )}
     </main>
   );
 }

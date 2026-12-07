@@ -5,17 +5,18 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import type { PublicEmailProvider } from "@senlo/core";
+import type { EmailProviderType, PublicEmailProvider } from "@senlo/core";
 import { useCreateProvider, useProjects, useProviders, useUpdateProvider } from "../data";
 import { EmailProviderDialog, type EmailProviderValues, type ProviderWorkspaceChoice } from "../providers";
 import type { DialogControlProps } from "../shared/dialogs";
 
-/** Both ADD_PROVIDER and EDIT_PROVIDER: edits `provider`, creates one without it. */
+/** Both ADD_PROVIDER and EDIT_PROVIDER: edits `provider`, creates one without it (of `type`, if given). */
 export default function EmailProviderFormDialog({
   provider,
+  type,
   isOpen,
   onClose,
-}: { provider?: PublicEmailProvider } & DialogControlProps) {
+}: { provider?: PublicEmailProvider; type?: EmailProviderType } & DialogControlProps) {
   const create = useCreateProvider();
   const update = useUpdateProvider();
   const mutation = provider ? update : create;
@@ -49,6 +50,7 @@ export default function EmailProviderFormDialog({
   return (
     <EmailProviderDialog
       provider={provider}
+      initialType={type}
       isOpen={isOpen}
       onClose={onClose}
       onSubmit={handleSubmit}

@@ -20,7 +20,7 @@ export function ProvidersScreen() {
       isLoading={email.isLoading}
       error={email.error?.message}
       onRetry={() => email.refetch()}
-      onAddEmailProvider={() => openDialog("ADD_PROVIDER", {})}
+      onAddEmailProvider={(type) => openDialog("ADD_PROVIDER", type ? { type } : {})}
       onEditEmailProvider={(provider) => openDialog("EDIT_PROVIDER", { provider })}
       onDeleteEmailProvider={(p) => openDialog("DELETE_PROVIDER", { providerId: p.id, name: p.name })}
     />

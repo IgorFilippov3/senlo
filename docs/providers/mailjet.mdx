@@ -23,7 +23,7 @@ Open **Account settings** → **API Key Management** and copy the **API Key** an
 ## 3. Add the provider in Senlo
 
 1. Generate a webhook secret, e.g. `openssl rand -hex 32`. Letters, digits, `-` and `_` only: it goes into a URL, and Senlo refuses other characters.
-2. Open **Providers** → **Add Provider**, **Provider Type**: Mailjet.
+2. Open **Providers** → **Add Provider** and choose **Mailjet**.
 3. **API Key** and **Secret Key**: the pair from step 2.
 4. **Region**: Global, unless your account was created on Mailjet's US infrastructure (then US, `api.us.mailjet.com`).
 5. **Webhook Secret**: the string you generated. Click **Create Provider**, then select it in your workspace's **Settings**.

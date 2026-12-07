@@ -16,6 +16,8 @@ import {
 import type { EmailProviderType, PublicEmailProvider } from "@senlo/core";
 import { FormErrorBanner } from "../shared";
 import { readForm } from "../shared/readForm";
+import { emailProviderOption } from "./catalog";
+import { ProviderPicker } from "./ProviderPicker";
 
 /**
  * What the form submits: the fields of the chosen type only, as typed (the
@@ -46,19 +48,6 @@ export interface EmailProviderValues {
   /** "Use in workspaces": every ticked workspace; on edit, the whole set. */
   workspaceIds?: number[];
 }
-
-/** The providers offered in the form, in the order shown. Mailgun exists in core but is not offered yet. */
-export const EMAIL_PROVIDER_OPTIONS: { type: EmailProviderType; name: string }[] = [
-  { type: "RESEND", name: "Resend" },
-  { type: "SES", name: "Amazon SES" },
-  { type: "POSTMARK", name: "Postmark" },
-  { type: "SENDGRID", name: "SendGrid" },
-  { type: "MAILJET", name: "Mailjet" },
-  { type: "CLOUDFLARE", name: "Cloudflare Email" },
-  { type: "GROUNDMAIL", name: "Groundmail" },
-  { type: "MAILTRAP", name: "Mailtrap" },
-  { type: "SMTP", name: "SMTP server" },
-];
 
 const TEXT_FIELDS = [
   "apiKey",
@@ -93,6 +82,12 @@ export interface EmailProviderDialogProps {
   onClose: () => void;
   /** The provider being edited; a new provider is created when absent. */
   provider?: PublicEmailProvider;
+  /**
+   * Create only: the type already chosen (a card on the providers page), so
+   * the dialog opens on its form. Without it a new provider starts at the
+   * picker.
+   */
+  initialType?: EmailProviderType;
   onSubmit: (values: EmailProviderValues) => void;
   isSubmitting?: boolean;
   /** A message from the server, shown above the buttons. */
@@ -135,13 +130,16 @@ export function initialWorkspaceSelection(
 }
 
 /**
- * Create or edit a sending provider. Stored credentials never reach the
- * form: on edit, an empty secret field keeps the saved value.
+ * Create or edit a sending provider, in two steps: pick the type from a grid
+ * of cards, then fill in its form ("Change" goes back to the grid). Stored
+ * credentials never reach the form: on edit, an empty secret field keeps the
+ * saved value.
  */
 export function EmailProviderDialog({
   isOpen,
   onClose,
   provider,
+  initialType,
   onSubmit,
   isSubmitting = false,
   error,
@@ -156,7 +154,12 @@ export function EmailProviderDialog({
     setSelected(ticked.includes(id) ? ticked.filter((w) => w !== id) : [...ticked, id]);
   // Nothing stored can be kept: every field is required, as for a new provider.
   const mustReenter = !!provider?.configUnreadable;
-  const [type, setType] = useState<EmailProviderType>(provider?.type ?? "RESEND");
+  // null until a card is picked: a new provider starts at the picker.
+  const [type, setType] = useState<EmailProviderType | null>(provider?.type ?? initialType ?? null);
+  const [picking, setPicking] = useState(type === null);
+  // Kept here, not in the input: the form unmounts while the picker is shown.
+  const [name, setName] = useState(provider?.name ?? "");
+  const option = type ? emailProviderOption(type) : undefined;
   const config = provider?.config ?? {};
   const text = (key: string, fallback = "") =>
     config[key] !== undefined ? String(config[key]) : fallback;
@@ -208,6 +211,7 @@ export function EmailProviderDialog({
     e.preventDefault();
     // Already saved: Enter in a field must not save (or create) it again.
     if (savedWarning) return;
+    if (!type) return;
     const fields = readForm(e.currentTarget);
     const values: EmailProviderValues = { name: fields.name ?? "", type };
     for (const key of TEXT_FIELDS) {
@@ -218,11 +222,43 @@ export function EmailProviderDialog({
     onSubmit(values);
   };
 
+  if (picking || !type) {
+    return (
+      <Dialog
+        isOpen={isOpen}
+        onClose={onClose}
+        disableAnimation={true}
+        size="lg"
+        title={isEdit ? "Change Provider Type" : "Add Email Provider"}
+        description="Choose the service your emails are sent through."
+      >
+        <ProviderPicker
+          search
+          autoFocus
+          scroll
+          selected={type}
+          onPick={(picked) => {
+            setType(picked);
+            setPicking(false);
+          }}
+        />
+        {type && (
+          <div className="flex justify-end mt-6">
+            <Button variant="secondary" type="button" onClick={() => setPicking(false)}>
+              Back
+            </Button>
+          </div>
+        )}
+      </Dialog>
+    );
+  }
+
   return (
     <Dialog
       isOpen={isOpen}
       onClose={onClose}
       disableAnimation={true}
+      size="lg"
       title={isEdit ? "Edit Email Provider" : "Add Email Provider"}
       description={
         mustReenter
@@ -233,32 +269,32 @@ export function EmailProviderDialog({
       }
     >
       <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="flex items-center gap-3 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2.5">
+          <ProviderIcon type={type} tile size={36} />
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-semibold text-zinc-900">{option?.name ?? type}</div>
+            {option && <div className="truncate text-xs text-zinc-500">{option.description}</div>}
+          </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            type="button"
+            onClick={() => setPicking(true)}
+            disabled={isSubmitting || !!savedWarning}
+          >
+            Change
+          </Button>
+        </div>
+
         <FormField label="Display Name" required hint="Internal name for this provider">
           <Input
             name="name"
-            defaultValue={provider?.name}
-            placeholder={type === "SMTP" ? "My mail server" : "My Resend Account"}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={type === "SMTP" ? "My mail server" : `My ${option?.name ?? "provider"} account`}
             required
             autoFocus
           />
-        </FormField>
-
-        <FormField label="Provider Type" required>
-          <Select name="type" value={type} onValueChange={(val) => setType(val as EmailProviderType)}>
-            <SelectTrigger>
-              <SelectValue placeholder="Select provider" />
-            </SelectTrigger>
-            <SelectContent>
-              {EMAIL_PROVIDER_OPTIONS.map((option) => (
-                <SelectItem key={option.type} value={option.type}>
-                  <span className="inline-flex items-center gap-2.5">
-                    <ProviderIcon type={option.type} tile size={22} />
-                    {option.name}
-                  </span>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
         </FormField>
 
         {type === "RESEND" && (
