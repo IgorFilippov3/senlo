@@ -21,6 +21,7 @@ import type {
   IWorkflowRepository,
 } from "../ports";
 import { parseInput } from "../validation";
+import type { TestSandbox } from "../ports";
 import { validateWorkflowGraph } from "../workflow-graph";
 import { validateWorkflowSettings } from "../workflow-settings";
 import { isValidEventName } from "../workflow-events";
@@ -69,6 +70,8 @@ export class AutomationRunsService {
     private readonly automation: Pick<AutomationService, "cancelRun" | "startTestRun">,
     access?: AccessGuard,
     private readonly hooks: ServiceHooks = ServiceHooks.none,
+    /** A workspace with no provider tests through the host's sandbox (managed); see `testContact`. */
+    private readonly sandbox?: TestSandbox,
   ) {
     this.access = access ?? new AccessGuard(repos.projects);
   }
@@ -153,6 +156,15 @@ export class AutomationRunsService {
    * contact; no `contact_added` is fired, so no automation starts for it.
    */
   private async testContact(caller: Caller, projectId: number, rawEmail: string) {
+    // No provider: the run's emails go through the host's sandbox, so only
+    // its recipients, from the UI too. Refused now rather than at the step.
+    if (this.sandbox) {
+      const project = await this.access.requireProject(caller, projectId, "write");
+      if (!project.providerId) {
+        const allowed = (await this.sandbox.recipients(project)).map((e) => e.trim().toLowerCase()).filter(Boolean);
+        if (!allowed.includes(rawEmail.trim().toLowerCase())) throw new RecipientNotAllowedError(allowed, "sandbox");
+      }
+    }
     if (!isApiCaller(caller)) {
       const contact = await this.repos.contacts.findByEmail(projectId, rawEmail);
       if (!contact) throw new NotFoundError("Contact");

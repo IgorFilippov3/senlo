@@ -22,7 +22,7 @@ extendZodWithOpenApi(z);
  */
 
 /** Bumped when the guide changes in a way a client may want to notice. */
-export const API_GUIDE_VERSION = 7;
+export const API_GUIDE_VERSION = 8;
 
 export const AUTOMATION_STEP_TYPES: Array<{ type: string; summary: string; data: string }> = [
   {
@@ -171,7 +171,7 @@ Test emails and automation test runs go only to allowed addresses, and they are 
 
 A refused address answers \`RECIPIENT_NOT_ALLOWED\` with the allowed addresses in \`details.allowed\`. To reach any other address, the user's code sends through the trigger (\`POST /api/triggered\`): a real send, not a test.
 
-**No provider yet (Senlo Cloud).** A workspace with no email provider still gets test emails: they go through Senlo's sandbox, from Senlo's own address (\`from\` is ignored), to members of the organization with a confirmed address, at most 30 per organization. Do not ask the user to set up a provider before the first test; send it. The answer then has \`sandbox\`: \`remaining\` (tests left) and \`next\`, the next step to tell the user: production email to customers needs their own provider (Settings → Email Provider). When the allowance is used up the answer is \`SANDBOX_LIMIT_REACHED\`; retrying does not help. Automation test runs, triggers and real sends still need a provider. Self-hosted has no sandbox.
+**No provider yet (Senlo Cloud).** A workspace with no email provider still gets test emails: they go through Senlo's sandbox, from Senlo's own address (\`from\` is ignored), to members of the organization with a confirmed address, at most 30 per organization. Do not ask the user to set up a provider before the first test; send it. The answer then has \`sandbox\`: \`remaining\` (tests left) and \`next\`, the next step to tell the user: production email to customers needs their own provider (Settings → Email Provider). When the allowance is used up the answer is \`SANDBOX_LIMIT_REACHED\`; retrying does not help. Automation test runs (\`test-runs\`) work the same way: their emails go through the sandbox, to the same members, and count against the same 30. Triggers from code and live automations still need a provider. Self-hosted has no sandbox.
 
 Test sends and test runs are limited per workspace, by the minute and by the hour. Send one, let the user check it, fix and send again; never send tests in a loop. Over the limit the answer is \`RATE_LIMITED\`, and its hint says how many seconds to wait.
 

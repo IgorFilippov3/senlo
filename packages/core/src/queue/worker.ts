@@ -1,6 +1,6 @@
 import { Worker, Job, UnrecoverableError } from "bullmq";
 import type { EmailJobData, AutomationJobData } from "./types";
-import type { ContactBlockedListener } from "../ports";
+import type { ContactBlockedListener, IProjectRepository, TestSandbox } from "../ports";
 import {
   ICampaignRepository,
   IEmailProviderRepository,
@@ -22,7 +22,7 @@ import { renderEmailDesign } from "../renderer/renderEmailDesign";
 import type { EmailDesignDocument } from "../emailDesign";
 import { AutomationService } from "../services/automationService";
 import { consoleLogger, type Logger } from "../logger";
-import { QuotaExceededError, RetryableStepError } from "../errors";
+import { QuotaExceededError, RetryableStepError, SandboxLimitError } from "../errors";
 import { allowAllOutbound, type OutboundPolicy } from "../outbound";
 import { ServiceHooks } from "../hooks";
 import {
@@ -59,6 +59,8 @@ export class EmailWorkerProcessor {
     private readonly outbound: OutboundPolicy = allowAllOutbound,
     /** Told after a permanent bounce at send time suppresses the address. */
     private readonly onContactBlocked?: ContactBlockedListener,
+    /** Sends a job marked `sandbox` (a test run with no provider, managed); with `projects` to find its workspace. */
+    private readonly sandbox?: { sandbox: TestSandbox; projects: Pick<IProjectRepository, "findById"> },
   ) {}
 
   /**
@@ -292,7 +294,12 @@ export class EmailWorkerProcessor {
         return;
       }
 
-      const provider = await this.providerRepo.findById(providerId);
+      if (job.data.sandbox) {
+        await this.sendThroughSandbox(job.data);
+        return;
+      }
+
+      const provider = providerId ? await this.providerRepo.findById(providerId) : null;
       if (!provider) throw new Error(`Provider ${providerId} not found`);
 
       const html = await this.buildMessageHtml(job.data);
@@ -468,6 +475,65 @@ export class EmailWorkerProcessor {
           }),
         );
       }
+    }
+  }
+
+  /**
+   * A test run's email in a workspace with no provider (IHO-25): through the
+   * host's sandbox, which picks the sender and counts it. An allowance used
+   * up is final (no retry, the send log says why); a refusal is final when
+   * the provider says so. Recorded as a test, so it is not the workspace's
+   * first real send.
+   */
+  private async sendThroughSandbox(data: EmailJobData): Promise<void> {
+    if (!this.sandbox) throw new UnrecoverableError("No sandbox to send a test without an email provider");
+    const project = await this.sandbox.projects.findById(data.projectId);
+    if (!project) throw new UnrecoverableError(`Workspace ${data.projectId} not found`);
+
+    const html = await this.buildMessageHtml(data);
+    let result;
+    try {
+      result = await this.sandbox.sandbox.send(project, {
+        to: data.email,
+        subject: data.subject,
+        html,
+        text: htmlToPlainText(html),
+        replyTo: data.replyTo,
+        headers: buildUnsubscribeHeaders(data.unsubscribeOneClickUrl),
+        stream: data.stream,
+        tags: {
+          project_id: String(data.projectId),
+          campaign_id: String(data.campaignId),
+          contact_id: data.contactId ? String(data.contactId) : "0",
+        },
+      });
+    } catch (error) {
+      if (error instanceof SandboxLimitError) throw new UnrecoverableError(error.message);
+      throw error;
+    }
+    if (!result.success) {
+      const reason = result.error || "Failed to send email";
+      throw result.permanent ? new UnrecoverableError(reason) : new Error(reason);
+    }
+
+    await this.hooks.recordUsage({
+      type: "email.sent",
+      projectId: data.projectId,
+      campaignId: data.campaignId !== 0 ? data.campaignId : null,
+      provider: "sandbox",
+      test: true,
+    });
+    if (data.logId && this.logRepo) {
+      await this.logRepo.update(data.logId, { providerMessageId: result.messageId, status: "SUCCESS" });
+    }
+    if (data.campaignId !== 0) {
+      await this.campaignRepo.logEvent({
+        campaignId: data.campaignId,
+        contactId: data.contactId && data.contactId !== 0 ? data.contactId : null,
+        email: data.email,
+        type: "SENT",
+        metadata: { provider: "sandbox", messageId: result.messageId },
+      });
     }
   }
 

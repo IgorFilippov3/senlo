@@ -421,7 +421,7 @@ function buildRegistry(): OpenAPIRegistry {
     operationId: "testAutomation",
     summary: "Start a test run",
     description:
-      "Runs the saved draft for one contact, with a sample event payload: delays are skipped, a wait for an event lasts at most 60 seconds, emails are real sends. The address must belong to a member of the organization (self-hosted: the project owner); the contact is created if needed. Poll GET /api/v1/automation-runs/{runId} for the outcome.",
+      "Runs the saved draft for one contact, with a sample event payload: delays are skipped, a wait for an event lasts at most 60 seconds, emails are real sends. The address must belong to a member of the organization (self-hosted: the project owner); the contact is created if needed. Senlo Cloud, no provider yet: the emails go through Senlo's sandbox, to members with a confirmed address only, counted against the organization's 30 sandbox tests. Poll GET /api/v1/automation-runs/{runId} for the outcome.",
     security,
     request: { params: idParam, headers: idempotencyHeader, body: json(ApiTestRunDocSchema) },
     responses: {

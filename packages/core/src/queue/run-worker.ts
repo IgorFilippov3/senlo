@@ -11,6 +11,7 @@ import type { OutboundPolicy } from "../outbound";
 import { consoleLogger, type Logger } from "../logger";
 import { createRedisConnection } from "../redis";
 import { startWorkers, type RunningWorkers } from "./start-workers";
+import type { TestSandbox } from "../ports";
 
 export interface RunSenloWorkerOptions {
   /** The checked config (`loadSenloConfig`): Redis URL, queue prefix, mail settings. */
@@ -29,6 +30,8 @@ export interface RunSenloWorkerOptions {
   retention?: RetentionPolicy;
   resolveBaseUrl?: ResolveBaseUrl;
   outbound?: OutboundPolicy;
+  /** See `startWorkers`: automation test runs of workspaces with no provider (managed). */
+  sandbox?: TestSandbox;
 }
 
 /** Signals that stop the worker gracefully: SIGTERM from Docker / systemd, SIGINT from Ctrl+C. */

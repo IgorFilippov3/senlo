@@ -25,7 +25,14 @@ export type EmailJobData = {
   preheader?: string;
   title?: string;
   unsubscribePageUrl?: string;
-  providerId: number;
+  /** The provider to send through; absent for a sandbox send. */
+  providerId?: number;
+  /**
+   * An automation test run in a workspace with no provider (IHO-25): sent
+   * through the host's `TestSandbox`, from its own sender, counted against
+   * its allowance. Its recipient was checked when the job was queued.
+   */
+  sandbox?: boolean;
   replyTo?: string;
   /**
    * One-click unsubscribe endpoint for this recipient. The List-Unsubscribe

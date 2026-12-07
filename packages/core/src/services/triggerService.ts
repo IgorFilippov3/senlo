@@ -15,7 +15,8 @@ import {
 } from "../unsubscribe-token";
 import { Queue } from "bullmq";
 import { z } from "zod";
-import { NotFoundError, ValidationError } from "../errors";
+import { NotFoundError, RecipientNotAllowedError, ValidationError } from "../errors";
+import type { TestSandbox } from "../ports";
 import { parseInput } from "../validation";
 import { ServiceHooks } from "../hooks";
 import { fixedBaseUrl, resolveProjectBaseUrl, type ResolveBaseUrl } from "../base-url";
@@ -35,6 +36,11 @@ export interface TriggeredEmailOptions {
   dedupeKey?: string;
   /** The automation run sending it, recorded on the send log (frequency cap). Not part of the public API. */
   workflowExecutionId?: number;
+  /**
+   * A test run's send: with no provider in the workspace it goes through
+   * the host's sandbox, if there is one. Not part of the public API.
+   */
+  test?: boolean;
 }
 
 /** Body of `POST /api/triggered`. `id` wins over its older alias `campaignId`. */
@@ -74,6 +80,8 @@ export class TriggerService {
     private readonly hooks: ServiceHooks = ServiceHooks.none,
     /** Where this project's links point; see `ResolveBaseUrl`. */
     private readonly resolveBaseUrl: ResolveBaseUrl = fixedBaseUrl(settings.appUrl),
+    /** Test runs in a workspace with no provider (managed, IHO-25); absent, they need a provider too. */
+    private readonly sandbox?: TestSandbox,
   ) {}
 
   /** The public API entry: the body as received, the project from the API key. */
@@ -124,15 +132,22 @@ export class TriggerService {
       await this.hooks.requireQuota({ type: "email.send", projectId: project.id });
     }
 
-    if (!project.providerId) {
-      throw new ValidationError(
-        "No email provider is selected for this workspace. Choose one in the Senlo app under workspace Settings → Email Provider.",
-      );
-    }
-
-    const provider = await this.providerRepo.findById(project.providerId);
-    if (!provider) {
-      throw new NotFoundError("Email provider");
+    // A test run with no provider goes through the host's sandbox, only to
+    // its recipients; everything else needs the workspace's provider.
+    const viaSandbox = !project.providerId && options.test === true && this.sandbox !== undefined;
+    if (viaSandbox) {
+      const allowed = (await this.sandbox!.recipients(project)).map((e) => e.trim().toLowerCase()).filter(Boolean);
+      if (!allowed.includes(to.trim().toLowerCase())) throw new RecipientNotAllowedError(allowed, "sandbox");
+    } else {
+      if (!project.providerId) {
+        throw new ValidationError(
+          "No email provider is selected for this workspace. Choose one in the Senlo app under workspace Settings → Email Provider.",
+        );
+      }
+      const provider = await this.providerRepo.findById(project.providerId);
+      if (!provider) {
+        throw new NotFoundError("Email provider");
+      }
     }
 
     // A triggered recipient may have no contact row, so the token carries the
@@ -199,7 +214,7 @@ export class TriggerService {
         email: to,
         from: fromAddress,
         subject: personalizedSubject,
-        providerId: project.providerId,
+        ...(viaSandbox ? { sandbox: true } : { providerId: project.providerId! }),
         replyTo: campaign.replyTo || undefined,
         // Rendering happens in the send worker, the same as for a campaign, so
         // the job carries what to render rather than the rendered message.

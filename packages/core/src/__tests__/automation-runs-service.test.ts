@@ -6,13 +6,17 @@ import { principalFromApiKey } from "../api-principal";
 import { ServiceHooks } from "../hooks";
 import { AutomationRunsService } from "../services/automationRunsService";
 import { fakeExecutions } from "./fakes/executions";
+import type { TestSandbox } from "../ports";
 
 const projects = {
   findById: async (id: number) =>
     (({ 1: { id: 1, userId: "alice" }, 2: { id: 2, userId: "bob" } }) as Record<number, Partial<Project>>)[id] as Project ?? null,
 };
 
-function setup(draft = { nodes: [{ id: "t", workflowId: 10, type: "trigger", data: { event: "signed_up" } }], edges: [] as never[] }) {
+function setup(
+  draft = { nodes: [{ id: "t", workflowId: 10, type: "trigger", data: { event: "signed_up" } }], edges: [] as never[] },
+  sandbox?: TestSandbox,
+) {
   const workflowRows = new Map<number, Partial<Workflow>>([
     [10, { id: 10, projectId: 1, name: "Onboarding", status: "DRAFT", settings: {} }],
     [20, { id: 20, projectId: 2, name: "Other", status: "DRAFT", settings: {} }],
@@ -46,6 +50,7 @@ function setup(draft = { nodes: [{ id: "t", workflowId: 10, type: "trigger", dat
     automation,
     guard,
     hooks as unknown as ServiceHooks,
+    sandbox,
   );
   return { service, runs, seed, workflows, automation, contacts, hooks };
 }
@@ -135,5 +140,23 @@ describe("AutomationRunsService through API v1", () => {
     seed({ id: 2, workflowId: 20 });
     expect((await service.getRun(agent, 1)).run.id).toBe(1);
     await expect(service.getRun(agent, 2)).rejects.toBeInstanceOf(NotFoundError);
+  });
+});
+
+describe("AutomationRunsService with the host's sandbox (no provider)", () => {
+  const draft = { nodes: [{ id: "t", workflowId: 10, type: "trigger", data: { event: "signed_up" } }], edges: [] as never[] };
+  const sandbox = { recipients: vi.fn(async () => ["Ann@x.io"]), send: vi.fn() } as unknown as TestSandbox;
+  const agent = principalFromApiKey({ id: 3, projectId: 1, permissions: ["manage"] }, "mcp/1.0.0");
+
+  it("runs a test only for the sandbox's recipients, from the UI and through the API", async () => {
+    const { service, automation } = setup(draft, sandbox);
+    // Project 1 has no provider: Ann is a sandbox recipient, Alice (the owner) is not.
+    expect(await service.startTestRun("alice", 10, { email: "ann@x.io" })).toEqual({ runId: 5 });
+    const fromUi = await service.startTestRun("alice", 10, { email: "nobody@x.io" }).catch((x) => x);
+    expect(fromUi).toBeInstanceOf(RecipientNotAllowedError);
+    expect(fromUi.details).toEqual({ allowed: ["ann@x.io"], scope: "sandbox" });
+    const fromApi = await service.startTestRun(agent, 10, { email: "alice@x.io" }).catch((x) => x);
+    expect(fromApi.details.scope).toBe("sandbox");
+    expect(automation.startTestRun).toHaveBeenCalledTimes(1);
   });
 });

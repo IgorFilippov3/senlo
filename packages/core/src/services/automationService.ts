@@ -787,6 +787,7 @@ export class AutomationService {
       dedupeKey: ctx.dedupeKey,
       locale: contact.locale || undefined,
       workflowExecutionId: execution.id,
+      ...(execution.isTest ? { test: true } : {}),
     });
     return { kind: "done", result: sendLogId !== null ? { sendLogId } : null };
   }

@@ -185,6 +185,7 @@ export function createServices({
     settings,
     hooks,
     resolveBaseUrl,
+    sandbox,
   );
   const automation = new AutomationService(
     r.workflows,
@@ -206,7 +207,7 @@ export function createServices({
   return {
     trigger,
     automation,
-    automationRuns: new AutomationRunsService(r, automation, guard, hooks),
+    automationRuns: new AutomationRunsService(r, automation, guard, hooks, sandbox),
     audience,
     events: new EventIngestionService(r.contacts, r.contactEvents, audience, automation),
     auth: new AuthService(r.apiKeys, r.projects, tokenVerifiers),

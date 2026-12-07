@@ -16,6 +16,7 @@ import { fixedBaseUrl, type ResolveBaseUrl } from "../base-url";
 import { createServices, type Repositories } from "../composition";
 import { consoleLogger, type Logger } from "../logger";
 import { allowAllOutbound, type OutboundPolicy } from "../outbound";
+import type { TestSandbox } from "../ports";
 import { LogRetentionService } from "../services/logRetentionService";
 import {
   createMaintenanceQueue,
@@ -54,6 +55,7 @@ export function startWorkers({
   retention,
   resolveBaseUrl = fixedBaseUrl(settings.appUrl),
   outbound = allowAllOutbound,
+  sandbox,
 }: {
   repositories: Repositories;
   connection: QueueConnection;
@@ -74,9 +76,11 @@ export function startWorkers({
   resolveBaseUrl?: ResolveBaseUrl;
   /** See `createServices`; the API condition node and SMTP sends go through it. */
   outbound?: OutboundPolicy;
+  /** See `createServices`; the email worker sends automation test runs of workspaces with no provider through it. */
+  sandbox?: TestSandbox;
 }): RunningWorkers {
   const queues = createQueues(connection);
-  const services = createServices({ repositories, queues, settings, logger, access, usage, quota, audit, retention, resolveBaseUrl, outbound });
+  const services = createServices({ repositories, queues, settings, logger, access, usage, quota, audit, retention, resolveBaseUrl, outbound, sandbox });
 
   const emailProcessor = new EmailWorkerProcessor(
     settings,
@@ -89,6 +93,7 @@ export function startWorkers({
     new ServiceHooks({ usage, quota }, logger),
     outbound,
     services.automation.onContactBlocked,
+    sandbox ? { sandbox, projects: repositories.projects } : undefined,
   );
   const automationProcessor = new AutomationWorkerProcessor(
     services.automation,

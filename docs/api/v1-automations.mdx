@@ -73,6 +73,8 @@ A test run follows the **saved draft**, live or not, for one contact, starting f
 
 The address must belong to a **member of the organization** (self-hosted: the project owner); others are refused with `403 RECIPIENT_NOT_ALLOWED`. If there is no contact with that address yet, it is created; no `contact_added` event is fired, so no other automation starts for it.
 
+On Senlo Cloud, a project with no email provider still runs tests: the run's emails go through Senlo's sandbox, only to members with a confirmed email (`403 RECIPIENT_NOT_ALLOWED` with `details.scope: "sandbox"` otherwise), and count against the organization's 30 sandbox tests. When they are used up, the email step fails with the reason in the run's timeline.
+
 The run is asynchronous: `201` only says it started. Read `GET /api/v1/automation-runs/{runId}` until `status` is `COMPLETED`, `FAILED` or `CANCELLED`:
 
 ```json
