@@ -51,6 +51,7 @@ import {
   type HttpStepData,
   type HttpStepOutput,
 } from "../workflow-http";
+import { SLACK_TIMEOUT_MS, fillSlackText, validateSlackStep, type SlackStepData } from "../workflow-slack";
 
 export type { StepAttempt } from "../workflow-steps";
 
@@ -724,6 +725,7 @@ export class AutomationService {
     return [
       { type: "action", recipient: "contact", run: (ctx) => this.runEmailStep(ctx) },
       { type: "http_request", recipient: "outward", run: (ctx) => this.runHttpStep(ctx) },
+      { type: "send_slack", recipient: "outward", run: (ctx) => this.runSlackStep(ctx) },
       { type: "condition", recipient: "none", run: (ctx) => this.runConditionStep(ctx) },
       { type: "delay", recipient: "none", run: (ctx) => this.runDelayStep(ctx) },
       { type: "wait_event", recipient: "none", run: (ctx) => this.handleWaitEvent(ctx.run, ctx.node, ctx.step) },
@@ -1060,11 +1062,54 @@ export class AutomationService {
     return this.httpOutcome(execution.id, node.id, output);
   }
 
+  /**
+   * A Slack message step (outwards, to a channel of the user's team: no
+   * blocks, no `kind`, no quota). The webhook URL is opened from its sealed
+   * form here, never earlier, and is not logged. The text is the step's,
+   * with merge tags filled and the filled values escaped. Slack's answer is
+   * handled like an HTTP request's: 2xx is done, a 4xx (a revoked webhook,
+   * an archived channel) fails the step, 5xx, 429 and network errors are
+   * retried, and a redelivered job does not post twice.
+   */
+  private async runSlackStep(ctx: StepContext): Promise<StepOutcome> {
+    const { run: execution, node, step } = ctx;
+    const data = node.data as SlackStepData;
+    const problems = validateSlackStep(data);
+    if (problems.length > 0) throw new Error(problems[0]);
+
+    const earlier = step.result?.response as HttpStepOutput | undefined;
+    if (earlier && typeof earlier.status === "number") return this.httpOutcome(execution.id, node.id, earlier, "Slack");
+
+    const url = typeof data.webhookSealed === "string" ? await this.workflowRepo.openSecret(data.webhookSealed) : null;
+    if (url === null) throw new Error("Slack message: the webhook URL cannot be decrypted; enter it again");
+
+    const contact = await this.contactRepo.findById(execution.contactId);
+    if (!contact) throw new Error("Contact not found");
+    const text = fillSlackText(data.text!, buildStepData(contact, execution.context));
+    if (text.trim() === "") throw new Error("Slack message: the text is empty after merge tags are filled");
+
+    const output = await this.requestOutward(
+      url,
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) },
+      SLACK_TIMEOUT_MS,
+      "Slack",
+    );
+    await this.executionRepo.updateStepExecution(step.id, { result: { response: output } });
+    return this.httpOutcome(execution.id, node.id, output, "Slack");
+  }
+
   /** 2xx: done with the response as output. Otherwise the step fails; the response is still kept for later steps. */
-  private async httpOutcome(executionId: number, nodeId: string, output: HttpStepOutput): Promise<StepOutcome> {
+  private async httpOutcome(
+    executionId: number,
+    nodeId: string,
+    output: HttpStepOutput,
+    label = "HTTP request",
+  ): Promise<StepOutcome> {
     if (output.status < 200 || output.status >= 300) {
       await this.executionRepo.setStepOutput(executionId, nodeId, output);
-      throw new Error(`HTTP request answered ${output.status}`);
+      // Slack says why in a word ("no_service", "channel_is_archived"): worth showing.
+      const why = typeof output.body === "string" && output.body.length <= 80 ? `: ${output.body}` : "";
+      throw new Error(`${label} answered ${output.status}${label === "Slack" ? why : ""}`);
     }
     return {
       kind: "done",

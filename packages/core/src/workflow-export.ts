@@ -128,7 +128,14 @@ function exportData(
         .map((h) => ({ name: h.name as string })),
     };
   }
+  if (type === "send_slack") return withoutSlackWebhook(data);
   return data;
+}
+
+/** A Slack step without its webhook URL: the URL is a secret and never leaves the instance. */
+function withoutSlackWebhook(data: Record<string, unknown>): Record<string, unknown> {
+  const { webhookUrl: _clear, webhookSealed: _sealed, ...rest } = data;
+  return rest;
 }
 
 /** The trigger names the export's email steps send, in order of first use. */
@@ -154,10 +161,23 @@ export function exportSecretHeaders(exp: Pick<WorkflowExport, "nodes">): Array<{
 }
 
 /**
+ * The Slack message steps of an export that come without a webhook URL (an
+ * export never carries one; a file written by hand or by an agent may):
+ * theirs must be entered after the import.
+ */
+export function exportSlackSteps(exp: Pick<WorkflowExport, "nodes">): string[] {
+  return exp.nodes
+    .filter((node) => node.type === "send_slack")
+    .filter((node) => typeof node.data.webhookUrl !== "string" || node.data.webhookUrl.trim() === "")
+    .map((node) => node.id);
+}
+
+/**
  * The export as a builder graph for a new workflow: fresh node and edge ids
  * (from `newId`), references to them rewritten, each email step's
  * `emailRef` replaced by the trigger `emails` maps it to (none leaves the
- * step to choose an email), and header values dropped.
+ * step to choose an email), and header values and sealed Slack webhook URLs
+ * dropped.
  */
 export function instantiateWorkflowExport(
   exp: Pick<WorkflowExport, "nodes" | "edges">,
@@ -183,6 +203,12 @@ export function instantiateWorkflowExport(
           .filter((h) => h && typeof h.name === "string")
           .map((h) => ({ name: h.name as string })),
       };
+    }
+    if (node.type === "send_slack") {
+      // A clear URL may come in (an agent got it from the user): the service
+      // seals it on save. A sealed token of another instance is of no use.
+      const { webhookSealed: _sealed, ...rest } = data;
+      data = rest;
     }
     return { id: ids.get(node.id)!, type: node.type, data };
   });

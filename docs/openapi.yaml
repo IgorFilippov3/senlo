@@ -766,7 +766,7 @@ components:
                 type: string
               type:
                 type: string
-                description: trigger, action, delay, condition, wait_event, update_contact, http_request, exit
+                description: trigger, action, delay, condition, wait_event, update_contact, http_request, send_slack, exit
               data:
                 type: object
                 description: The step's options; an email step has `emailRef` (its trigger's name).

@@ -84,7 +84,7 @@ export type StepOutcome =
     };
 
 export interface StepHandler {
-  /** The node type it runs (`action`, `http_request`, …). One type per channel. */
+  /** The node type it runs (`action`, `http_request`, `send_slack`, …). One type per channel. */
   type: string;
   recipient: StepRecipient;
   run(ctx: StepContext): Promise<StepOutcome>;

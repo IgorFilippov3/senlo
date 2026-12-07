@@ -166,6 +166,7 @@ function collect(
         break;
       }
       case "http_request":
+      case "send_slack":
       case "update_contact":
         tags(JSON.stringify(data), step(n));
         break;

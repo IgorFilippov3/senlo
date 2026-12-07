@@ -12,6 +12,7 @@
 import { isValidEventName } from "./workflow-events";
 import { validateConditionGroup } from "./workflow-conditions";
 import { validateHttpStep } from "./workflow-http";
+import { validateSlackStep } from "./workflow-slack";
 
 export type GraphNodeRef = {
   id: string;
@@ -46,6 +47,7 @@ const LINEAR_NODE_TYPES = new Set([
   "delay",
   "update_contact",
   "http_request",
+  "send_slack",
 ]);
 
 const CONDITION_HANDLES = new Set(["yes", "no"]);
@@ -354,6 +356,10 @@ export function validateWorkflowGraph(
 
     if (node.type === "http_request" && node.data !== undefined) {
       reasons.push(...validateHttpStep(node.data));
+    }
+
+    if (node.type === "send_slack" && node.data !== undefined) {
+      reasons.push(...validateSlackStep(node.data));
     }
 
     if (node.type === "delay" && node.data?.mode === "until") {

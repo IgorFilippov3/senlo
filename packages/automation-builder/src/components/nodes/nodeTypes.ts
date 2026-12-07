@@ -11,6 +11,7 @@ export const STEP_NODE_TYPES = {
   wait_event: StepNode,
   update_contact: StepNode,
   http_request: StepNode,
+  send_slack: StepNode,
   exit: ExitNode,
 };
 

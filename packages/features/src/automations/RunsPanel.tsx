@@ -19,6 +19,7 @@ const STEP_LABELS: Record<string, string> = {
   wait_event: "Wait for event",
   update_contact: "Update contact",
   http_request: "HTTP request",
+  send_slack: "Slack message",
   exit: "Exit",
 };
 

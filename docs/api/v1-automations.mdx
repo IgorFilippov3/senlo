@@ -45,7 +45,7 @@ Reading, creating or replacing one automation also answers `warnings` ([what the
 
 ## Replacing a draft
 
-`PUT` keeps the ids of steps and connections the automation already has: their statistics stay, and a header secret of an HTTP request step is kept by name (exports never carry header values). Steps with ids the automation does not have get new ones; an error in such a step is still reported by **your** id (`nodes.<id>`).
+`PUT` keeps the ids of steps and connections the automation already has: their statistics stay, and a header secret of an HTTP request step is kept by name, and a Slack message step keeps its webhook URL (exports never carry header values or webhook URLs). To set or replace a Slack webhook URL, send it as `webhookUrl` in the step's data: it is stored encrypted and never returned. Steps with ids the automation does not have get new ones; an error in such a step is still reported by **your** id (`nodes.<id>`).
 
 <Callout type="warning" title="On a live automation, PUT publishes">
   As a save in the builder, replacing the draft of an `ACTIVE` automation makes it the live version at once: new runs take the new graph, runs in flight finish on theirs. The graph must therefore be complete, or the answer is `409 NOT_PUBLISHABLE`. To work on an incomplete draft, pause the automation first.

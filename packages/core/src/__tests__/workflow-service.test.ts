@@ -760,3 +760,68 @@ describe("WorkflowService: events and warnings for agents", () => {
     expect(warnings.join("\n")).not.toContain("The email of step");
   });
 });
+
+describe("Slack message webhook URL", () => {
+  const HOOK = "https://hooks.slack.com/services/T000/B000/secret";
+  type Saved = [number, Array<{ id: string; type: string; data: Record<string, any> }>];
+  const slack = (data: Record<string, unknown>) => ({ id: "s", type: "send_slack", data });
+  const edges = [{ id: "e", source: "t1", target: "s" }];
+  const savedSlack = (workflows: ReturnType<typeof fakes>["workflows"]) =>
+    (workflows.saveGraph.mock.calls.at(-1) as unknown as Saved)[1].find((n) => n.id === "s")!.data;
+
+  it("seals the URL on save and never stores it in clear", async () => {
+    const { service, workflows } = fakes();
+    await service.saveGraph("alice", 10, { nodes: [trigger, slack({ webhookUrl: ` ${HOOK} `, text: "hi" })], edges });
+    expect(savedSlack(workflows)).toEqual({ webhookSealed: `sealed:${HOOK}`, text: "hi" });
+    expect(JSON.stringify(workflows.saveGraph.mock.calls)).not.toContain("webhookUrl");
+  });
+
+  it("keeps the stored token for the same URL typed again or the token sent back", async () => {
+    const { service, workflows } = fakes({ nodes: [trigger, slack({ webhookSealed: `sealed:${HOOK}`, text: "hi" })] });
+    await service.saveGraph("alice", 10, { nodes: [trigger, slack({ webhookUrl: HOOK, text: "hi" })], edges });
+    expect(savedSlack(workflows).webhookSealed).toBe(`sealed:${HOOK}`);
+    await service.saveGraph("alice", 10, { nodes: [trigger, slack({ webhookSealed: `sealed:${HOOK}`, text: "new" })], edges });
+    expect(savedSlack(workflows)).toEqual({ webhookSealed: `sealed:${HOOK}`, text: "new" });
+    expect(workflows.sealSecret).not.toHaveBeenCalled();
+  });
+
+  it("a draft may be saved without a URL; go-live needs it", async () => {
+    const { service, workflows } = fakes();
+    await service.saveGraph("alice", 10, { nodes: [trigger, slack({ webhookUrl: "", text: "hi" })], edges });
+    expect(savedSlack(workflows)).toEqual({ text: "hi" });
+  });
+
+  it("refuses a URL that is not Slack's: the step must not post a team's message anywhere else", async () => {
+    const { service, workflows } = fakes();
+    const e = await service
+      .saveGraph("alice", 10, { nodes: [trigger, slack({ webhookUrl: "https://example.com/hook", text: "hi" })], edges })
+      .catch((x) => x);
+    expect(e).toBeInstanceOf(FormValidationError);
+    expect(e.fieldErrors.s).toEqual(["A Slack message's webhook URL must start with https://hooks.slack.com/"]);
+    expect(workflows.saveGraph).not.toHaveBeenCalled();
+  });
+
+  it("an export never carries the URL; replacing through the API keeps it for a kept step", async () => {
+    const agent = principalFromApiKey({ id: 1, projectId: 1, permissions: ["manage"] }, "mcp/1.0.0");
+    const { service, workflows } = fakes({
+      nodes: [
+        { id: "t", type: "trigger", data: { event: "signed_up" } },
+        { id: "s", type: "send_slack", data: { webhookSealed: `sealed:${HOOK}`, text: "hi" } },
+      ],
+      edges: [{ id: "e1", sourceNodeId: "t", targetNodeId: "s", sourceHandle: null }],
+    });
+    const exp = await service.exportWorkflow(agent, 10);
+    expect(exp.nodes.find((n) => n.id === "s")!.data).toEqual({ text: "hi" });
+    expect(JSON.stringify(exp)).not.toContain("sealed");
+
+    exp.nodes.find((n) => n.id === "s")!.data.text = "changed";
+    await service.replaceFromApi(agent, 10, { workflow: exp });
+    expect(savedSlack(workflows)).toEqual({ text: "changed", webhookSealed: `sealed:${HOOK}` });
+
+    // A new URL from the agent replaces the kept one.
+    const other = "https://hooks.slack.com/services/T000/B111/other";
+    exp.nodes.find((n) => n.id === "s")!.data.webhookUrl = other;
+    await service.replaceFromApi(agent, 10, { workflow: exp });
+    expect(savedSlack(workflows)).toEqual({ text: "changed", webhookSealed: `sealed:${other}` });
+  });
+});

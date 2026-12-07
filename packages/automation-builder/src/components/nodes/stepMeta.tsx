@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Clock, Globe, Hourglass, LogOut, Mail, Split, UserCog, Zap } from "lucide-react";
+import { Clock, Globe, Hourglass, LogOut, Mail, MessageSquare, Split, UserCog, Zap } from "lucide-react";
 import type { BuilderTrigger } from "../BuilderContext";
 import { countRules, describeGroup, describeUntil } from "../../conditions/rules";
 
@@ -138,6 +138,21 @@ export const STEP_META: Record<string, StepMeta> = {
       return { text: `${(data.method as string) || "POST"} ${url.text}` };
     },
   },
+  send_slack: {
+    kind: "Slack message",
+    icon: MessageSquare,
+    tone: "text-fuchsia-700",
+    summary: (data) => {
+      if (data.label) return { text: data.label };
+      const hasUrl =
+        (typeof data.webhookSealed === "string" && data.webhookSealed !== "") ||
+        (typeof data.webhookUrl === "string" && data.webhookUrl.trim() !== "");
+      if (!hasUrl) return { text: "Set the webhook URL", incomplete: true };
+      const text = typeof data.text === "string" ? data.text.trim().replace(/\s+/g, " ") : "";
+      if (text === "") return { text: "Write the message", incomplete: true };
+      return { text: text.length > 60 ? `${text.slice(0, 59)}…` : text };
+    },
+  },
   exit: {
     kind: "End",
     icon: LogOut,
@@ -147,4 +162,4 @@ export const STEP_META: Record<string, StepMeta> = {
 };
 
 /** The order steps appear in the add menus. */
-export const ADDABLE_TYPES = ["action", "delay", "condition", "wait_event", "update_contact", "http_request", "exit"] as const;
+export const ADDABLE_TYPES = ["action", "delay", "condition", "wait_event", "update_contact", "http_request", "send_slack", "exit"] as const;

@@ -8,6 +8,7 @@ import React, { useState } from "react";
 import {
   exportEmailRefs,
   exportSecretHeaders,
+  exportSlackSteps,
   parseWorkflowExport,
   type Workflow,
   type WorkflowExport,
@@ -104,6 +105,7 @@ export function ImportWorkflowDialog({
 
   const refs = file ? exportEmailRefs(file) : [];
   const headers = file ? exportSecretHeaders(file) : [];
+  const slackSteps = file ? exportSlackSteps(file) : [];
 
   return (
     <Dialog
@@ -174,6 +176,14 @@ export function ImportWorkflowDialog({
               <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md p-2">
                 Header values are not exported. Enter them again in the HTTP request steps before going live:{" "}
                 {headers.map((h) => h.name).join(", ")}.
+              </p>
+            )}
+
+            {slackSteps.length > 0 && (
+              <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md p-2">
+                Slack webhook URLs are not exported. Enter one in{" "}
+                {slackSteps.length === 1 ? "the Slack message step" : `each of the ${slackSteps.length} Slack message steps`}{" "}
+                before going live.
               </p>
             )}
           </>

@@ -32,6 +32,7 @@ import { validateWorkflowSettings } from "../workflow-settings";
 import { SYSTEM_EVENT_TYPES, isSystemEvent, isValidEventName } from "../workflow-events";
 import { automationEventNames, automationWarnings, type AutomationEmail } from "../workflow-warnings";
 import type { HttpStepHeader } from "../workflow-http";
+import { isSlackWebhookUrl, type SlackStepData } from "../workflow-slack";
 import {
   buildWorkflowExport,
   exportEmailRefs,
@@ -124,6 +125,7 @@ export const WORKFLOW_NODE_TYPES = [
   "wait_event",
   "update_contact",
   "http_request",
+  "send_slack",
   "exit",
 ] as const;
 
@@ -382,9 +384,16 @@ export class WorkflowService {
       }
     }
 
-    if (graph.nodes.some((n) => n.type === "http_request" && n.data.headers !== undefined)) {
+    const hasSecrets = (n: GraphNode) =>
+      (n.type === "http_request" && n.data.headers !== undefined) || n.type === "send_slack";
+    if (graph.nodes.some(hasSecrets)) {
       const stored = new Map((await this.repos.workflows.getNodes(id)).map((n) => [n.id, n]));
       for (const node of graph.nodes) {
+        if (node.type === "send_slack") {
+          const before = stored.get(node.id)?.data?.webhookSealed;
+          node.data = await this.sealSlackWebhook(node.id, node.data, typeof before === "string" ? before : undefined);
+          continue;
+        }
         if (node.type !== "http_request" || node.data.headers === undefined) continue;
         const before = stored.get(node.id)?.data?.headers;
         node.data = {
@@ -408,6 +417,38 @@ export class WorkflowService {
       })),
     };
     return snapshot;
+  }
+
+  /**
+   * A Slack step's data as stored: a `webhookUrl` the builder or the API
+   * sends is checked (only Slack's webhook host) and sealed into
+   * `webhookSealed`; a `webhookSealed` sent back is kept as is. The clear URL
+   * is never stored or sent back. A URL equal to the stored one keeps its
+   * token, as a header value does, so saving the same graph again is not a
+   * change.
+   */
+  private async sealSlackWebhook(
+    nodeId: string,
+    data: Record<string, any>,
+    stored: string | undefined,
+  ): Promise<Record<string, any>> {
+    const { webhookUrl, ...rest } = data as SlackStepData & Record<string, any>;
+    if (webhookUrl !== undefined && typeof webhookUrl !== "string") {
+      throw new FormValidationError({ [nodeId]: ["A Slack message's webhook URL must be text"] });
+    }
+    if (rest.webhookSealed !== undefined && typeof rest.webhookSealed !== "string") {
+      throw new FormValidationError({ [nodeId]: ["A Slack message's stored webhook URL is malformed"] });
+    }
+    const url = webhookUrl?.trim() ?? "";
+    // Nothing typed: the stored URL (if the client sent it back) stays.
+    if (url === "") return rest;
+    if (!isSlackWebhookUrl(url)) {
+      throw new FormValidationError({
+        [nodeId]: ["A Slack message's webhook URL must start with https://hooks.slack.com/"],
+      });
+    }
+    const same = stored !== undefined && (await this.repos.workflows.openSecret(stored)) === url;
+    return { ...rest, webhookSealed: same ? stored : await this.repos.workflows.sealSecret(url) };
   }
 
   /**
@@ -791,6 +832,13 @@ export class WorkflowService {
     // The export carries header names only: a header of a kept step keeps its secret.
     const storedById = new Map(storedNodes.map((n) => [n.id, n]));
     for (const node of graph.nodes) {
+      // The same for a kept Slack step's webhook URL, unless the import brings a new one.
+      if (node.type === "send_slack") {
+        const sealed = storedById.get(node.id)?.data?.webhookSealed;
+        const typed = typeof node.data.webhookUrl === "string" && node.data.webhookUrl.trim() !== "";
+        if (typeof sealed === "string" && !typed) node.data = { ...node.data, webhookSealed: sealed };
+        continue;
+      }
       if (node.type !== "http_request" || !Array.isArray(node.data.headers)) continue;
       const before = storedById.get(node.id)?.data?.headers;
       if (!Array.isArray(before)) continue;

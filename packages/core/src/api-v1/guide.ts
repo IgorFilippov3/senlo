@@ -22,7 +22,7 @@ extendZodWithOpenApi(z);
  */
 
 /** Bumped when the guide changes in a way a client may want to notice. */
-export const API_GUIDE_VERSION = 8;
+export const API_GUIDE_VERSION = 9;
 
 export const AUTOMATION_STEP_TYPES: Array<{ type: string; summary: string; data: string }> = [
   {
@@ -59,6 +59,12 @@ export const AUTOMATION_STEP_TYPES: Array<{ type: string; summary: string; data:
     type: "http_request",
     summary: "Calls a URL; its JSON answer is available to later steps as {{steps.<nodeId>.body.<field>}}.",
     data: '{ method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", url: "https://...", headers?: [{ name, value }], body?: "JSON with {{merge tags}}", timeoutSeconds?: 1-30 }',
+  },
+  {
+    type: "send_slack",
+    summary:
+      "Posts a message to a Slack channel of the user's own team through an incoming webhook (a team alert, not a message to the contact). The user creates the webhook in Slack and gives you its URL; never invent one. A read never returns the URL; a PUT that keeps the step's id keeps its URL, so leave webhookUrl out to keep it. Values filled from merge tags are escaped.",
+    data: '{ webhookUrl: "https://hooks.slack.com/services/...", text: "Slack mrkdwn with {{merge tags}}, up to 4000 characters" }',
   },
   {
     type: "exit",

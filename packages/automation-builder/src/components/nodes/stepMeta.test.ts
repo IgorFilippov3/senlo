@@ -19,3 +19,27 @@ describe("HTTP request step card", () => {
     expect(INSERTABLE_TYPES).toContain("http_request");
   });
 });
+
+describe("Slack message step card", () => {
+  const summary = (data: Record<string, unknown>) => STEP_META.send_slack.summary(data, { triggers: [] });
+
+  it("asks for what is missing, then shows the message", () => {
+    expect(summary({ text: "hi" })).toEqual({ text: "Set the webhook URL", incomplete: true });
+    expect(summary({ webhookSealed: "tok", text: " " })).toEqual({ text: "Write the message", incomplete: true });
+    expect(summary({ webhookSealed: "tok", text: "*{{contact.email}}*\nupgraded" })).toEqual({
+      text: "*{{contact.email}}* upgraded",
+    });
+    expect(summary({ webhookUrl: "https://hooks.slack.com/services/T/B/x", text: "x".repeat(80) }).text).toHaveLength(60);
+    expect(summary({ label: "Tell #sales" })).toEqual({ text: "Tell #sales" });
+  });
+
+  it("never shows the webhook URL on the card", () => {
+    const url = "https://hooks.slack.com/services/T/B/secret";
+    expect(JSON.stringify(summary({ webhookUrl: url, text: "hi" }))).not.toContain("secret");
+  });
+
+  it("can be added and inserted", () => {
+    expect(ADDABLE_TYPES).toContain("send_slack");
+    expect(INSERTABLE_TYPES).toContain("send_slack");
+  });
+});

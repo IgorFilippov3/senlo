@@ -20,6 +20,7 @@ import { ConditionConfig } from "./ConditionConfig";
 import { DelayConfig } from "./DelayConfig";
 import { WaitEventConfig } from "./WaitEventConfig";
 import { HttpRequestConfig } from "./HttpRequestConfig";
+import { SendSlackConfig } from "./SendSlackConfig";
 
 interface Trigger {
   id: number;
@@ -119,6 +120,8 @@ export const SidePanel = ({ triggers = [], onDelete }: Props) => {
         return <WaitEventConfig data={node.data} onChange={(data) => updateNodeData(node.id, data)} />;
       case "http_request":
         return <HttpRequestConfig data={node.data} onChange={(data) => updateNodeData(node.id, data)} />;
+      case "send_slack":
+        return <SendSlackConfig data={node.data} onChange={(data) => updateNodeData(node.id, data)} />;
       case "update_contact":
         return (
           <div className="space-y-4">
