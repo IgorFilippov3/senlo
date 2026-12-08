@@ -118,7 +118,7 @@ describe("EmailProviderService: credentials are checked before they are stored",
 
   it("checks again only when the credentials change", async () => {
     const r = repo([
-      { id: 1, userId: "alice", name: "Main", type: "RESEND", isActive: true, config: { apiKey: "re_1", webhook_secret: "" }, createdAt: at, updatedAt: at },
+      { id: 1, userId: "alice", name: "Main", channel: "email", type: "RESEND", isActive: true, config: { apiKey: "re_1", webhook_secret: "" }, createdAt: at, updatedAt: at },
     ]);
     const checkKey = vi.fn(async (): Promise<KeyCheck> => ({ status: "valid" }));
     const service = new EmailProviderService(r, undefined, undefined, null, checkKey);

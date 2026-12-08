@@ -6,12 +6,13 @@ import { z } from "zod";
 import { AccessGuard, listInScope, type AccessAction } from "../access";
 import { ServiceHooks } from "../hooks";
 import type { Project, ProjectAutomationSettings } from "../domain";
-import { NotFoundError } from "../errors";
+import { FormValidationError, NotFoundError } from "../errors";
 import type {
   IEmailProviderRepository,
   IProjectRepository,
 } from "../ports";
 import { parseInput } from "../validation";
+import { channelOfProvider } from "../provider-channels";
 
 export const CreateWorkspaceSchema = z.object({
   name: z.string().trim().min(1, "Project name is required").max(255),
@@ -48,6 +49,8 @@ export const UpdateWorkspaceSchema = z.object({
     .optional()
     .transform((v) => (v === undefined ? undefined : v || null)),
   providerId: referenceUpdate,
+  /** The SMS provider; cleared like `providerId`. */
+  smsProviderId: referenceUpdate,
 });
 
 /** A workspace's automation limits; `frequencyCap: null` removes the cap. */
@@ -158,14 +161,26 @@ export class ProjectService {
     await this.access.requireProject(userId, projectId, "write");
     const input = parseInput(UpdateWorkspaceSchema, rawInput);
 
-    if (input.providerId) {
-      await this.access.requireOwned(
+    // A workspace has one provider per channel, each in its own field: an
+    // SMS provider as the email one would fail at the first send.
+    for (const [field, channel, label] of [
+      ["providerId", "email", "Email provider"],
+      ["smsProviderId", "sms", "SMS provider"],
+    ] as const) {
+      const id = input[field];
+      if (!id) continue;
+      const provider = await this.access.requireOwned(
         userId,
-        await this.repos.providers.findById(input.providerId),
-        "Email provider",
+        await this.repos.providers.findById(id),
+        label,
         // Linking uses the provider; it does not change it.
         "read",
       );
+      if (channelOfProvider(provider) !== channel) {
+        throw new FormValidationError({
+          [field]: [channel === "sms" ? "Choose an SMS provider" : "Choose an email provider"],
+        });
+      }
     }
 
     // Absent fields are left out, not passed as undefined: a repository
@@ -175,6 +190,7 @@ export class ProjectService {
         name: input.name,
         description: input.description,
         providerId: input.providerId,
+        smsProviderId: input.smsProviderId,
       }).filter(([, v]) => v !== undefined),
     );
     const updated = await this.repos.projects.update(projectId, changes);
@@ -184,7 +200,10 @@ export class ProjectService {
       action: "project.updated",
       target: { type: "project", id: projectId, projectId },
       // Only what the update named: an absent field was not touched.
-      details: input.providerId === undefined ? {} : { providerId: input.providerId },
+      details: {
+        ...(input.providerId === undefined ? {} : { providerId: input.providerId }),
+        ...(input.smsProviderId === undefined ? {} : { smsProviderId: input.smsProviderId }),
+      },
     });
     return updated;
   }

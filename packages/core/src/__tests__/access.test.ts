@@ -113,7 +113,7 @@ describe("AccessGuard with a membership policy", () => {
 
   const orgProject: Project = { ...project(10, "alice"), organizationId: "acme" };
   const orgProvider = {
-    id: 20, userId: "alice", organizationId: "acme", name: "Shared", type: "RESEND", config: { apiKey: "k" },
+    id: 20, userId: "alice", organizationId: "acme", name: "Shared", channel: "email", type: "RESEND", config: { apiKey: "k" },
     isActive: true, createdAt: new Date(), updatedAt: new Date(),
   } as EmailProvider;
   const projectRepo = {

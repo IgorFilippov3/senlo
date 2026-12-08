@@ -105,7 +105,7 @@ function fakes() {
 
 function sesProvider(id: number, topic?: string): EmailProvider {
   return {
-    id, name: "ses", type: "SES", isActive: true, createdAt: new Date(), updatedAt: new Date(),
+    id, name: "ses", channel: "email", type: "SES", isActive: true, createdAt: new Date(), updatedAt: new Date(),
     config: { accessKeyId: "AKIA", secretAccessKey: "s", region: REGION, ...(topic === undefined ? {} : { webhook_secret: topic }) },
   };
 }

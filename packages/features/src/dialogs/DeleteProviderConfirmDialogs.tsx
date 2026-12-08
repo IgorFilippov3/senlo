@@ -6,6 +6,7 @@
 
 import React, { useState } from "react";
 import type { UseMutationResult } from "@tanstack/react-query";
+import { workspaceProviderId } from "@senlo/core";
 import { useDeleteProvider, useProjects, useProviders } from "../data";
 import { DeleteProviderDialog, type ProviderReplacementProps } from "../providers";
 import type { DialogControlProps } from "../shared/dialogs";
@@ -46,15 +47,16 @@ function DeleteDialog({
 
 /**
  * Names the workspaces that send through the provider and lets the user
- * switch them to another one (the first other provider by default) or leave
- * them without one.
+ * switch them to another one of the same channel (the first other provider
+ * by default) or leave them without one.
  */
 export function DeleteEmailProviderConfirmDialog(props: Props) {
   const mutation = useDeleteProvider();
   const { data: projects = [] } = useProjects();
   const { data: providers = [] } = useProviders();
-  const usedBy = projects.filter((w) => w.providerId === props.providerId).map((w) => w.name);
-  const options = providers.filter((p) => p.id !== props.providerId);
+  const channel = providers.find((p) => p.id === props.providerId)?.channel ?? "email";
+  const usedBy = projects.filter((w) => workspaceProviderId(w, channel) === props.providerId).map((w) => w.name);
+  const options = providers.filter((p) => p.id !== props.providerId && (p.channel ?? "email") === channel);
   const [choice, setChoice] = useState<number | null | undefined>(undefined);
   const value = choice === undefined ? options[0]?.id ?? null : choice;
 

@@ -10,7 +10,7 @@ import type { EmailProvider } from "../domain";
 // entering the credentials again.
 
 const unreadable: EmailProvider = {
-  id: 3, userId: "alice", name: "Old", type: "RESEND", isActive: true,
+  id: 3, userId: "alice", name: "Old", channel: "email", type: "RESEND", isActive: true,
   config: {}, configUnreadable: true, createdAt: new Date(), updatedAt: new Date(),
 };
 

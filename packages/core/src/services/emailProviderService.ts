@@ -5,24 +5,15 @@
 import { z } from "zod";
 import { AccessGuard, listInScope, type AccessAction } from "../access";
 import { ServiceHooks } from "../hooks";
-import type { EmailProvider, EmailProviderType, PublicEmailProvider } from "../domain";
+import type { EmailProvider, ProviderChannel, ProviderType, PublicEmailProvider } from "../domain";
 import { FormValidationError, NotFoundError, ValidationError } from "../errors";
 import { parseInput } from "../validation";
 import { CLOUDFLARE_ACCOUNT_ID } from "./mail/cloudflareMailer";
 import type { IEmailProviderRepository, IProjectRepository, KeyCheck } from "../ports";
-
-export const EMAIL_PROVIDER_TYPES = [
-  "RESEND",
-  "MAILGUN",
-  "SES",
-  "POSTMARK",
-  "SENDGRID",
-  "MAILJET",
-  "CLOUDFLARE",
-  "GROUNDMAIL",
-  "MAILTRAP",
-  "SMTP",
-] as const satisfies readonly EmailProviderType[];
+import { normalizePhone } from "../phone";
+// Still exported from here: it lived in this file before channels.
+export { EMAIL_PROVIDER_TYPES } from "../provider-channels";
+import { channelOfProvider, PROVIDER_TYPES, providerChannelOf, workspaceProviderField, workspaceProviderId } from "../provider-channels";
 
 /**
  * Everything a provider form can send. Which fields matter depends on
@@ -30,8 +21,14 @@ export const EMAIL_PROVIDER_TYPES = [
  */
 export const EmailProviderInputSchema = z.object({
   name: z.string().min(1).max(255).trim(),
-  type: z.enum(EMAIL_PROVIDER_TYPES),
+  type: z.enum(PROVIDER_TYPES),
   apiKey: z.string().trim().optional(),
+  /** Twilio Account SID; not a secret. */
+  accountSid: z.string().trim().optional(),
+  /** Twilio Auth Token. */
+  authToken: z.string().trim().optional(),
+  /** Twilio sender: a number, a Messaging Service SID or an alphanumeric sender id. Not a secret. */
+  from: z.string().trim().optional(),
   /** Mailjet's Secret Key, the second half of its API key pair. */
   apiSecret: z.string().trim().optional(),
   webhookSecret: z.string().trim().optional(),
@@ -92,6 +89,7 @@ export const EMAIL_PROVIDER_SECRET_KEYS = [
   "secretAccessKey",
   "serverToken",
   "password",
+  "authToken",
 ] as const;
 
 /** The provider without its credentials, for anything a browser receives. */
@@ -165,6 +163,42 @@ function sesFieldErrors(input: EmailProviderUpdate): Partial<Record<EmailProvide
 
 const CLOUDFLARE_ACCOUNT_ID_ERROR =
   "Account ID is 32 hex characters (Cloudflare dashboard → Account home → Account ID)";
+
+/** A Twilio Account SID: `AC` and 32 hex characters. */
+export const TWILIO_ACCOUNT_SID = /^AC[0-9a-fA-F]{32}$/;
+/** A Twilio Messaging Service SID: `MG` and 32 hex characters. */
+export const TWILIO_MESSAGING_SERVICE_SID = /^MG[0-9a-fA-F]{32}$/;
+/**
+ * A Twilio alphanumeric sender id: up to 11 characters of ASCII letters,
+ * digits, space, `+ - _ &`, with at least one letter (Twilio's AlphaSender
+ * resource; checked 2026-12-08).
+ */
+const TWILIO_ALPHA_SENDER = /^(?=.*[A-Za-z])[A-Za-z0-9 +\-_&]{1,11}$/;
+
+const TWILIO_ACCOUNT_SID_ERROR = "Account SID starts with AC and has 34 characters (Twilio Console → Account Info)";
+const TWILIO_FROM_ERROR =
+  "Enter a phone number with + and the country code (+14155552671), a Messaging Service SID (MG...) or a sender name of up to 11 letters and digits";
+
+/** What Twilio's `From` takes, each in the form Twilio expects. */
+export type TwilioSender =
+  | { kind: "number"; value: string }
+  | { kind: "messaging_service"; value: string }
+  | { kind: "alphanumeric"; value: string };
+
+/**
+ * A Twilio sender as typed in the form: a phone number (stored in E.164),
+ * a Messaging Service SID, or an alphanumeric sender id; null when it is
+ * none of them. One field for all three, as Twilio's own `From` is.
+ */
+export function parseTwilioSender(input: string): TwilioSender | null {
+  const value = input.trim();
+  if (TWILIO_MESSAGING_SERVICE_SID.test(value)) return { kind: "messaging_service", value };
+  const phone = normalizePhone(value);
+  if (phone) return { kind: "number", value: phone };
+  // Something that starts like a number or a SID but is not one is a typo, not a sender name.
+  if (/^\+?[\d\s().-]+$/.test(value) || /^MG[0-9a-f]{20,}/i.test(value)) return null;
+  return TWILIO_ALPHA_SENDER.test(value) ? { kind: "alphanumeric", value } : null;
+}
 
 /** The stored config for a new provider, or which fields the type needs. */
 export function buildProviderConfig(input: EmailProviderInput): ConfigOutcome {
@@ -269,6 +303,22 @@ export function buildProviderConfig(input: EmailProviderInput): ConfigOutcome {
       if (!input.apiKey) return missing({ apiKey: "Mailtrap API token is required" });
       // No webhook secret yet: delivery webhooks are a separate step.
       return { config: { apiKey: input.apiKey } };
+
+    case "TWILIO": {
+      if (!input.accountSid || !input.authToken || !input.from) {
+        return missing({
+          accountSid: input.accountSid ? undefined : "Twilio Account SID is required",
+          authToken: input.authToken ? undefined : "Twilio Auth Token is required",
+          from: input.from ? undefined : "A sender is required",
+        });
+      }
+      if (!TWILIO_ACCOUNT_SID.test(input.accountSid)) {
+        return missing({ accountSid: TWILIO_ACCOUNT_SID_ERROR });
+      }
+      const sender = parseTwilioSender(input.from);
+      if (!sender) return missing({ from: TWILIO_FROM_ERROR });
+      return { config: { accountSid: input.accountSid, authToken: input.authToken, from: sender.value } };
+    }
 
     case "SMTP": {
       if (!input.host || !input.port) {
@@ -379,6 +429,20 @@ export function mergeProviderConfig(
     case "MAILTRAP":
       if (input.apiKey) config.apiKey = input.apiKey;
       break;
+    case "TWILIO":
+      if (input.accountSid) {
+        if (!TWILIO_ACCOUNT_SID.test(input.accountSid)) {
+          throw new FormValidationError({ accountSid: [TWILIO_ACCOUNT_SID_ERROR] });
+        }
+        config.accountSid = input.accountSid;
+      }
+      if (input.authToken) config.authToken = input.authToken;
+      if (input.from) {
+        const sender = parseTwilioSender(input.from);
+        if (!sender) throw new FormValidationError({ from: [TWILIO_FROM_ERROR] });
+        config.from = sender.value;
+      }
+      break;
     case "SMTP":
       if (input.host) config.host = input.host;
       if (input.port) config.port = input.port;
@@ -411,7 +475,8 @@ export type CheckProviderKey = (provider: Pick<EmailProvider, "type" | "config">
 export type SavedEmailProvider = PublicEmailProvider & { keyCheck?: KeyCheck };
 
 /**
- * A user's sending providers: create and edit with per-type rules, and the
+ * A user's sending providers of every channel (email, SMS): create and edit
+ * with per-type rules, a workspace's provider of each channel, and the
  * ownership check every other feature needs before it uses a provider.
  * Everything a UI receives is the public view; only `requireOwned` returns
  * credentials, for server-side use.
@@ -461,6 +526,7 @@ export class EmailProviderService {
     const keyCheck = await this.checkCredentials(input.type, outcome.config);
     const created = await this.providers.create({
       name: input.name,
+      channel: providerChannelOf(input.type),
       type: input.type,
       config: outcome.config,
       isActive: true,
@@ -468,7 +534,7 @@ export class EmailProviderService {
       organizationId: scope.organizationId,
     });
     await this.audit(userId, "created", created.id, { type: created.type });
-    if (workspaceIds?.length) await this.useInWorkspaces(userId, created.id, workspaceIds);
+    if (workspaceIds?.length) await this.useInWorkspaces(userId, created, workspaceIds);
     return { ...toPublicEmailProvider(created), keyCheck };
   }
 
@@ -478,6 +544,17 @@ export class EmailProviderService {
     const { workspaceIds } = parseInput(ProviderWorkspacesSchema, rawInput);
     await this.requireWorkspaces(userId, workspaceIds ?? []);
     const type = input.type || provider.type;
+    // Workspaces use it as their provider of that channel: an email provider cannot turn into an SMS one.
+    const channel = channelOfProvider(provider);
+    if (providerChannelOf(type) !== channel) {
+      throw new FormValidationError({
+        type: [
+          channel === "sms"
+            ? "An SMS provider cannot become an email provider. Add a new provider instead."
+            : "An email provider cannot become an SMS provider. Add a new provider instead.",
+        ],
+      });
+    }
     const config = provider.configUnreadable
       ? replaceUnreadableConfig(provider, input)
       : mergeProviderConfig(provider, input);
@@ -493,38 +570,59 @@ export class EmailProviderService {
     await this.audit(userId, "updated", id);
     if (workspaceIds) {
       // Only what changed: a workspace already on it is not written again.
-      const current = await this.workspacesUsing(userId, id);
-      await this.useInWorkspaces(userId, id, workspaceIds.filter((w) => !current.includes(w)));
-      await this.switchWorkspaces(userId, current.filter((w) => !workspaceIds.includes(w)), null);
+      const current = await this.workspacesUsing(userId, updated);
+      await this.useInWorkspaces(userId, updated, workspaceIds.filter((w) => !current.includes(w)));
+      await this.switchWorkspaces(userId, current.filter((w) => !workspaceIds.includes(w)), channel, null);
     }
     return { ...toPublicEmailProvider(updated), keyCheck };
   }
 
   /**
-   * The workspaces that use it switch to `replacementId` first, if given;
-   * otherwise they are left without a provider (the foreign key's `set null`).
+   * The workspaces that use it switch to `replacementId` first, if given (a
+   * provider of the same channel); otherwise they are left without a
+   * provider of that channel (the foreign key's `set null`).
    */
   async delete(userId: string, id: number, rawOptions: unknown = {}): Promise<void> {
-    await this.requireOwned(userId, id, "write");
+    const provider = await this.requireOwned(userId, id, "write");
     const { replacementId } = parseInput(DeleteProviderSchema, rawOptions);
     if (replacementId) {
       if (replacementId === id) throw new ValidationError("Choose another provider to replace it with");
-      await this.requireOwned(userId, replacementId, "read");
-      await this.switchWorkspaces(userId, await this.workspacesUsing(userId, id), replacementId);
+      const replacement = await this.requireOwned(userId, replacementId, "read");
+      const channel = channelOfProvider(provider);
+      if (channelOfProvider(replacement) !== channel) {
+        throw new ValidationError(
+          channel === "sms"
+            ? "Choose another SMS provider to replace it with"
+            : "Choose another email provider to replace it with",
+        );
+      }
+      await this.switchWorkspaces(userId, await this.workspacesUsing(userId, provider), channel, replacementId);
     }
     await this.providers.delete(id);
     await this.audit(userId, "deleted", id, replacementId ? { replacementId } : undefined);
   }
 
-  /** Selects the provider for each workspace (the user must be able to change it). */
-  private async useInWorkspaces(userId: string, providerId: number, workspaceIds: number[]): Promise<void> {
-    await this.switchWorkspaces(userId, [...new Set(workspaceIds)], providerId);
+  /**
+   * Selects the provider for each workspace, as its provider of that
+   * channel only: an SMS provider leaves the email one alone. The user must
+   * be able to change the workspace.
+   */
+  private async useInWorkspaces(
+    userId: string,
+    provider: Pick<EmailProvider, "id" | "channel" | "type">,
+    workspaceIds: number[],
+  ): Promise<void> {
+    await this.switchWorkspaces(userId, [...new Set(workspaceIds)], channelOfProvider(provider), provider.id);
   }
 
   /** Ids of the workspaces in the user's scope that use the provider. */
-  private async workspacesUsing(userId: string, providerId: number): Promise<number[]> {
+  private async workspacesUsing(
+    userId: string,
+    provider: Pick<EmailProvider, "id" | "channel" | "type">,
+  ): Promise<number[]> {
     const workspaces = await listInScope(await this.access.scopeFor(userId), this.requireProjects());
-    return workspaces.filter((w) => w.providerId === providerId).map((w) => w.id);
+    const channel = channelOfProvider(provider);
+    return workspaces.filter((w) => workspaceProviderId(w, channel) === provider.id).map((w) => w.id);
   }
 
   /**
@@ -532,16 +630,22 @@ export class EmailProviderService {
    * in workspace settings. One update per workspace, not one transaction: a
    * failure halfway leaves some switched, which the next save repeats.
    */
-  private async switchWorkspaces(userId: string, workspaceIds: number[], providerId: number | null): Promise<void> {
+  private async switchWorkspaces(
+    userId: string,
+    workspaceIds: number[],
+    channel: ProviderChannel,
+    providerId: number | null,
+  ): Promise<void> {
     const projects = this.requireProjects();
     await this.requireWorkspaces(userId, workspaceIds);
+    const field = workspaceProviderField(channel);
     for (const workspaceId of workspaceIds) {
-      await projects.update(workspaceId, { providerId });
+      await projects.update(workspaceId, { [field]: providerId });
       await this.hooks.audit({
         actor: { userId },
         action: "project.updated",
         target: { type: "project", id: workspaceId, projectId: workspaceId },
-        details: { providerId },
+        details: { [field]: providerId },
       });
     }
   }
@@ -557,8 +661,10 @@ export class EmailProviderService {
    * else is saved: `limited` works for sending, `unknown` goes back to the
    * form as a warning.
    */
-  private async checkCredentials(type: EmailProviderType, config: ProviderConfig): Promise<KeyCheck | undefined> {
+  private async checkCredentials(type: ProviderType, config: ProviderConfig): Promise<KeyCheck | undefined> {
     if (!this.checkKey) return undefined;
+    // The check goes through a mailer; an SMS provider has none. Its own check comes with the SMS sender.
+    if (providerChannelOf(type) !== "email") return undefined;
     const check = await this.checkKey({ type, config });
     if (check.status === "invalid") {
       throw new FormValidationError({ general: [check.message] });

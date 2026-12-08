@@ -26,3 +26,15 @@ export function sendingSetupOf(
   if (testSandbox) return "sandbox";
   return providerCount > 0 ? "not-selected" : "no-providers";
 }
+
+/**
+ * Whether a workspace can send SMS: the same three answers, for its SMS
+ * provider. There is no sandbox for SMS.
+ */
+export type SmsSetup = "ready" | "no-providers" | "not-selected";
+
+/** `providerCount` is the number of SMS providers the user can choose from. */
+export function smsSetupOf(workspace: { smsProviderId?: number | null }, providerCount: number): SmsSetup {
+  if (workspace.smsProviderId) return "ready";
+  return providerCount > 0 ? "not-selected" : "no-providers";
+}

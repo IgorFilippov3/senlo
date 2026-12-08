@@ -9,7 +9,7 @@ import { ServiceHooks } from "../hooks";
 import { fixedBaseUrl, resolveProjectBaseUrl, type ResolveBaseUrl } from "../base-url";
 import type { MailSettings } from "../config";
 import { EMPTY_EMAIL_DESIGN } from "../constants";
-import type { Campaign, EmailProvider, Project } from "../domain";
+import type { Campaign, EmailProvider, EmailProviderType, Project } from "../domain";
 import type { EmailDesignDocument } from "../emailDesign";
 import type {
   EmailTemplate,
@@ -556,7 +556,7 @@ export class TemplateService {
     const provider = sandbox
       ? null
       : await this.access.requireOwned(caller, await this.repos.providers.findById(project.providerId!), "Email provider", "read");
-    const via = provider ? provider.type : "sandbox";
+    const via = provider ? (provider.type as EmailProviderType) : "sandbox";
     await this.hooks.requireQuota({ type: "email.send", projectId: project.id });
 
     const html = renderEmailDesign(input.design, {

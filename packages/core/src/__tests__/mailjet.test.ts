@@ -65,7 +65,7 @@ function fakes() {
 
 function provider(id: number, secret?: string): EmailProvider {
   return {
-    id, name: "mj", type: "MAILJET", isActive: true, createdAt: new Date(), updatedAt: new Date(),
+    id, name: "mj", channel: "email", type: "MAILJET", isActive: true, createdAt: new Date(), updatedAt: new Date(),
     config: { apiKey: "k", apiSecret: "s", region: "GLOBAL", ...(secret === undefined ? {} : { webhook_secret: secret }) },
   };
 }

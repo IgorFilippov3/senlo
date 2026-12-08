@@ -1,12 +1,18 @@
 import { and, eq, desc, isNull } from "drizzle-orm";
 import { emailProviders } from "../schema";
-import { openConfigOrFlag, sealConfig, type EmailProvider, type SecretCipher } from "@senlo/core";
+import {
+  openConfigOrFlag,
+  sealConfig,
+  type EmailProvider,
+  type ProviderChannel,
+  type SecretCipher,
+} from "@senlo/core";
 import { BaseRepositoryWithTimestamps } from "./baseRepository";
 import { NodePgDatabase } from "drizzle-orm/node-postgres";
 import * as schema from "../schema";
 
 /**
- * Repository for managing email providers (Resend, Mailgun, etc.).
+ * Repository for managing sending providers of every channel (Resend, Mailgun, Twilio, etc.).
  * Extends BaseRepositoryWithTimestamps for common CRUD operations.
  */
 export class EmailProviderRepository extends BaseRepositoryWithTimestamps<
@@ -38,6 +44,7 @@ export class EmailProviderRepository extends BaseRepositoryWithTimestamps<
       userId: row.userId,
       organizationId: row.organizationId,
       name: row.name,
+      channel: row.channel === "sms" ? "sms" : ("email" satisfies ProviderChannel),
       type: row.type,
       // Sealed in the row; `toEntity` opens it. Never returned as is.
       config: {},

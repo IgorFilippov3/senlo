@@ -2,11 +2,13 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { EmailProviderType } from "@senlo/core";
+import type { ProviderChannel, ProviderType } from "@senlo/core";
 
-/** A provider as the picker shows it. */
+/** A provider as the picker shows it. The name is from when email was the only channel. */
 export interface EmailProviderOption {
-  type: EmailProviderType;
+  type: ProviderType;
+  /** What it sends. Absent on an option a host built before channels: email. */
+  channel?: ProviderChannel;
   name: string;
   /** One line under the name. */
   description: string;
@@ -70,20 +72,52 @@ export const EMAIL_PROVIDER_OPTIONS: EmailProviderOption[] = [
   },
 ];
 
+/** The SMS providers offered in the form. */
+export const SMS_PROVIDER_OPTIONS: EmailProviderOption[] = [
+  {
+    type: "TWILIO",
+    channel: "sms",
+    name: "Twilio",
+    description: "SMS through your own Twilio account.",
+    // Status callbacks come with the SMS step.
+    events: false,
+    keywords: "sms text message phone",
+  },
+];
+
+/** Every provider offered, email first. */
+export const PROVIDER_OPTIONS: EmailProviderOption[] = [...EMAIL_PROVIDER_OPTIONS, ...SMS_PROVIDER_OPTIONS];
+
+/** How a channel is named in headings. */
+export const PROVIDER_CHANNEL_LABELS: Record<ProviderChannel, string> = { email: "Email", sms: "SMS" };
+
 /** The option for a type; undefined for one that is not offered (Mailgun, a type from a newer core). */
 export function emailProviderOption(type: string): EmailProviderOption | undefined {
-  return EMAIL_PROVIDER_OPTIONS.find((option) => option.type === type);
+  return PROVIDER_OPTIONS.find((option) => option.type === type);
+}
+
+/**
+ * Options grouped by channel, email first; a channel with no option is left
+ * out. One group means there is nothing to tell apart, so no headings.
+ */
+export function groupProviderOptions(
+  options: EmailProviderOption[],
+): Array<{ channel: ProviderChannel; options: EmailProviderOption[] }> {
+  return (["email", "sms"] as const)
+    .map((channel) => ({ channel, options: options.filter((o) => (o.channel ?? "email") === channel) }))
+    .filter((group) => group.options.length > 0);
 }
 
 /**
  * The options a search matches, in catalog order: every word of the query
  * must be in the name, the type, the description or the keywords. An empty
- * query matches all.
+ * query matches all. Without `options` it searches every provider offered.
  */
 export function filterProviderOptions(
   query: string,
-  options: EmailProviderOption[] = EMAIL_PROVIDER_OPTIONS,
+  options?: EmailProviderOption[],
 ): EmailProviderOption[] {
+  options ??= PROVIDER_OPTIONS;
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return options;
   return options.filter((option) => {

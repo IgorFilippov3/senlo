@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { providersOfChannel } from "@senlo/core";
 import type { Project, PublicEmailProvider } from "@senlo/core";
 import {
   FormField,
@@ -18,6 +19,8 @@ export interface WorkspaceFormValues {
   name: string;
   description: string;
   providerId: number | null;
+  /** The SMS provider; shown only when the account has one to choose. */
+  smsProviderId: number | null;
 }
 
 export function workspaceFormValues(workspace: Project): WorkspaceFormValues {
@@ -25,6 +28,7 @@ export function workspaceFormValues(workspace: Project): WorkspaceFormValues {
     name: workspace.name,
     description: workspace.description ?? "",
     providerId: workspace.providerId ?? null,
+    smsProviderId: workspace.smsProviderId ?? null,
   };
 }
 
@@ -33,13 +37,15 @@ export function isWorkspaceFormChanged(workspace: Project, values: WorkspaceForm
   return (
     values.name !== saved.name ||
     values.description !== saved.description ||
-    values.providerId !== saved.providerId
+    values.providerId !== saved.providerId ||
+    values.smsProviderId !== saved.smsProviderId
   );
 }
 
 export interface WorkspaceFieldsProps {
   values: WorkspaceFormValues;
   onChange: (values: WorkspaceFormValues) => void;
+  /** The account's providers of every channel; each picker lists its own channel's. */
   emailProviders: PublicEmailProvider[];
   /** Link to the providers page, shown when there are none. */
   renderProvidersLink: (children: React.ReactNode) => React.ReactNode;
@@ -90,7 +96,11 @@ function NoProvidersHint({
   );
 }
 
-/** Name, description and the email provider picker; controlled. */
+/**
+ * Name, description and a provider picker per channel; controlled. The SMS
+ * picker appears once the account has an SMS provider (or the workspace
+ * already uses one): a workspace that only sends email sees no change.
+ */
 export function WorkspaceFields({
   values,
   onChange,
@@ -99,6 +109,9 @@ export function WorkspaceFields({
   autoFocus,
 }: WorkspaceFieldsProps) {
   const set = (patch: Partial<WorkspaceFormValues>) => onChange({ ...values, ...patch });
+  const allProviders = emailProviders;
+  const email = providersOfChannel(allProviders, "email");
+  const sms = providersOfChannel(allProviders, "sms");
 
   return (
     <div className="space-y-4">
@@ -129,11 +142,25 @@ export function WorkspaceFields({
           value={values.providerId}
           onChange={(providerId) => set({ providerId })}
           noneLabel="None (sending disabled)"
-          providers={emailProviders}
+          providers={email}
         />
       </FormField>
-      {emailProviders.length === 0 && (
+      {email.length === 0 && (
         <NoProvidersHint renderProvidersLink={renderProvidersLink} />
+      )}
+
+      {(sms.length > 0 || values.smsProviderId !== null) && (
+        <FormField
+          label="SMS Provider"
+          hint="Used by SMS steps of this workspace's automations. Without one, they cannot go live."
+        >
+          <ProviderSelect
+            value={values.smsProviderId}
+            onChange={(smsProviderId) => set({ smsProviderId })}
+            noneLabel="None (SMS disabled)"
+            providers={sms}
+          />
+        </FormField>
       )}
     </div>
   );

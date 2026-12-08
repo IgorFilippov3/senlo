@@ -24,7 +24,7 @@ function project(id: number, providerId: number | null): Project {
 }
 function provider(id: number, type: EmailProvider["type"], secret?: string): EmailProvider {
   return {
-    id, name: "prov", type, isActive: true, createdAt: new Date(), updatedAt: new Date(),
+    id, name: "prov", channel: "email", type, isActive: true, createdAt: new Date(), updatedAt: new Date(),
     config: secret === undefined ? {} : { webhook_secret: secret },
   };
 }

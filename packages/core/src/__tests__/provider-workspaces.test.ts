@@ -55,7 +55,7 @@ function projectRepo(seed: Project[]) {
 }
 
 const provider = (id: number, userId = "alice"): EmailProvider => ({
-  id, userId, name: `P${id}`, type: "RESEND", isActive: true,
+  id, userId, name: `P${id}`, channel: "email", type: "RESEND", isActive: true,
   config: { apiKey: "re_1", webhook_secret: "" }, createdAt: at, updatedAt: at,
 });
 const workspace = (id: number, providerId: number | null, userId = "alice"): Project =>

@@ -5,7 +5,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { sendingSetupOf } from "@senlo/core";
+import { providersOfChannel, sendingSetupOf } from "@senlo/core";
 import { useProviders } from "../data/providers";
 import { useProjects } from "../data/workspaces";
 import { useRememberedWorkspace } from "../workspaces/rememberedWorkspace";
@@ -41,7 +41,7 @@ export function AppSidebar({ onSignOut, ...props }: AppSidebarProps) {
   // Shown only once both lists are in: a guess while loading would flash.
   const workspaceId = paths.workspaceIdFrom(pathname);
   const workspace = projects.find((p) => p.id === workspaceId);
-  const setup = workspace && providers ? sendingSetupOf(workspace, providers.length) : "ready";
+  const setup = workspace && providers ? sendingSetupOf(workspace, providersOfChannel(providers, "email").length) : "ready";
   const fixHref =
     setup === "no-providers" ? paths.providers() : workspace ? paths.settings(workspace.id) : null;
   const workspaceNotice =

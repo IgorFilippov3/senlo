@@ -20,7 +20,7 @@ export interface DeleteProviderDialogProps {
 export interface ProviderReplacementProps {
   /** Names of the workspaces that use the provider. Empty: nothing to choose. */
   usedBy: string[];
-  /** The other email providers they can switch to. */
+  /** The other providers of the same channel they can switch to. */
   options: { id: number; name: string; type: string }[];
   /** null: leave them without a provider (sending disabled). */
   value: number | null;
@@ -41,7 +41,7 @@ export function DeleteProviderDialog({
       isOpen={isOpen}
       onClose={onClose}
       disableAnimation={true}
-      title="Delete Email Provider"
+      title="Delete Provider"
       description={`Are you sure you want to delete "${name}"? This action cannot be undone.`}
       footer={
         <div className="flex justify-end gap-3">

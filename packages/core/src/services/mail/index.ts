@@ -12,12 +12,16 @@ import { GroundmailMailer } from "./groundmailMailer";
 import { MailtrapMailer } from "./mailtrapMailer";
 import { SmtpMailer } from "./smtpMailer";
 import { allowAllOutbound, type OutboundPolicy } from "../../outbound";
+import { channelOfProvider } from "../../provider-channels";
 
 export class MailerFactory {
   /** `outbound` reaches the one adapter that connects where the user says (SMTP). */
   static create(provider: EmailProvider, outbound: OutboundPolicy = allowAllOutbound): IMailer {
     if (provider.configUnreadable) {
       throw new SealedConfigError(`Email provider ${provider.id}`);
+    }
+    if (channelOfProvider(provider) === "sms") {
+      throw new Error(`Provider ${provider.id} (${provider.type}) sends SMS, not email`);
     }
     switch (provider.type) {
       case "RESEND": {

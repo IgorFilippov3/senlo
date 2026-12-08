@@ -24,7 +24,7 @@ const orgProject = {
   id: 10, userId: "alice", organizationId: "acme", name: "Acme", createdAt: new Date(), updatedAt: new Date(),
 } as Project;
 const orgProvider = {
-  id: 20, userId: "alice", organizationId: "acme", name: "Shared", type: "RESEND", config: { apiKey: "k" },
+  id: 20, userId: "alice", organizationId: "acme", name: "Shared", channel: "email", type: "RESEND", config: { apiKey: "k" },
   isActive: true, createdAt: new Date(), updatedAt: new Date(),
 } as EmailProvider;
 const projects = { findById: async (id: number) => (id === 10 ? orgProject : null) };

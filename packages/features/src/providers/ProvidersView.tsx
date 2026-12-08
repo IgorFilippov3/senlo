@@ -1,12 +1,13 @@
 "use client";
 
 import React from "react";
-import type { EmailProviderType, PublicEmailProvider } from "@senlo/core";
+import { PROVIDER_CHANNELS, providersOfChannel } from "@senlo/core";
+import type { ProviderType, PublicEmailProvider } from "@senlo/core";
 import { Card, Button, ProviderIcon } from "@senlo/ui";
 import { Trash2, Plus, Pencil, AlertTriangle } from "lucide-react";
 import { ErrorScreen } from "../shared/ErrorScreen";
 import { PageSkeleton } from "../shared/Skeletons";
-import { EMAIL_PROVIDER_OPTIONS } from "./catalog";
+import { PROVIDER_CHANNEL_LABELS, PROVIDER_OPTIONS, emailProviderOption } from "./catalog";
 import { ProviderPicker } from "./ProviderPicker";
 
 interface ProviderCardProps {
@@ -72,15 +73,15 @@ function ProviderCard({
 }
 
 /** No providers yet: the catalog itself, so the first provider is one click away. */
-function EmptyProviders({ onPick }: { onPick: (type: EmailProviderType) => void }) {
+function EmptyProviders({ onPick }: { onPick: (type: ProviderType) => void }) {
   return (
     <Card className="p-8">
-      <h3 className="text-lg font-semibold text-zinc-900">Connect your email provider</h3>
+      <h3 className="text-lg font-semibold text-zinc-900">Connect your first provider</h3>
       <p className="text-zinc-500 mt-1 mb-6">
         Senlo sends through a provider account of your own. Choose one to connect it.
       </p>
       {/* A short catalog is read at a glance; a long one needs the search. The page scrolls, not the grid. */}
-      <ProviderPicker onPick={onPick} search={EMAIL_PROVIDER_OPTIONS.length > 12} />
+      <ProviderPicker onPick={onPick} search={PROVIDER_OPTIONS.length > 12} />
     </Card>
   );
 }
@@ -92,18 +93,19 @@ const Field = ({ label, value }: { label: string; value: React.ReactNode }) => (
 );
 
 export interface ProvidersViewProps {
+  /** The providers of every channel (the prop's name is from when email was the only one). */
   emailProviders: PublicEmailProvider[];
   isLoading?: boolean;
   /** Set when loading failed; replaces the lists. */
   error?: string | null;
   onRetry?: () => void;
   /** With a type when a card of the empty state was clicked: the dialog opens on that form. */
-  onAddEmailProvider: (type?: EmailProviderType) => void;
+  onAddEmailProvider: (type?: ProviderType) => void;
   onEditEmailProvider: (provider: PublicEmailProvider) => void;
   onDeleteEmailProvider: (provider: PublicEmailProvider) => void;
 }
 
-/** The providers page: the email sending providers. */
+/** The providers page: the sending providers, under a heading per channel once there is more than one. */
 export function ProvidersView({
   emailProviders,
   isLoading,
@@ -121,12 +123,17 @@ export function ProvidersView({
     return <ErrorScreen title="Failed to load providers" description={error} onRetry={onRetry} />;
   }
 
+  const groups = PROVIDER_CHANNELS.map((channel) => ({
+    channel,
+    providers: providersOfChannel(emailProviders, channel),
+  })).filter((group) => group.providers.length > 0);
+
   return (
     <main className="max-w-7xl mx-auto py-10 px-8">
       <div className="flex items-center justify-between mb-8">
         <div className="space-y-1">
           <h1 className="text-2xl font-bold text-zinc-900">Providers</h1>
-          <p className="text-zinc-500">Manage the services your emails are sent through.</p>
+          <p className="text-zinc-500">Manage the services your emails and SMS are sent through.</p>
         </div>
         <Button onClick={() => onAddEmailProvider()}>
           <Plus size={16} />
@@ -136,22 +143,33 @@ export function ProvidersView({
       {emailProviders.length === 0 ? (
         <EmptyProviders onPick={onAddEmailProvider} />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {emailProviders.map((provider) => (
-            <ProviderCard
-              key={provider.id}
-              icon={<ProviderIcon type={provider.type} size={24} />}
-              name={provider.name}
-              createdAt={provider.createdAt}
-              details={<Field label="Type" value={provider.type} />}
-              warning={
-                provider.configUnreadable
-                  ? "Credentials can't be decrypted. Edit the provider and enter them again."
-                  : undefined
-              }
-              onEdit={() => onEditEmailProvider(provider)}
-              onDelete={() => onDeleteEmailProvider(provider)}
-            />
+        <div className="space-y-10">
+          {groups.map(({ channel, providers }) => (
+            <section key={channel} aria-label={`${PROVIDER_CHANNEL_LABELS[channel]} providers`}>
+              {groups.length > 1 && (
+                <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-zinc-500">
+                  {PROVIDER_CHANNEL_LABELS[channel]}
+                </h2>
+              )}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {providers.map((provider) => (
+                  <ProviderCard
+                    key={provider.id}
+                    icon={<ProviderIcon type={provider.type} size={24} />}
+                    name={provider.name}
+                    createdAt={provider.createdAt}
+                    details={<Field label="Type" value={emailProviderOption(provider.type)?.name ?? provider.type} />}
+                    warning={
+                      provider.configUnreadable
+                        ? "Credentials can't be decrypted. Edit the provider and enter them again."
+                        : undefined
+                    }
+                    onEdit={() => onEditEmailProvider(provider)}
+                    onDelete={() => onDeleteEmailProvider(provider)}
+                  />
+                ))}
+              </div>
+            </section>
           ))}
         </div>
       )}

@@ -91,8 +91,8 @@ function templateFakes() {
     { id: 200, projectId: 2, templateId: 20 } as unknown as Campaign,
   ];
   const providers: EmailProvider[] = [
-    { id: 5, userId: "alice", type: "RESEND", name: "r", config: {}, isActive: true, createdAt: new Date(), updatedAt: new Date() },
-    { id: 6, userId: "bob", type: "RESEND", name: "r", config: {}, isActive: true, createdAt: new Date(), updatedAt: new Date() },
+    { id: 5, userId: "alice", channel: "email", type: "RESEND", name: "r", config: {}, isActive: true, createdAt: new Date(), updatedAt: new Date() },
+    { id: 6, userId: "bob", channel: "email", type: "RESEND", name: "r", config: {}, isActive: true, createdAt: new Date(), updatedAt: new Date() },
   ];
   const mailer = { send: vi.fn(async (): Promise<SendMailResult> => ({ success: true, messageId: "m-1" })) };
   const mailerFor = vi.fn((_provider: EmailProvider) => mailer);

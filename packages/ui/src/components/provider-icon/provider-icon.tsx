@@ -15,6 +15,7 @@ const MONOGRAMS: Record<string, string> = {
   CLOUDFLARE: "CF",
   GROUNDMAIL: "GM",
   MAILTRAP: "MT",
+  TWILIO: "TW",
 };
 
 /** The letters for a provider type: its own, or the first two of an unknown type. */
@@ -24,7 +25,7 @@ export function providerMonogram(type: string): string {
 }
 
 export interface ProviderIconProps {
-  /** The email provider's type, as stored: `RESEND`, `SES`, `SMTP`... Case does not matter. */
+  /** The provider's type, as stored: `RESEND`, `SES`, `SMTP`... Case does not matter. */
   type: string;
   /** Side of the square, in px. */
   size?: number;

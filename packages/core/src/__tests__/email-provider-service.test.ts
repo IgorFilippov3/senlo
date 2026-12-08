@@ -10,7 +10,7 @@ import type { EmailProvider } from "../domain";
 
 function provider(over: Partial<EmailProvider> = {}): EmailProvider {
   return {
-    id: 1, userId: "alice", name: "Main", type: "RESEND", isActive: true,
+    id: 1, userId: "alice", name: "Main", channel: "email", type: "RESEND", isActive: true,
     config: { apiKey: "re_1", webhook_secret: "w" }, createdAt: new Date(), updatedAt: new Date(),
     ...over,
   };

@@ -17,7 +17,10 @@ export interface Project {
   organizationId?: string | null;
   name: string;
   description?: string | null;
+  /** The email provider. */
   providerId?: number | null;
+  /** The SMS provider: a workspace has one provider per channel. */
+  smsProviderId?: number | null;
   /** Automation limits of the project (frequency cap). */
   automationSettings?: ProjectAutomationSettings;
   createdAt: Date;
@@ -327,13 +330,27 @@ export type EmailProviderType =
   | "MAILTRAP"
   | "SMTP";
 
+/** Providers that send SMS. */
+export type SmsProviderType = "TWILIO";
+
+/** What a provider sends: a workspace has one provider per channel. */
+export type ProviderChannel = "email" | "sms";
+
+export type ProviderType = EmailProviderType | SmsProviderType;
+
+/**
+ * A sending provider of any channel. The name is from when email was the
+ * only one (so is the table's, `email_providers`); `channel` says which it is.
+ */
 export interface EmailProvider {
   id: number;
   userId?: string | null;
   /** See `Project.organizationId`. */
   organizationId?: string | null;
   name: string;
-  type: EmailProviderType;
+  /** Follows from `type` (`providerChannelOf`); stored so that lists can filter on it. */
+  channel: ProviderChannel;
+  type: ProviderType;
   config: Record<string, any>;
   /**
    * The stored config could not be decrypted (sealed with another

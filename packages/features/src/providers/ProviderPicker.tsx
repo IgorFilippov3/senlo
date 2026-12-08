@@ -5,15 +5,21 @@
 "use client";
 
 import React, { useState } from "react";
-import type { EmailProviderType } from "@senlo/core";
+import type { ProviderType } from "@senlo/core";
 import { Input, ProviderIcon } from "@senlo/ui";
 import { Search } from "lucide-react";
-import { EMAIL_PROVIDER_OPTIONS, filterProviderOptions, type EmailProviderOption } from "./catalog";
+import {
+  PROVIDER_CHANNEL_LABELS,
+  PROVIDER_OPTIONS,
+  filterProviderOptions,
+  groupProviderOptions,
+  type EmailProviderOption,
+} from "./catalog";
 
 export interface ProviderPickerProps {
-  onPick: (type: EmailProviderType) => void;
+  onPick: (type: ProviderType) => void;
   /** Marked as the current choice. */
-  selected?: EmailProviderType | null;
+  selected?: ProviderType | null;
   /** A search field above the grid. */
   search?: boolean;
   /** Focus the search field when the picker appears (a dialog; not a page). */
@@ -30,9 +36,10 @@ export interface ProviderPickerProps {
 }
 
 /**
- * The email providers as a grid of cards: one click picks a type. Used as
- * the first step of the provider dialog and as the empty state of the
- * providers page.
+ * The providers as a grid of cards, under a heading per channel (Email,
+ * SMS) when there is more than one: one click picks a type. Used as the
+ * first step of the provider dialog and as the empty state of the providers
+ * page.
  */
 export function ProviderPicker({
   onPick,
@@ -41,10 +48,13 @@ export function ProviderPicker({
   autoFocus = false,
   scroll = false,
   columns = 3,
-  options = EMAIL_PROVIDER_OPTIONS,
+  options = PROVIDER_OPTIONS,
 }: ProviderPickerProps) {
   const [query, setQuery] = useState("");
   const found = filterProviderOptions(query, options);
+  const groups = groupProviderOptions(found);
+  // Headings follow the catalog, not the search: they must not come and go while typing.
+  const headings = groupProviderOptions(options).length > 1;
   const smtp = options.find((option) => option.type === "SMTP");
 
   return (
@@ -93,39 +103,48 @@ export function ProviderPicker({
           )}
         </div>
       ) : (
-        <ul
+        <div
           // The padding (undone by the margin) keeps the cards' focus ring from being clipped by the scroll box.
-          className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${columns === 3 ? "lg:grid-cols-3" : ""} ${
-            scroll ? "-m-1 max-h-[min(52vh,30rem)] overflow-y-auto overscroll-contain p-1" : ""
-          }`}
+          className={`space-y-5 ${scroll ? "-m-1 max-h-[min(52vh,30rem)] overflow-y-auto overscroll-contain p-1" : ""}`}
         >
-          {found.map((option) => {
-            const current = option.type === selected;
-            return (
-              <li key={option.type}>
-                <button
-                  type="button"
-                  onClick={() => onPick(option.type)}
-                  aria-pressed={selected ? current : undefined}
-                  className={`flex h-full w-full cursor-pointer items-start gap-3 rounded-lg border p-4 text-left transition-colors hover:border-[color:var(--sl-color-accent)] hover:bg-[color:var(--sl-color-accent-tint)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--sl-color-accent)] ${
-                    current
-                      ? "border-[color:var(--sl-color-accent)] bg-[color:var(--sl-color-accent-tint)]"
-                      : "border-zinc-200 bg-white"
-                  }`}
-                >
-                  <ProviderIcon type={option.type} tile size={36} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-semibold text-zinc-900">{option.name}</span>
-                    <span className="mt-0.5 block text-xs leading-snug text-zinc-500">{option.description}</span>
-                    <span className="mt-2 block text-[11px] font-medium uppercase tracking-wide text-zinc-400">
-                      {option.events ? "Delivery events" : "Sent status only"}
-                    </span>
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+          {groups.map((group) => (
+            <section key={group.channel} aria-label={`${PROVIDER_CHANNEL_LABELS[group.channel]} providers`}>
+              {headings && (
+                <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                  {PROVIDER_CHANNEL_LABELS[group.channel]}
+                </h4>
+              )}
+              <ul className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${columns === 3 ? "lg:grid-cols-3" : ""}`}>
+                {group.options.map((option) => {
+                  const current = option.type === selected;
+                  return (
+                    <li key={option.type}>
+                      <button
+                        type="button"
+                        onClick={() => onPick(option.type)}
+                        aria-pressed={selected ? current : undefined}
+                        className={`flex h-full w-full cursor-pointer items-start gap-3 rounded-lg border p-4 text-left transition-colors hover:border-[color:var(--sl-color-accent)] hover:bg-[color:var(--sl-color-accent-tint)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--sl-color-accent)] ${
+                          current
+                            ? "border-[color:var(--sl-color-accent)] bg-[color:var(--sl-color-accent-tint)]"
+                            : "border-zinc-200 bg-white"
+                        }`}
+                      >
+                        <ProviderIcon type={option.type} tile size={36} />
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-semibold text-zinc-900">{option.name}</span>
+                          <span className="mt-0.5 block text-xs leading-snug text-zinc-500">{option.description}</span>
+                          <span className="mt-2 block text-[11px] font-medium uppercase tracking-wide text-zinc-400">
+                            {option.events ? "Delivery events" : "Sent status only"}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+        </div>
       )}
     </div>
   );

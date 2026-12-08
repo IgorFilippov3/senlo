@@ -1,5 +1,6 @@
 import { Worker, Job, UnrecoverableError } from "bullmq";
 import type { EmailJobData, AutomationJobData } from "./types";
+import type { EmailProviderType } from "../domain";
 import type { ContactBlockedListener, IProjectRepository, TestSandbox } from "../ports";
 import {
   ICampaignRepository,
@@ -337,7 +338,8 @@ export class EmailWorkerProcessor {
         type: "email.sent",
         projectId,
         campaignId: campaignId !== 0 ? campaignId : null,
-        provider: provider.type,
+        // An email was sent through it, so it is an email provider.
+        provider: provider.type as EmailProviderType,
       });
 
       // Update log with provider message ID if it's a triggered send

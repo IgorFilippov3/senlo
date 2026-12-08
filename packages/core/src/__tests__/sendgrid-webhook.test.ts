@@ -85,7 +85,7 @@ function fakes() {
 
 function provider(id: number, key?: string): EmailProvider {
   return {
-    id, name: "sg", type: "SENDGRID", isActive: true, createdAt: new Date(), updatedAt: new Date(),
+    id, name: "sg", channel: "email", type: "SENDGRID", isActive: true, createdAt: new Date(), updatedAt: new Date(),
     config: key === undefined ? { apiKey: "SG.k" } : { apiKey: "SG.k", webhook_secret: key },
   };
 }

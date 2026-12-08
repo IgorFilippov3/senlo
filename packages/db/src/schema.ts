@@ -117,6 +117,8 @@ export const emailProviderTypeEnum = pgEnum("email_provider_type", [
   "CLOUDFLARE",
   "GROUNDMAIL",
   "MAILTRAP",
+  // The first type of another channel: SMS. The enum's name is from when email was the only one.
+  "TWILIO",
 ]);
 
 /**
@@ -151,7 +153,12 @@ export const projects = pgTable(
     organizationId: text("organization_id"),
     name: text("name").notNull(),
     description: text("description"),
+    /** The email provider. */
     providerId: integer("provider_id").references(() => emailProviders.id, {
+      onDelete: "set null",
+    }),
+    /** The SMS provider (a row of `email_providers` with `channel = 'sms'`): one provider per channel. */
+    smsProviderId: integer("sms_provider_id").references(() => emailProviders.id, {
       onDelete: "set null",
     }),
     /** Unused; see `aiProviderTypeEnum`. */
@@ -331,6 +338,11 @@ export const emailProviders = pgTable(
     /** See `projects.organizationId`. */
     organizationId: text("organization_id"),
     name: text("name").notNull(),
+    /**
+     * `ProviderChannel`: `email` or `sms`. The table keeps its name from when
+     * email was the only channel; every row from before the column is `email`.
+     */
+    channel: text("channel").notNull().default("email"),
     type: emailProviderTypeEnum("type").notNull(),
     config: jsonb("config").notNull(),
     isActive: boolean("is_active").notNull().default(true),

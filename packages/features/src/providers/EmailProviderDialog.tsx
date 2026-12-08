@@ -13,10 +13,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@senlo/ui";
-import type { EmailProviderType, PublicEmailProvider } from "@senlo/core";
+import { providerChannelOf, workspaceProviderId } from "@senlo/core";
+import type { ProviderChannel, ProviderType, PublicEmailProvider } from "@senlo/core";
 import { FormErrorBanner } from "../shared";
 import { readForm } from "../shared/readForm";
-import { emailProviderOption } from "./catalog";
+import { PROVIDER_CHANNEL_LABELS, PROVIDER_OPTIONS, emailProviderOption } from "./catalog";
 import { ProviderPicker } from "./ProviderPicker";
 
 /**
@@ -26,8 +27,13 @@ import { ProviderPicker } from "./ProviderPicker";
  */
 export interface EmailProviderValues {
   name: string;
-  type: EmailProviderType;
+  type: ProviderType;
   apiKey?: string;
+  /** Twilio. */
+  accountSid?: string;
+  authToken?: string;
+  /** Twilio sender: a number, a Messaging Service SID or a sender name. */
+  from?: string;
   apiSecret?: string;
   accountId?: string;
   webhookSecret?: string;
@@ -51,6 +57,9 @@ export interface EmailProviderValues {
 
 const TEXT_FIELDS = [
   "apiKey",
+  "accountSid",
+  "authToken",
+  "from",
   "apiSecret",
   "accountId",
   "webhookSecret",
@@ -71,10 +80,13 @@ const TEXT_FIELDS = [
 export interface ProviderWorkspaceChoice {
   id: number;
   name: string;
-  /** The provider it uses now, or null for none. */
+  /** The email provider it uses now, or null for none. */
   providerId: number | null;
   /** That provider's name, shown as "currently: …" when it is another one. */
   providerName?: string | null;
+  /** The same two for its SMS provider. */
+  smsProviderId?: number | null;
+  smsProviderName?: string | null;
 }
 
 export interface EmailProviderDialogProps {
@@ -87,7 +99,7 @@ export interface EmailProviderDialogProps {
    * the dialog opens on its form. Without it a new provider starts at the
    * picker.
    */
-  initialType?: EmailProviderType;
+  initialType?: ProviderType;
   onSubmit: (values: EmailProviderValues) => void;
   isSubmitting?: boolean;
   /** A message from the server, shown above the buttons. */
@@ -117,15 +129,19 @@ export function sesSubscriptionUrl(providerId: number, origin?: string): string 
 
 /**
  * Ticked when the dialog opens: on create, every workspace without a
- * provider (the first provider then just works); on edit, the ones that use
- * this provider now.
+ * provider of that channel (the first provider then just works); on edit,
+ * the ones that use this provider now.
  */
 export function initialWorkspaceSelection(
   workspaces: ProviderWorkspaceChoice[],
   providerId: number | undefined,
+  channel: ProviderChannel = "email",
 ): number[] {
   return workspaces
-    .filter((w) => (providerId === undefined ? w.providerId === null : w.providerId === providerId))
+    .filter((w) => {
+      const current = workspaceProviderId(w, channel);
+      return providerId === undefined ? current === null : current === providerId;
+    })
     .map((w) => w.id);
 }
 
@@ -149,13 +165,16 @@ export function EmailProviderDialog({
   const isEdit = !!provider;
   // Set once, from the first list that arrives: a refetch must not undo the user's ticks.
   const [selected, setSelected] = useState<number[] | null>(null);
-  const ticked = selected ?? (workspaces ? initialWorkspaceSelection(workspaces, provider?.id) : []);
-  const toggleWorkspace = (id: number) =>
-    setSelected(ticked.includes(id) ? ticked.filter((w) => w !== id) : [...ticked, id]);
   // Nothing stored can be kept: every field is required, as for a new provider.
   const mustReenter = !!provider?.configUnreadable;
   // null until a card is picked: a new provider starts at the picker.
-  const [type, setType] = useState<EmailProviderType | null>(provider?.type ?? initialType ?? null);
+  const [type, setType] = useState<ProviderType | null>(provider?.type ?? initialType ?? null);
+  // What it sends follows from the type; "Use in workspaces" is about that channel's provider.
+  const channel: ProviderChannel = type ? providerChannelOf(type) : (provider?.channel ?? "email");
+  const channelLabel = PROVIDER_CHANNEL_LABELS[channel];
+  const ticked = selected ?? (workspaces ? initialWorkspaceSelection(workspaces, provider?.id, channel) : []);
+  const toggleWorkspace = (id: number) =>
+    setSelected(ticked.includes(id) ? ticked.filter((w) => w !== id) : [...ticked, id]);
   const [picking, setPicking] = useState(type === null);
   // Kept here, not in the input: the form unmounts while the picker is shown.
   const [name, setName] = useState(provider?.name ?? "");
@@ -229,15 +248,23 @@ export function EmailProviderDialog({
         onClose={onClose}
         disableAnimation={true}
         size="lg"
-        title={isEdit ? "Change Provider Type" : "Add Email Provider"}
-        description="Choose the service your emails are sent through."
+        title={isEdit ? "Change Provider Type" : "Add Provider"}
+        description={
+          isEdit
+            ? `Choose the service your ${channel === "sms" ? "SMS" : "emails"} are sent through.`
+            : "Choose the service your messages are sent through."
+        }
       >
         <ProviderPicker
           search
           autoFocus
           scroll
           selected={type}
+          // A saved provider keeps its channel: workspaces use it as their provider of that channel.
+          options={isEdit ? PROVIDER_OPTIONS.filter((o) => (o.channel ?? "email") === channel) : undefined}
           onPick={(picked) => {
+            // The ticks were about the other channel's providers.
+            if (type && providerChannelOf(picked) !== providerChannelOf(type)) setSelected(null);
             setType(picked);
             setPicking(false);
           }}
@@ -259,13 +286,13 @@ export function EmailProviderDialog({
       onClose={onClose}
       disableAnimation={true}
       size="lg"
-      title={isEdit ? "Edit Email Provider" : "Add Email Provider"}
+      title={isEdit ? `Edit ${channelLabel} Provider` : `Add ${channelLabel} Provider`}
       description={
         mustReenter
           ? "The saved credentials can't be decrypted. Enter them again to use this provider."
           : isEdit
-            ? "Update your email provider configuration."
-            : "Configure a new email sending provider."
+            ? `Update your ${channelLabel} provider configuration.`
+            : `Configure a new ${channelLabel} sending provider.`
       }
     >
       <form onSubmit={handleSubmit} className="space-y-4">
@@ -296,6 +323,38 @@ export function EmailProviderDialog({
             autoFocus
           />
         </FormField>
+
+        {type === "TWILIO" && (
+          <>
+            <FormField
+              label="Account SID"
+              required={!isEdit || mustReenter}
+              hint="Twilio Console → Account Info. Starts with AC."
+            >
+              <Input
+                name="accountSid"
+                defaultValue={text("accountSid")}
+                placeholder="ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                required={!isEdit || mustReenter}
+                autoComplete="off"
+              />
+            </FormField>
+            {secret("authToken", "authToken", "Auth Token", "Next to the Account SID in the Twilio Console", "••••••••")}
+            <FormField
+              label="From"
+              required={!isEdit || mustReenter}
+              hint="A Twilio phone number with the country code (+14155552671), a Messaging Service SID (MG...) or a sender name of up to 11 letters and digits."
+            >
+              <Input
+                name="from"
+                defaultValue={text("from")}
+                placeholder="+14155552671"
+                required={!isEdit || mustReenter}
+                autoComplete="off"
+              />
+            </FormField>
+          </>
+        )}
 
         {type === "RESEND" && (
           <>
@@ -531,6 +590,7 @@ export function EmailProviderDialog({
           <WorkspaceChoices
             workspaces={workspaces}
             providerId={provider?.id}
+            channel={channel}
             ticked={ticked}
             onToggle={toggleWorkspace}
             disabled={isSubmitting}
@@ -544,7 +604,9 @@ export function EmailProviderDialog({
             <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
               <p className="font-semibold">Saved, but the credentials could not be confirmed</p>
               <p className="mt-1 text-amber-800">{savedWarning}</p>
-              <p className="mt-1 text-amber-800">Send a test email from the editor to be sure they work.</p>
+              {channel === "email" && (
+                <p className="mt-1 text-amber-800">Send a test email from the editor to be sure they work.</p>
+              )}
             </div>
             <div className="flex justify-end gap-3 mt-6">
               <Button type="button" onClick={onClose}>
@@ -570,12 +632,15 @@ export function EmailProviderDialog({
 function WorkspaceChoices({
   workspaces,
   providerId,
+  channel,
   ticked,
   onToggle,
   disabled,
 }: {
   workspaces: ProviderWorkspaceChoice[];
   providerId: number | undefined;
+  /** Which of a workspace's providers this one would be. */
+  channel: ProviderChannel;
   ticked: number[];
   onToggle: (id: number) => void;
   disabled: boolean;
@@ -584,11 +649,15 @@ function WorkspaceChoices({
     <fieldset className="space-y-2 pt-2">
       <legend className="text-sm font-medium text-zinc-900">Use in workspaces</legend>
       <p className="text-xs text-zinc-500">
-        Ticked workspaces send through this provider. A workspace uses one provider at a time.
+        {channel === "sms"
+          ? "Ticked workspaces send SMS through this provider. A workspace uses one SMS provider at a time; its email provider stays as it is."
+          : "Ticked workspaces send through this provider. A workspace uses one provider at a time."}
       </p>
       <div className="max-h-48 overflow-y-auto rounded-lg border border-zinc-200 divide-y divide-zinc-100">
         {workspaces.map((w) => {
-          const other = w.providerId !== null && w.providerId !== providerId;
+          const currentId = workspaceProviderId(w, channel);
+          const currentName = channel === "sms" ? w.smsProviderName : w.providerName;
+          const other = currentId !== null && currentId !== providerId;
           return (
             <label key={w.id} className="flex items-center gap-3 px-3 py-2 text-sm cursor-pointer hover:bg-zinc-50">
               <input
@@ -602,10 +671,11 @@ function WorkspaceChoices({
               {other && (
                 <span className="text-xs text-zinc-400 truncate">
                   {ticked.includes(w.id) ? "replaces " : "currently: "}
-                  {w.providerName ?? "another provider"}
+                  {currentName ?? "another provider"}
                 </span>
               )}
-              {w.providerId === null && !ticked.includes(w.id) && (
+              {/* A workspace without an SMS provider is the normal case, not a warning. */}
+              {channel === "email" && currentId === null && !ticked.includes(w.id) && (
                 <span className="text-xs text-amber-600">sending disabled</span>
               )}
             </label>

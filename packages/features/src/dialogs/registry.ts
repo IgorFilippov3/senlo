@@ -4,7 +4,7 @@
 
 "use client";
 
-import type { Campaign, EmailProviderType, EmailTemplate, Project, PublicEmailProvider } from "@senlo/core";
+import type { Campaign, EmailTemplate, Project, ProviderType, PublicEmailProvider } from "@senlo/core";
 import { createDialogs } from "../shared/dialogs";
 
 /**
@@ -23,7 +23,7 @@ export interface SenloDialogProps {
   CREATE_TEMPLATE: { projectId: number };
   DELETE_TEMPLATE: { template: EmailTemplate; projectId: number };
   /** `type` opens the dialog on that provider's form; without it, on the picker. */
-  ADD_PROVIDER: { type?: EmailProviderType };
+  ADD_PROVIDER: { type?: ProviderType };
   EDIT_PROVIDER: { provider: PublicEmailProvider };
   DELETE_PROVIDER: { providerId: number; name: string };
 }

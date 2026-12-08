@@ -52,6 +52,7 @@ import { UnsubscribeService } from "./services/unsubscribeService";
 import { UserService, type UserServiceOptions } from "./services/userService";
 import { WebhookService } from "./services/webhook";
 import { WorkflowService } from "./services/workflowService";
+import { providerChannelOf } from "./provider-channels";
 
 /**
  * The repositories the services are built from, as interfaces. `@senlo/db`
@@ -240,7 +241,16 @@ export function createServices({
 function checkProviderKey(outbound: OutboundPolicy): CheckProviderKey {
   return async ({ type, config }) => {
     const mailer = MailerFactory.create(
-      { id: 0, name: "", type, config, isActive: true, createdAt: new Date(), updatedAt: new Date() },
+      {
+        id: 0,
+        name: "",
+        channel: providerChannelOf(type),
+        type,
+        config,
+        isActive: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
       outbound,
     );
     return mailer.verify ? mailer.verify() : { status: "valid" };
