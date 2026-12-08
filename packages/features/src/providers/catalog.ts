@@ -79,8 +79,7 @@ export const SMS_PROVIDER_OPTIONS: EmailProviderOption[] = [
     channel: "sms",
     name: "Twilio",
     description: "SMS through your own Twilio account.",
-    // Status callbacks come with the SMS step.
-    events: false,
+    events: true,
     keywords: "sms text message phone",
   },
 ];

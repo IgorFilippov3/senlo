@@ -54,7 +54,7 @@ import { UserService, type UserServiceOptions } from "./services/userService";
 import { WebhookService } from "./services/webhook";
 import { WorkflowService } from "./services/workflowService";
 import { providerChannelOf } from "./provider-channels";
-import { SmsSenderFactory } from "./services/sms";
+import { SmsSenderFactory, SmsStatusService, twilioStatusCallbackUrl } from "./services/sms";
 
 /**
  * The repositories the services are built from, as interfaces. `@senlo/db`
@@ -117,6 +117,8 @@ export interface Services {
   unsubscribe: UnsubscribeService;
   user: UserService;
   webhook: WebhookService;
+  /** Status reports of SMS providers (Twilio's status callbacks). */
+  smsStatus: SmsStatusService;
   workflow: WorkflowService;
   /** `Idempotency-Key` handling for API v1. */
   idempotency: ApiIdempotency;
@@ -215,6 +217,8 @@ export function createServices({
           providers: r.providers,
           messageLogs: r.messageLogs,
           senderFor: (provider) => SmsSenderFactory.create(provider),
+          statusCallbackFor: (provider, appUrl, messageLogId) =>
+            provider.type === "TWILIO" ? twilioStatusCallbackUrl(appUrl, messageLogId) : undefined,
         }
       : null,
   );
@@ -248,6 +252,7 @@ export function createServices({
     upload: new UploadService(storage ?? noStorage),
     user: new UserService(r.users, undefined, { onUserCreated, logger }),
     webhook: new WebhookService(r, logger, undefined, automation.onContactBlocked),
+    smsStatus: new SmsStatusService({ messageLogs: r.messageLogs ?? null, providers: r.providers }, settings.appUrl, logger),
     workflow: new WorkflowService(r, guard, hooks),
     idempotency: new ApiIdempotency(r.idempotencyKeys),
   };

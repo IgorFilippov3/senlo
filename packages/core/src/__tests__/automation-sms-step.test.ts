@@ -6,9 +6,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Contact, EmailProvider, MessageLog, NewMessageLog, WorkflowEdge, WorkflowNode, WorkflowVersion } from "../domain";
 import { RetryableStepError } from "../errors";
 import type { Logger } from "../logger";
-import type { ISmsSender, SendSmsResult } from "../ports";
+import type { IMessageLogRepository, ISmsSender, SendSmsResult } from "../ports";
 import { AutomationService } from "../services/automationService";
-import { SmsSenderFactory, TwilioSender, twilioStatus } from "../services/sms";
+import {
+  SmsSenderFactory,
+  SmsStatusService,
+  TwilioSender,
+  isTwilioSignature,
+  twilioSignature,
+  twilioStatus,
+  twilioStatusCallbackUrl,
+} from "../services/sms";
 import { validateWorkflowGraph } from "../workflow-graph";
 import { SMS_TEXT_LIMIT, fillSmsText, smsSize, validateSmsStep } from "../workflow-sms";
 import { fakeExecutions } from "./fakes/executions";
@@ -45,10 +53,21 @@ function fakeMessageLogs() {
       keys.set(dedupeKey, log.id);
       return { log, created: true };
     }),
-    update: vi.fn(async (id: number, data: Partial<MessageLog>) => {
+    // The repository's rule: the status only moves forward, `data` is merged.
+    record: vi.fn(async (id: number, change: Parameters<IMessageLogRepository["record"]>[1]) => {
       const i = rows.findIndex((r) => r.id === id);
       if (i < 0) return null;
-      rows[i] = { ...rows[i], ...data };
+      const row = rows[i];
+      const { status, error, data, providerMessageId, segments } = change;
+      const moves =
+        status !== undefined && (row.status === "PENDING" || (row.status === "SENT" && status !== "SENT" && status !== "PENDING"));
+      rows[i] = {
+        ...row,
+        ...(moves ? { status: status!, error: error ?? null } : {}),
+        providerMessageId: row.providerMessageId ?? providerMessageId ?? null,
+        segments: segments ?? row.segments ?? null,
+        data: { ...(row.data ?? {}), ...(data ?? {}) },
+      };
       return rows[i];
     }),
   };
@@ -107,6 +126,7 @@ function setup(
           providers: { findById: async (id: number) => (id === provider.id ? provider : null) },
           messageLogs,
           senderFor,
+          statusCallbackFor: (_provider, url, id) => twilioStatusCallbackUrl(url, id),
         }
       : null,
   );
@@ -133,7 +153,12 @@ describe("SMS step", () => {
     await service.processStep(1, "sms", "https://app.test");
 
     expect(senderFor).toHaveBeenCalledWith(provider);
-    expect(send).toHaveBeenCalledWith({ to: PHONE, text: "Hi Ann, order A-7 is on its way." });
+    expect(send).toHaveBeenCalledWith({
+      to: PHONE,
+      text: "Hi Ann, order A-7 is on its way.",
+      // The row's id is in the callback URL, so a report names its row.
+      statusCallback: "https://app.test/api/webhooks/twilio?m=1",
+    });
     expect(messageLogs.rows).toEqual([
       expect.objectContaining({
         projectId: 1, channel: "sms", contactId: 3, recipient: PHONE, providerId: 4,
@@ -146,6 +171,31 @@ describe("SMS step", () => {
     expect(steps.get("1:sms")).toMatchObject({ status: "COMPLETED", result: { messageLogId: 1, segments: 1 } });
     expect(runs.get(1)).toMatchObject({ currentNodeId: "end" });
     expect(sendTriggeredEmail).not.toHaveBeenCalled();
+  });
+
+  it("sends without a status callback from an app URL Twilio cannot reach", async () => {
+    const { service, send, start } = setup({ text: "hi" });
+    await start();
+    await service.processStep(1, "sms", "http://localhost:3001");
+    expect(send).toHaveBeenCalledWith({ to: PHONE, text: "hi" });
+  });
+
+  it("the send's own answer does not undo a status callback that came first", async () => {
+    const fixture = setup({ text: "hi" });
+    // Twilio reports "delivered" while its answer to the send is still on its way back.
+    const send = vi.fn(async (): Promise<SendSmsResult> => {
+      await fixture.messageLogs.record(1, { status: "DELIVERED", providerMessageId: "SM1", data: { twilio_event: { MessageStatus: "delivered" } } });
+      return OK;
+    });
+    fixture.senderFor.mockReturnValue({ send });
+    await fixture.start();
+    await fixture.service.processStep(1, "sms", "https://app.test");
+    expect(fixture.messageLogs.rows[0]).toMatchObject({
+      status: "DELIVERED",
+      providerMessageId: "SM1",
+      segments: 1,
+      data: { twilio_event: { MessageStatus: "delivered" }, twilio_response: { sid: "SM1" } },
+    });
   });
 
   it("skips a contact without a phone and goes on, sending and logging nothing", async () => {
@@ -434,5 +484,168 @@ describe("SmsSenderFactory", () => {
     expect(() => SmsSenderFactory.create({ ...provider, channel: "email", type: "RESEND" })).toThrow("sends email, not SMS");
     expect(() => SmsSenderFactory.create({ ...provider, config: { accountSid: SID } })).toThrow("are required");
     expect(() => SmsSenderFactory.create({ ...provider, config: {}, configUnreadable: true })).toThrow();
+  });
+});
+
+describe("twilioStatusCallbackUrl", () => {
+  it("is the webhook route on the app's URL, with the log row's id", () => {
+    expect(twilioStatusCallbackUrl("https://senlo.io", 31)).toBe("https://senlo.io/api/webhooks/twilio?m=31");
+    expect(twilioStatusCallbackUrl("https://app.example.com/some/path/", 2)).toBe("https://app.example.com/api/webhooks/twilio?m=2");
+    expect(twilioStatusCallbackUrl("http://203.0.113.9:8080", 2)).toBe("http://203.0.113.9:8080/api/webhooks/twilio?m=2");
+  });
+
+  it("is nothing for a URL Twilio cannot reach or that is not one", () => {
+    for (const url of ["http://localhost:3001", "http://127.0.0.1:3001", "https://senlo.local", "http://[::1]:3001", "", "not a url", "ftp://x.io"]) {
+      expect(twilioStatusCallbackUrl(url, 1), url).toBeUndefined();
+    }
+  });
+});
+
+describe("Twilio request signature", () => {
+  // Twilio's own examples: the signature each of its SDKs is tested against.
+  const url = "https://mycompany.com/myapp.php?foo=1&bar=2";
+  const params = (number: string): Array<[string, string]> => [
+    ["CallSid", "CA1234567890ABCDE"],
+    ["Caller", number],
+    ["Digits", "1234"],
+    ["From", number],
+    ["To", "+18005551212"],
+  ];
+
+  it("matches Twilio's published signatures", async () => {
+    expect(await twilioSignature("12345", url, params("+14158675309"))).toBe("RSOYDt4T1cUTdK1PDd93/VVr8B8=");
+    expect(await twilioSignature("12345", url, params("+12349013030"))).toBe("0/KCTR6DLpKmkAf8muzZqo1nDgQ=");
+  });
+
+  it("does not depend on the order the parameters came in", async () => {
+    expect(await twilioSignature("12345", url, [...params("+14158675309")].reverse())).toBe("RSOYDt4T1cUTdK1PDd93/VVr8B8=");
+  });
+
+  it("fails for another token, another URL, a changed or an added parameter", async () => {
+    const good = "RSOYDt4T1cUTdK1PDd93/VVr8B8=";
+    const p = params("+14158675309");
+    expect(await isTwilioSignature("12345", url, p, good)).toBe(true);
+    expect(await isTwilioSignature("12346", url, p, good)).toBe(false);
+    expect(await isTwilioSignature("12345", url.replace("https", "http"), p, good)).toBe(false);
+    expect(await isTwilioSignature("12345", url, [...p, ["Extra", "1"]], good)).toBe(false);
+    expect(await isTwilioSignature("12345", url, p.map(([k, v]) => [k, k === "Digits" ? "9999" : v] as [string, string]), good)).toBe(false);
+    expect(await isTwilioSignature("12345", url, p, "")).toBe(false);
+  });
+});
+
+describe("SmsStatusService: Twilio status callbacks", () => {
+  const APP = "https://app.test";
+  const URL_31 = `${APP}/api/webhooks/twilio?m=1`;
+  const body = (fields: Record<string, string>) => new URLSearchParams(fields).toString();
+  const signed = async (fields: Record<string, string>, url = URL_31, token = "tok") => ({
+    "X-Twilio-Signature": await twilioSignature(token, url, Object.entries(fields)),
+  });
+
+  async function setupStatus(row: Partial<MessageLog> = {}) {
+    const messageLogs = fakeMessageLogs();
+    await messageLogs.createOnce({ projectId: 1, channel: "sms", recipient: PHONE, providerId: 4 }, "wf-1-sms");
+    Object.assign(messageLogs.rows[0], { status: "SENT", providerMessageId: "SM1", ...row });
+    const findById = vi.fn(async (id: number) => messageLogs.rows.find((r) => r.id === id) ?? null);
+    const logger = quiet();
+    const service = new SmsStatusService(
+      { messageLogs: { findById, record: messageLogs.record }, providers: { findById: async (id) => (id === 4 ? provider : null) } },
+      APP,
+      logger,
+    );
+    return { service, messageLogs, logger };
+  }
+
+  it("a signed delivered report moves the row to DELIVERED", async () => {
+    const { service, messageLogs } = await setupStatus();
+    const fields = { AccountSid: SID, MessageSid: "SM1", MessageStatus: "delivered", To: PHONE, From: "+14155552671", RawDlrDoneDate: "2612081601" };
+    const result = await service.handleTwilio(body(fields), await signed(fields), URL_31);
+    expect(result).toMatchObject({ status: "processed", changed: true });
+    expect(messageLogs.rows[0]).toMatchObject({
+      status: "DELIVERED",
+      // Phone numbers are not copied into the log's data.
+      data: { twilio_event: { MessageSid: "SM1", MessageStatus: "delivered", RawDlrDoneDate: "2612081601" } },
+    });
+    expect(JSON.stringify(messageLogs.rows[0].data)).not.toContain(PHONE);
+  });
+
+  it("a failed or undelivered report records Twilio's error code", async () => {
+    for (const MessageStatus of ["undelivered", "failed"]) {
+      const { service, messageLogs } = await setupStatus();
+      const fields = { MessageSid: "SM1", MessageStatus, ErrorCode: "30003" };
+      await service.handleTwilio(body(fields), await signed(fields), URL_31);
+      expect(messageLogs.rows[0], MessageStatus).toMatchObject({ status: "FAILED", error: "Twilio error 30003" });
+    }
+  });
+
+  it("verifies behind a proxy: the request arrived at another host than the one Twilio signed", async () => {
+    const { service, messageLogs } = await setupStatus();
+    const fields = { MessageSid: "SM1", MessageStatus: "delivered" };
+    const result = await service.handleTwilio(body(fields), await signed(fields), "http://localhost:3001/api/webhooks/twilio?m=1");
+    expect(result.status).toBe("processed");
+    expect(messageLogs.rows[0].status).toBe("DELIVERED");
+  });
+
+  it("rejects a wrong or missing signature and changes nothing", async () => {
+    const { service, messageLogs, logger } = await setupStatus();
+    const fields = { MessageSid: "SM1", MessageStatus: "delivered" };
+    const attempts: Array<Record<string, string>> = [
+      {},
+      { "x-twilio-signature": "AAAA" },
+      await signed(fields, URL_31, "another-token"),
+      await signed({ ...fields, MessageStatus: "sent" }),
+    ];
+    for (const headers of attempts) {
+      expect(await service.handleTwilio(body(fields), headers, URL_31)).toEqual({ status: "rejected", reason: "invalid_signature" });
+    }
+    expect(messageLogs.rows[0].status).toBe("SENT");
+    expect(messageLogs.record).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalled();
+  });
+
+  it("a signature for one row does not open another: the row's id is part of what is signed", async () => {
+    const { service, messageLogs } = await setupStatus();
+    await messageLogs.createOnce({ projectId: 1, channel: "sms", recipient: PHONE, providerId: 4 }, "wf-2-sms");
+    const fields = { MessageSid: "SM1", MessageStatus: "failed" };
+    const result = await service.handleTwilio(body(fields), await signed(fields), `${APP}/api/webhooks/twilio?m=2`);
+    expect(result).toEqual({ status: "rejected", reason: "invalid_signature" });
+  });
+
+  it("reports arriving out of order never move a row backwards", async () => {
+    const { service, messageLogs } = await setupStatus({ status: "DELIVERED" });
+    const fields = { MessageSid: "SM1", MessageStatus: "sent" };
+    const late = await service.handleTwilio(body(fields), await signed(fields), URL_31);
+    expect(late).toMatchObject({ status: "processed", changed: false });
+    expect(messageLogs.rows[0].status).toBe("DELIVERED");
+  });
+
+  it("a report that beats the send's own answer fills in the message id", async () => {
+    const { service, messageLogs } = await setupStatus({ status: "PENDING", providerMessageId: null });
+    const fields = { MessageSid: "SM77", MessageStatus: "sent" };
+    await service.handleTwilio(body(fields), await signed(fields), URL_31);
+    expect(messageLogs.rows[0]).toMatchObject({ status: "SENT", providerMessageId: "SM77" });
+  });
+
+  it("ignores what it has nothing to do with, and refuses what it cannot read", async () => {
+    const { service, messageLogs } = await setupStatus();
+    const fields = { MessageSid: "SM1", MessageStatus: "delivered" };
+    const headers = await signed(fields);
+    expect(await service.handleTwilio(body(fields), headers, `${APP}/api/webhooks/twilio?m=99`)).toEqual({ status: "ignored", reason: "unknown_message" });
+    expect(await service.handleTwilio(body(fields), headers, `${APP}/api/webhooks/twilio`)).toEqual({ status: "rejected", reason: "invalid_payload" });
+    expect(await service.handleTwilio(body({ MessageStatus: "delivered" }), headers, URL_31)).toEqual({ status: "rejected", reason: "invalid_payload" });
+
+    // Signed, but about another message than the row's.
+    const other = { MessageSid: "SM-other", MessageStatus: "delivered" };
+    expect(await service.handleTwilio(body(other), await signed(other), URL_31)).toEqual({ status: "ignored", reason: "message_mismatch" });
+    // A status that is not an outbound one.
+    const inbound = { MessageSid: "SM1", MessageStatus: "received" };
+    expect(await service.handleTwilio(body(inbound), await signed(inbound), URL_31)).toEqual({ status: "ignored", reason: "untracked_status" });
+    expect(messageLogs.rows[0].status).toBe("SENT");
+
+    // The provider is gone: its token cannot check anything.
+    const gone = await setupStatus({ providerId: null });
+    expect(await gone.service.handleTwilio(body(fields), headers, URL_31)).toEqual({ status: "ignored", reason: "no_provider" });
+    // A host without the message log.
+    const none = new SmsStatusService({ messageLogs: null, providers: { findById: async () => null } }, APP, quiet());
+    expect(await none.handleTwilio(body(fields), headers, URL_31)).toEqual({ status: "ignored", reason: "not_set_up" });
   });
 });

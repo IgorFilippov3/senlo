@@ -103,6 +103,30 @@ export class MessageLogRepository implements IMessageLogRepository {
     return row ? this.toEntity(row) : null;
   }
 
+  async record(
+    id: number,
+    data: Partial<Pick<MessageLog, "status" | "providerMessageId" | "error" | "segments">> & {
+      data?: Record<string, unknown>;
+    },
+  ): Promise<MessageLog | null> {
+    const status = data.status ?? null;
+    // Forward only: out of PENDING to anything, out of SENT to a final status.
+    const moves = sql`(${status}::text IS NOT NULL AND (${messageLogs.status} = 'PENDING' OR (${messageLogs.status} = 'SENT' AND ${status}::text IN ('DELIVERED', 'FAILED'))))`;
+    const [row] = await this.db
+      .update(messageLogs)
+      .set({
+        status: sql`CASE WHEN ${moves} THEN ${status}::text ELSE ${messageLogs.status} END`,
+        error: sql`CASE WHEN ${moves} THEN ${data.error ?? null}::text ELSE ${messageLogs.error} END`,
+        providerMessageId: sql`COALESCE(${messageLogs.providerMessageId}, ${data.providerMessageId ?? null}::text)`,
+        segments: sql`COALESCE(${data.segments ?? null}::int, ${messageLogs.segments})`,
+        data: sql`COALESCE(${messageLogs.data}, '{}'::jsonb) || ${JSON.stringify(data.data ?? {})}::jsonb`,
+        updatedAt: new Date(),
+      })
+      .where(eq(messageLogs.id, id))
+      .returning();
+    return row ? this.toEntity(row) : null;
+  }
+
   async listByExecution(workflowExecutionId: number): Promise<MessageLog[]> {
     const rows = await this.db
       .select()

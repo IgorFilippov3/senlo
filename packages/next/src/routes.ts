@@ -30,7 +30,7 @@ import { createV1Route, isDryRun, pathId } from "./api-v1-route";
 import { errorResponse } from "./errors";
 import type { SenloHost } from "./host";
 import { confirmLeavingResponse, pixelResponse, requestMetadata } from "./tracking";
-import { handleProviderWebhook } from "./webhooks";
+import { handleProviderWebhook, handleTwilioWebhook } from "./webhooks";
 
 /** What Next passes as the second argument to a handler of a dynamic route. */
 interface RouteContext<P> {
@@ -605,6 +605,11 @@ export function createSenloRoutes(host: SenloHost) {
      */
     webhookSes: {
       POST: ((req) => handleProviderWebhook(host, req, "SES")) satisfies Handler,
+    },
+
+    /** `POST /api/webhooks/twilio?m=<log id>`: Twilio's status callbacks for SMS. */
+    webhookTwilio: {
+      POST: ((req) => handleTwilioWebhook(host, req)) satisfies Handler,
     },
 
     /**

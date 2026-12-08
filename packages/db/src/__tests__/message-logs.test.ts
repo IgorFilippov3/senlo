@@ -98,6 +98,51 @@ describe("message log", () => {
     expect(await logs.update(999_999, { status: "SENT" })).toBeNull();
   });
 
+  it("record: the status only moves forward, the message id is kept, data is merged", async () => {
+    const { projectId } = await seed();
+    const log = await logs.create({ projectId, channel: "sms", recipient: PHONE });
+
+    const sent = await logs.record(log.id, { status: "SENT", providerMessageId: "SM1", segments: 2, data: { twilio_response: { sid: "SM1" } } });
+    expect(sent).toMatchObject({ status: "SENT", providerMessageId: "SM1", segments: 2, error: null });
+
+    const delivered = await logs.record(log.id, { status: "DELIVERED", data: { twilio_event: { MessageStatus: "delivered" } } });
+    expect(delivered).toMatchObject({
+      status: "DELIVERED",
+      segments: 2,
+      data: { twilio_response: { sid: "SM1" }, twilio_event: { MessageStatus: "delivered" } },
+    });
+
+    // Late or repeated reports change nothing: DELIVERED is final.
+    for (const status of ["SENT", "FAILED", "PENDING"] as const) {
+      const after = await logs.record(log.id, { status, error: "late", providerMessageId: "SM-other" });
+      expect(after, status).toMatchObject({ status: "DELIVERED", error: null, providerMessageId: "SM1" });
+    }
+    expect(await logs.record(999_999, { status: "SENT" })).toBeNull();
+  });
+
+  it("record: a failure keeps its reason, and a callback may come before the send's own answer", async () => {
+    const { projectId } = await seed();
+    const failed = await logs.create({ projectId, channel: "sms", recipient: PHONE });
+    await logs.record(failed.id, { status: "SENT", providerMessageId: "SM1" });
+    expect(await logs.record(failed.id, { status: "FAILED", error: "Twilio error 30003" })).toMatchObject({
+      status: "FAILED",
+      error: "Twilio error 30003",
+    });
+    expect(await logs.record(failed.id, { status: "DELIVERED" })).toMatchObject({ status: "FAILED", error: "Twilio error 30003" });
+
+    const early = await logs.create({ projectId, channel: "sms", recipient: PHONE });
+    await logs.record(early.id, { status: "DELIVERED", providerMessageId: "SM2" });
+    // The send's answer arrives after: it adds what it knows and leaves the status.
+    expect(await logs.record(early.id, { status: "SENT", providerMessageId: "SM2", segments: 1, data: { twilio_response: { sid: "SM2" } } })).toMatchObject({
+      status: "DELIVERED",
+      providerMessageId: "SM2",
+      segments: 1,
+      data: { twilio_response: { sid: "SM2" } },
+    });
+    // Only data: the status stays where it is.
+    expect(await logs.record(early.id, { data: { note: 1 } })).toMatchObject({ status: "DELIVERED", data: { note: 1 } });
+  });
+
   it("lists a run's messages, oldest first", async () => {
     const { projectId } = await seed();
     const a = await logs.create({ projectId, channel: "sms", recipient: PHONE, workflowExecutionId: 7, nodeId: "s1" });

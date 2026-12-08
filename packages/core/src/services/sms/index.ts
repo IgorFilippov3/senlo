@@ -9,6 +9,8 @@ import { SealedConfigError } from "../../secrets";
 import { TwilioSender } from "./twilioSender";
 
 export * from "./twilioSender";
+export * from "./twilioWebhook";
+export * from "./smsStatusService";
 
 /** The sender for an SMS provider, as `MailerFactory` is for an email one. */
 export class SmsSenderFactory {

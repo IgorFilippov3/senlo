@@ -39,3 +39,28 @@ export async function handleProviderWebhook(
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
 }
+
+/**
+ * `POST /api/webhooks/twilio?m=<log id>`: Twilio's status callback for one
+ * SMS, form-encoded and signed. A rejected one answers 4xx; anything else
+ * 200, so Twilio does not report it again.
+ */
+export async function handleTwilioWebhook(host: SenloHost, req: Request): Promise<NextResponse> {
+  const limited = await host.rateLimit.limitRequest(req, "webhook");
+  if (limited) return limited;
+
+  const rawBody = await req.text();
+  // Not logged anywhere: the headers carry the signature.
+  const headers = Object.fromEntries(req.headers.entries());
+
+  try {
+    const result = await host.getServices().smsStatus.handleTwilio(rawBody, headers, req.url);
+    if (result.status === "rejected") {
+      return NextResponse.json({ error: result.reason }, { status: REJECTION_STATUS[result.reason] });
+    }
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    logError(host.logger, "Error processing provider webhook", error, { provider: "TWILIO" });
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+  }
+}

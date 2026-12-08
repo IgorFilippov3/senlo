@@ -709,6 +709,20 @@ export interface IMessageLogRepository {
     id: number,
     data: Partial<Pick<MessageLog, "status" | "providerId" | "providerMessageId" | "error" | "segments" | "data">>,
   ): Promise<MessageLog | null>;
+  /**
+   * Writes what a provider said about a message, in whichever order its
+   * answers arrive: the status only moves forward (PENDING, then SENT, then
+   * DELIVERED or FAILED, which are final), and `error` moves with it; the
+   * provider's message id is kept once known; `data` is merged into what is
+   * there. So a "sent" that comes after "delivered" changes nothing, and the
+   * send's own answer cannot undo a status callback that beat it.
+   */
+  record(
+    id: number,
+    data: Partial<Pick<MessageLog, "status" | "providerMessageId" | "error" | "segments">> & {
+      data?: Record<string, unknown>;
+    },
+  ): Promise<MessageLog | null>;
   /** Every message of an automation run, oldest first. */
   listByExecution(workflowExecutionId: number): Promise<MessageLog[]>;
   /**

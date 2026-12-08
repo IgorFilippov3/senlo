@@ -227,6 +227,35 @@ describe("webhooks", () => {
     expect(handle).toHaveBeenCalledWith("POSTMARK", '{"RecordType":"Delivery"}', expect.any(Object), {});
   });
 
+  it("passes Twilio's form body, headers and the request URL to the SMS status service", async () => {
+    const handleTwilio = vi.fn(async () => ({ status: "processed" }));
+    const { routes } = fakeHost({ smsStatus: { handleTwilio } });
+    const req = new NextRequest("http://localhost/api/webhooks/twilio?m=31", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded", "X-Twilio-Signature": "sig" },
+      body: "MessageSid=SM1&MessageStatus=delivered",
+    });
+
+    const response = await routes.webhookTwilio.POST(req);
+
+    expect(response.status).toBe(200);
+    expect(handleTwilio).toHaveBeenCalledWith(
+      "MessageSid=SM1&MessageStatus=delivered",
+      expect.objectContaining({ "x-twilio-signature": "sig" }),
+      "http://localhost/api/webhooks/twilio?m=31",
+    );
+  });
+
+  it("answers Twilio 401 for a bad signature and 200 for a report it ignores", async () => {
+    const twilio = (result: unknown) => {
+      const { routes } = fakeHost({ smsStatus: { handleTwilio: vi.fn(async () => result) } });
+      return routes.webhookTwilio.POST(new NextRequest("http://localhost/api/webhooks/twilio?m=1", { method: "POST", body: "x=1" }));
+    };
+    expect((await twilio({ status: "rejected", reason: "invalid_signature" })).status).toBe(401);
+    expect((await twilio({ status: "rejected", reason: "invalid_payload" })).status).toBe(400);
+    expect((await twilio({ status: "ignored", reason: "unknown_message" })).status).toBe(200);
+  });
+
   it("passes Groundmail's raw body to the webhook service", async () => {
     const handle = vi.fn(async () => ({ status: "processed" }));
     const { routes } = fakeHost({ webhook: { handle } });

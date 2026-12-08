@@ -214,7 +214,9 @@ export interface AutomationSms {
   /** The workspace's SMS provider (`smsProviderId`). */
   projects: Pick<IProjectRepository, "findById">;
   providers: Pick<IEmailProviderRepository, "findById">;
-  messageLogs: Pick<IMessageLogRepository, "createOnce" | "update">;
+  messageLogs: Pick<IMessageLogRepository, "createOnce" | "record">;
+  /** Where the provider reports a message's status, or undefined to send without one; see `twilioStatusCallbackUrl`. */
+  statusCallbackFor?(provider: EmailProvider, appUrl: string, messageLogId: number): string | undefined;
   senderFor(provider: EmailProvider): ISmsSender;
 }
 
@@ -1172,13 +1174,19 @@ export class AutomationService {
       return { kind: "done", result: { messageLogId: log.id, ...(log.segments ? { segments: log.segments } : {}) } };
     }
 
-    const sent = await this.sms.senderFor(provider).send({ to: contact.phone, text });
+    const statusCallback = this.sms.statusCallbackFor?.(provider, ctx.baseUrl, log.id);
+    const sent = await this.sms.senderFor(provider).send({
+      to: contact.phone,
+      text,
+      ...(statusCallback ? { statusCallback } : {}),
+    });
     const key = `${provider.type.toLowerCase()}_response`;
     if (sent.success) {
-      await this.sms.messageLogs.update(log.id, {
+      // `record`, not a plain update: a status callback may already have moved the row further.
+      await this.sms.messageLogs.record(log.id, {
         status: sent.status,
         providerMessageId: sent.messageId,
-        segments: sent.segments ?? null,
+        ...(sent.segments ? { segments: sent.segments } : {}),
         ...(sent.raw ? { data: { [key]: sent.raw } } : {}),
       });
       return { kind: "done", result: { messageLogId: log.id, ...(sent.segments ? { segments: sent.segments } : {}) } };
@@ -1188,7 +1196,7 @@ export class AutomationService {
     // again; on the last attempt it becomes the failure it is.
     const lastAttempt = ctx.attempt.attemptsMade + 1 >= ctx.attempt.attempts;
     if (sent.permanent || lastAttempt) {
-      await this.sms.messageLogs.update(log.id, {
+      await this.sms.messageLogs.record(log.id, {
         status: "FAILED",
         error: sent.error,
         ...(sent.raw ? { data: { [key]: sent.raw } } : {}),
