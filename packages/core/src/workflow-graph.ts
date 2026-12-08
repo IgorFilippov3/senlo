@@ -13,6 +13,7 @@ import { isValidEventName } from "./workflow-events";
 import { validateConditionGroup } from "./workflow-conditions";
 import { validateHttpStep } from "./workflow-http";
 import { validateSlackStep } from "./workflow-slack";
+import { validateSmsStep } from "./workflow-sms";
 import { PHONE_FORMAT_HINT, readPhoneField } from "./phone";
 
 export type GraphNodeRef = {
@@ -49,6 +50,7 @@ const LINEAR_NODE_TYPES = new Set([
   "update_contact",
   "http_request",
   "send_slack",
+  "send_sms",
 ]);
 
 const CONDITION_HANDLES = new Set(["yes", "no"]);
@@ -361,6 +363,10 @@ export function validateWorkflowGraph(
 
     if (node.type === "send_slack" && node.data !== undefined) {
       reasons.push(...validateSlackStep(node.data));
+    }
+
+    if (node.type === "send_sms" && node.data !== undefined) {
+      reasons.push(...validateSmsStep(node.data));
     }
 
     if (node.type === "update_contact") {

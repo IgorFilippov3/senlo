@@ -9,11 +9,15 @@ import {
   ContactBlockedListener,
   CompleteStep,
   IProjectRepository,
+  IEmailProviderRepository,
+  IMessageLogRepository,
+  ISmsSender,
 } from "../ports";
 import { TriggerService } from "./triggerService";
 import { AutomationJobData } from "../queue/types";
 import type {
   ContactEvent,
+  EmailProvider,
   ExecutionContext,
   ExecutionExitReason,
   WorkflowExecution,
@@ -53,6 +57,7 @@ import {
   type HttpStepOutput,
 } from "../workflow-http";
 import { SLACK_TIMEOUT_MS, fillSlackText, validateSlackStep, type SlackStepData } from "../workflow-slack";
+import { SMS_TEXT_LIMIT, fillSmsText, validateSmsStep, type SmsStepData } from "../workflow-sms";
 
 export type { StepAttempt } from "../workflow-steps";
 
@@ -200,6 +205,19 @@ export interface AutomationLimits {
   sendCounts?: Pick<ITriggeredSendLogRepository, "countAutomationSends">;
 }
 
+/**
+ * What the SMS step sends with (`createServices` passes all four). Without
+ * it the step fails with "SMS is not set up": a host from before the
+ * message log has no place to record a send.
+ */
+export interface AutomationSms {
+  /** The workspace's SMS provider (`smsProviderId`). */
+  projects: Pick<IProjectRepository, "findById">;
+  providers: Pick<IEmailProviderRepository, "findById">;
+  messageLogs: Pick<IMessageLogRepository, "createOnce" | "update">;
+  senderFor(provider: EmailProvider): ISmsSender;
+}
+
 export class AutomationService {
   constructor(
     private readonly workflowRepo: IWorkflowRepository,
@@ -218,6 +236,8 @@ export class AutomationService {
     private readonly sendBlocks: Pick<ISuppressionRepository, "findSendBlock"> = noSendBlocks,
     /** The project's frequency cap and the count it is checked against; without them nothing is capped. */
     private readonly limits: AutomationLimits = {},
+    /** The SMS step's provider lookup, log and sender; see `AutomationSms`. */
+    private readonly sms: AutomationSms | null = null,
   ) {
     for (const handler of this.builtinHandlers()) this.handlers.set(handler.type, handler);
   }
@@ -727,6 +747,7 @@ export class AutomationService {
       { type: "action", recipient: "contact", run: (ctx) => this.runEmailStep(ctx) },
       { type: "http_request", recipient: "outward", run: (ctx) => this.runHttpStep(ctx) },
       { type: "send_slack", recipient: "outward", run: (ctx) => this.runSlackStep(ctx) },
+      { type: "send_sms", recipient: "contact", run: (ctx) => this.runSmsStep(ctx) },
       { type: "condition", recipient: "none", run: (ctx) => this.runConditionStep(ctx) },
       { type: "delay", recipient: "none", run: (ctx) => this.runDelayStep(ctx) },
       { type: "wait_event", recipient: "none", run: (ctx) => this.handleWaitEvent(ctx.run, ctx.node, ctx.step) },
@@ -1098,6 +1119,83 @@ export class AutomationService {
     );
     await this.executionRepo.updateStepExecution(step.id, { result: { response: output } });
     return this.httpOutcome(execution.id, node.id, output, "Slack");
+  }
+
+  /**
+   * An SMS step: the step's text, merge tags filled, to the contact's phone
+   * through the workspace's SMS provider. A contact without a phone is
+   * skipped (`no_phone`) and the run goes on. Every send has a row in the
+   * message log, keyed on the step's dedupe key: a redelivered job finds the
+   * row and does not send twice. A refusal that a retry cannot change (a
+   * bad number, a sender Twilio does not allow) fails the step, and its
+   * `onError` decides; no answer, a 5xx or a 429 is retried.
+   */
+  private async runSmsStep(ctx: StepContext): Promise<StepOutcome> {
+    const { run: execution, node } = ctx;
+    const data = node.data as SmsStepData;
+    const problems = validateSmsStep(data);
+    if (problems.length > 0) throw new Error(problems[0]);
+    if (!this.sms) throw new Error("SMS is not set up on this installation");
+
+    const workflow = await this.workflowRepo.findById(execution.workflowId);
+    if (!workflow) throw new Error("Workflow not found");
+    const contact = await this.contactRepo.findById(execution.contactId);
+    if (!contact) throw new Error("Contact not found");
+    if (!contact.phone) return { kind: "skipped", reason: "no_phone" };
+
+    const project = await this.sms.projects.findById(workflow.projectId);
+    const provider = project?.smsProviderId ? await this.sms.providers.findById(project.smsProviderId) : null;
+    if (!provider) throw new Error("The workspace has no SMS provider: choose one in its settings");
+
+    const text = fillSmsText(data.text!, buildStepData(contact, execution.context));
+    if (text.trim() === "") throw new Error("SMS: the text is empty after merge tags are filled");
+    if (text.length > SMS_TEXT_LIMIT) {
+      throw new Error(`SMS: the text is ${text.length} characters after merge tags are filled; the limit is ${SMS_TEXT_LIMIT}`);
+    }
+
+    const { log, created } = await this.sms.messageLogs.createOnce(
+      {
+        projectId: workflow.projectId,
+        channel: "sms",
+        contactId: contact.id,
+        recipient: contact.phone,
+        providerId: provider.id,
+        workflowExecutionId: execution.id,
+        nodeId: node.id,
+        isTest: execution.isTest ?? false,
+      },
+      ctx.dedupeKey,
+    );
+    // An earlier delivery of this job already has the provider's answer.
+    if (!created && log.status === "FAILED") throw new Error(log.error || "The SMS was refused");
+    if (!created && log.status !== "PENDING") {
+      return { kind: "done", result: { messageLogId: log.id, ...(log.segments ? { segments: log.segments } : {}) } };
+    }
+
+    const sent = await this.sms.senderFor(provider).send({ to: contact.phone, text });
+    const key = `${provider.type.toLowerCase()}_response`;
+    if (sent.success) {
+      await this.sms.messageLogs.update(log.id, {
+        status: sent.status,
+        providerMessageId: sent.messageId,
+        segments: sent.segments ?? null,
+        ...(sent.raw ? { data: { [key]: sent.raw } } : {}),
+      });
+      return { kind: "done", result: { messageLogId: log.id, ...(sent.segments ? { segments: sent.segments } : {}) } };
+    }
+
+    // The row stays PENDING while a retry is coming, so the retry sends
+    // again; on the last attempt it becomes the failure it is.
+    const lastAttempt = ctx.attempt.attemptsMade + 1 >= ctx.attempt.attempts;
+    if (sent.permanent || lastAttempt) {
+      await this.sms.messageLogs.update(log.id, {
+        status: "FAILED",
+        error: sent.error,
+        ...(sent.raw ? { data: { [key]: sent.raw } } : {}),
+      });
+    }
+    if (sent.permanent) throw new Error(`SMS was refused: ${sent.error}`);
+    throw new RetryableStepError(`SMS was not sent: ${sent.error}`);
   }
 
   /** 2xx: done with the response as output. Otherwise the step fails; the response is still kept for later steps. */

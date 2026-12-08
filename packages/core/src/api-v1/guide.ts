@@ -22,7 +22,7 @@ extendZodWithOpenApi(z);
  */
 
 /** Bumped when the guide changes in a way a client may want to notice. */
-export const API_GUIDE_VERSION = 10;
+export const API_GUIDE_VERSION = 11;
 
 export const AUTOMATION_STEP_TYPES: Array<{ type: string; summary: string; data: string }> = [
   {
@@ -65,6 +65,12 @@ export const AUTOMATION_STEP_TYPES: Array<{ type: string; summary: string; data:
     summary:
       "Posts a message to a Slack channel of the user's own team through an incoming webhook (a team alert, not a message to the contact). The user creates the webhook in Slack and gives you its URL; never invent one. A read never returns the URL; a PUT that keeps the step's id keeps its URL, so leave webhookUrl out to keep it. Values filled from merge tags are escaped.",
     data: '{ webhookUrl: "https://hooks.slack.com/services/...", text: "Slack mrkdwn with {{merge tags}}, up to 4000 characters" }',
+  },
+  {
+    type: "send_sms",
+    summary:
+      "Sends an SMS to the contact's phone through the workspace's SMS provider (Twilio), which the user adds in the app; you cannot add one through the API, and going live is refused without it. A contact with no phone skips the step: the phone comes from the `phone` field of the events the user's code sends. Plain text, no formatting. Keep it short: 160 characters is one message, and one character outside the GSM alphabet (Cyrillic, an emoji, a curly quote) makes that 70. A test run sends a real SMS.",
+    data: '{ text: "Plain text with {{merge tags}}, up to 1600 characters" }',
   },
   {
     type: "exit",

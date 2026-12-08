@@ -196,15 +196,27 @@ describe("EmailProviderService: channels", () => {
     service = new EmailProviderService(providers, new AccessGuard(projects), undefined, projects, checkKey);
   });
 
-  it("stores a Twilio provider as an SMS one, and does not ask a mailer about its key", async () => {
+  it("stores a Twilio provider as an SMS one, after its credentials are checked like any provider's", async () => {
     const created = await service.create("alice", TWILIO);
-    expect(created).toMatchObject({ channel: "sms", type: "TWILIO", secretsSet: ["authToken"] });
+    expect(created).toMatchObject({ channel: "sms", type: "TWILIO", secretsSet: ["authToken"], keyCheck: { status: "valid" } });
     expect(providers.rows.get(created.id)!.channel).toBe("sms");
-    expect(checkKey).not.toHaveBeenCalled();
+    expect(checkKey).toHaveBeenCalledWith({
+      type: "TWILIO",
+      config: { accountSid: SID, authToken: "tok", from: "+14155552671" },
+    });
 
     const email = await service.create("alice", RESEND);
     expect(email.channel).toBe("email");
-    expect(checkKey).toHaveBeenCalledTimes(1);
+    expect(checkKey).toHaveBeenCalledTimes(2);
+  });
+
+  it("stores nothing when Twilio refuses the credentials", async () => {
+    checkKey.mockResolvedValueOnce({ status: "invalid", message: "Twilio rejected the Account SID and Auth Token." });
+    const before = providers.rows.size;
+    const refused = await service.create("alice", TWILIO).catch((e) => e);
+    expect(refused).toBeInstanceOf(FormValidationError);
+    expect(refused.fieldErrors.general).toEqual(["Twilio rejected the Account SID and Auth Token."]);
+    expect(providers.rows.size).toBe(before);
   });
 
   it("an SMS provider becomes the SMS provider of the ticked workspaces; their email provider stays", async () => {

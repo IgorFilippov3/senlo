@@ -54,6 +54,7 @@ import { UserService, type UserServiceOptions } from "./services/userService";
 import { WebhookService } from "./services/webhook";
 import { WorkflowService } from "./services/workflowService";
 import { providerChannelOf } from "./provider-channels";
+import { SmsSenderFactory } from "./services/sms";
 
 /**
  * The repositories the services are built from, as interfaces. `@senlo/db`
@@ -208,6 +209,14 @@ export function createServices({
     r.sendLogs,
     r.suppressions,
     { projects: r.projects, sendCounts: r.sendLogs },
+    r.messageLogs
+      ? {
+          projects: r.projects,
+          providers: r.providers,
+          messageLogs: r.messageLogs,
+          senderFor: (provider) => SmsSenderFactory.create(provider),
+        }
+      : null,
   );
 
   const audience = new AudienceService(r.suppressions, r.contacts, r.workflows, automation, r.projects, guard, hooks);
@@ -247,19 +256,17 @@ export function createServices({
 /** Asks the provider itself, through the same adapter (and outbound policy) that sends. */
 function checkProviderKey(outbound: OutboundPolicy): CheckProviderKey {
   return async ({ type, config }) => {
-    const mailer = MailerFactory.create(
-      {
-        id: 0,
-        name: "",
-        channel: providerChannelOf(type),
-        type,
-        config,
-        isActive: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      },
-      outbound,
-    );
-    return mailer.verify ? mailer.verify() : { status: "valid" };
+    const provider = {
+      id: 0,
+      name: "",
+      channel: providerChannelOf(type),
+      type,
+      config,
+      isActive: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    const checker = provider.channel === "sms" ? SmsSenderFactory.create(provider) : MailerFactory.create(provider, outbound);
+    return checker.verify ? checker.verify() : { status: "valid" };
   };
 }

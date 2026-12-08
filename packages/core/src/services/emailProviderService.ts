@@ -180,7 +180,7 @@ const TWILIO_FROM_ERROR =
   "Enter a phone number with + and the country code (+14155552671), a Messaging Service SID (MG...) or a sender name of up to 11 letters and digits";
 
 /** What Twilio's `From` takes, each in the form Twilio expects. */
-export type TwilioSender =
+export type TwilioFrom =
   | { kind: "number"; value: string }
   | { kind: "messaging_service"; value: string }
   | { kind: "alphanumeric"; value: string };
@@ -190,7 +190,7 @@ export type TwilioSender =
  * a Messaging Service SID, or an alphanumeric sender id; null when it is
  * none of them. One field for all three, as Twilio's own `From` is.
  */
-export function parseTwilioSender(input: string): TwilioSender | null {
+export function parseTwilioSender(input: string): TwilioFrom | null {
   const value = input.trim();
   if (TWILIO_MESSAGING_SERVICE_SID.test(value)) return { kind: "messaging_service", value };
   const phone = normalizePhone(value);
@@ -468,7 +468,7 @@ function replaceUnreadableConfig(provider: EmailProvider, input: EmailProviderUp
   return outcome.config;
 }
 
-/** Asks the provider whether credentials work (`IMailer.verify`). */
+/** Asks the provider whether credentials work (`IMailer.verify`, or `ISmsSender.verify` for an SMS provider). */
 export type CheckProviderKey = (provider: Pick<EmailProvider, "type" | "config">) => Promise<KeyCheck>;
 
 /** A saved provider, with what the provider said about its credentials when they were checked. */
@@ -663,8 +663,6 @@ export class EmailProviderService {
    */
   private async checkCredentials(type: ProviderType, config: ProviderConfig): Promise<KeyCheck | undefined> {
     if (!this.checkKey) return undefined;
-    // The check goes through a mailer; an SMS provider has none. Its own check comes with the SMS sender.
-    if (providerChannelOf(type) !== "email") return undefined;
     const check = await this.checkKey({ type, config });
     if (check.status === "invalid") {
       throw new FormValidationError({ general: [check.message] });

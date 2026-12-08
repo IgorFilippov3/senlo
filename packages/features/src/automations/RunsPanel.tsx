@@ -20,6 +20,7 @@ const STEP_LABELS: Record<string, string> = {
   update_contact: "Update contact",
   http_request: "HTTP request",
   send_slack: "Slack message",
+  send_sms: "Send SMS",
   exit: "Exit",
 };
 
@@ -38,6 +39,7 @@ const EXIT_REASONS: Record<string, string> = {
 
 const SKIP_REASONS: Record<string, string> = {
   frequency_cap: "over the workspace's frequency cap",
+  no_phone: "the contact has no phone number",
   UNSUBSCRIBE: "the contact unsubscribed",
   BOUNCE: "the address bounced",
   SPAM: "the contact reported spam",

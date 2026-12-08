@@ -761,6 +761,54 @@ describe("WorkflowService: events and warnings for agents", () => {
   });
 });
 
+describe("SMS step: the workspace's SMS provider", () => {
+  const graph = {
+    nodes: [
+      { id: "t", type: "trigger", data: { event: "trial_started" } },
+      { id: "s", type: "send_sms", data: { text: "hi" } },
+    ],
+    edges: [{ id: "e", sourceNodeId: "t", targetNodeId: "s", sourceHandle: null }],
+  };
+  const NEEDS = "An SMS step needs an SMS provider: add one on the Providers page and choose it in the workspace's settings.";
+
+  it("refuses to go live without one, and names what to do", async () => {
+    const { service, workflows } = fakes(graph);
+    const e = await service.setStatus("alice", 10, "ACTIVE").catch((x) => x);
+    expect(e).toBeInstanceOf(ValidationError);
+    expect(e.details.reasons).toEqual([NEEDS]);
+    expect(workflows.update).not.toHaveBeenCalled();
+  });
+
+  it("goes live once the workspace has one", async () => {
+    const spy = vi.spyOn(projects, "findById").mockResolvedValue({ id: 1, userId: "alice", smsProviderId: 4 } as Project);
+    try {
+      const { service } = fakes(graph);
+      expect((await service.setStatus("alice", 10, "ACTIVE")).status).toBe("ACTIVE");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("does not ask for one when the automation has no SMS step, and lets a draft with one be saved", async () => {
+    const { service } = fakes({
+      nodes: [
+        { id: "t", type: "trigger", data: { event: "trial_started" } },
+        { id: "x", type: "exit", data: {} },
+      ],
+      edges: [{ id: "e", sourceNodeId: "t", targetNodeId: "x", sourceHandle: null }],
+    });
+    expect((await service.setStatus("alice", 10, "ACTIVE")).status).toBe("ACTIVE");
+
+    const draft = fakes();
+    await expect(
+      draft.service.saveGraph("alice", 10, {
+        nodes: [trigger, { id: "s", type: "send_sms", data: { text: "hi" } }],
+        edges: [{ id: "e", source: "t1", target: "s" }],
+      }),
+    ).resolves.toBeUndefined();
+  });
+});
+
 describe("Slack message webhook URL", () => {
   const HOOK = "https://hooks.slack.com/services/T000/B000/secret";
   type Saved = [number, Array<{ id: string; type: string; data: Record<string, any> }>];

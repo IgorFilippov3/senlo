@@ -126,6 +126,7 @@ export const WORKFLOW_NODE_TYPES = [
   "update_contact",
   "http_request",
   "send_slack",
+  "send_sms",
   "exit",
 ] as const;
 
@@ -306,7 +307,9 @@ export class WorkflowService {
     // once, runs in flight finish on the version they started on. So it must
     // be complete; an incomplete one can be kept as a draft only after a pause.
     const live = workflow.status === "ACTIVE";
-    if (live) this.requireLaunchable(snapshot, workflow.settings, "Pause the automation to save an incomplete draft.");
+    if (live) {
+      this.requireLaunchable(snapshot, workflow.settings, "Pause the automation to save an incomplete draft.", await this.channelReasons(workflow.projectId, snapshot));
+    }
 
     await this.repos.workflows.saveGraph(id, snapshot.nodes, snapshot.edges);
     let version: number | undefined;
@@ -484,13 +487,33 @@ export class WorkflowService {
   }
 
   /** `NotPublishableError` with every reason when the graph or the settings cannot run. */
-  private requireLaunchable(graph: WorkflowGraphSnapshot, settings: WorkflowSettings | undefined, message: string): void {
+  private requireLaunchable(
+    graph: WorkflowGraphSnapshot,
+    settings: WorkflowSettings | undefined,
+    message: string,
+    /** What the workspace lacks for the graph's channels (`channelReasons`). */
+    channelReasons: string[] = [],
+  ): void {
     const check = validateWorkflowGraph(
       graph.nodes,
       graph.edges.map((e) => ({ source: e.sourceNodeId, target: e.targetNodeId, sourceHandle: e.sourceHandle })),
     );
-    const reasons = [...(check.valid ? [] : check.reasons), ...validateWorkflowSettings(settings)];
+    const reasons = [...(check.valid ? [] : check.reasons), ...validateWorkflowSettings(settings), ...channelReasons];
     if (reasons.length > 0) throw new NotPublishableError(message, reasons);
+  }
+
+  /**
+   * Why the workspace cannot run the graph's channel steps: an SMS step
+   * needs the workspace's SMS provider. Not a rule of the graph itself, so
+   * it is not in `validateWorkflowGraph`: the same graph can go live in a
+   * workspace that has one.
+   */
+  private async channelReasons(projectId: number, graph: WorkflowGraphSnapshot): Promise<string[]> {
+    if (!graph.nodes.some((n) => n.type === "send_sms")) return [];
+    const project = await this.repos.projects.findById(projectId);
+    return project?.smsProviderId
+      ? []
+      : ["An SMS step needs an SMS provider: add one on the Providers page and choose it in the workspace's settings."];
   }
 
   /**
@@ -536,7 +559,12 @@ export class WorkflowService {
     let version: number | undefined;
     if (workflow.status === "ACTIVE") {
       const graph = await this.liveGraph(id);
-      this.requireLaunchable(graph, settings, "These settings cannot be saved on a live automation.");
+      this.requireLaunchable(
+        graph,
+        settings,
+        "These settings cannot be saved on a live automation.",
+        await this.channelReasons(workflow.projectId, graph),
+      );
       await this.repos.workflows.update(id, { settings });
       version = (await this.publishIfChanged({ ...workflow, settings }, graph))?.version;
     } else {
@@ -624,6 +652,7 @@ export class WorkflowService {
         prepared.snapshot,
         prepared.settings,
         "This automation is live: the new draft must be able to run. Pause it to keep an incomplete draft.",
+        await this.channelReasons(workflow.projectId, prepared.snapshot),
       );
     }
     const warnings = await this.warningsFor(workflow.projectId, prepared);
@@ -879,7 +908,12 @@ export class WorkflowService {
   /** Going live: the saved graph and settings must pass the builder's rules; publishes the version first. */
   private async activate(workflow: Workflow): Promise<void> {
     const graph = await this.liveGraph(workflow.id);
-    this.requireLaunchable(graph, workflow.settings, "This automation cannot go live yet.");
+    this.requireLaunchable(
+      graph,
+      workflow.settings,
+      "This automation cannot go live yet.",
+      await this.channelReasons(workflow.projectId, graph),
+    );
     // The version first: an ACTIVE workflow always has one to start runs on.
     await this.publishIfChanged(workflow, graph);
     await this.repos.workflows.update(workflow.id, { status: "ACTIVE" });

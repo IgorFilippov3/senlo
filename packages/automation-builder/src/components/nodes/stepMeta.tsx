@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Clock, Globe, Hourglass, LogOut, Mail, MessageSquare, Split, UserCog, Zap } from "lucide-react";
+import { Clock, Globe, Hourglass, LogOut, Mail, MessageSquare, Smartphone, Split, UserCog, Zap } from "lucide-react";
 import type { BuilderTrigger } from "../BuilderContext";
 import { countRules, describeGroup, describeUntil } from "../../conditions/rules";
 
@@ -153,6 +153,17 @@ export const STEP_META: Record<string, StepMeta> = {
       return { text: text.length > 60 ? `${text.slice(0, 59)}…` : text };
     },
   },
+  send_sms: {
+    kind: "Send SMS",
+    icon: Smartphone,
+    tone: "text-teal-700",
+    summary: (data) => {
+      if (data.label) return { text: data.label };
+      const text = typeof data.text === "string" ? data.text.trim().replace(/\s+/g, " ") : "";
+      if (text === "") return { text: "Write the message", incomplete: true };
+      return { text: text.length > 60 ? `${text.slice(0, 59)}…` : text };
+    },
+  },
   exit: {
     kind: "End",
     icon: LogOut,
@@ -162,4 +173,4 @@ export const STEP_META: Record<string, StepMeta> = {
 };
 
 /** The order steps appear in the add menus. */
-export const ADDABLE_TYPES = ["action", "delay", "condition", "wait_event", "update_contact", "http_request", "send_slack", "exit"] as const;
+export const ADDABLE_TYPES = ["action", "delay", "condition", "wait_event", "update_contact", "http_request", "send_slack", "send_sms", "exit"] as const;

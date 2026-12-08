@@ -129,6 +129,44 @@ export interface IMailer {
   verify?(): Promise<KeyCheck>;
 }
 
+/** One SMS to send. */
+export interface SendSmsOptions {
+  /** The recipient's phone in E.164. */
+  to: string;
+  /** The message, with its merge tags already filled. */
+  text: string;
+  /** Where the provider reports what became of the message, when the host has such a route. */
+  statusCallback?: string;
+}
+
+export type SendSmsResult =
+  | {
+      success: true;
+      /** The provider's id of the message: what its status reports name. */
+      messageId: string;
+      /** SENT, or DELIVERED when the provider already knows. */
+      status: Extract<MessageLog["status"], "SENT" | "DELIVERED">;
+      /** Parts billed, when the provider says. */
+      segments?: number | null;
+      /** The provider's answer, trimmed, for the log. Never the message text. */
+      raw?: Record<string, unknown>;
+    }
+  | {
+      success: false;
+      error: string;
+      /** A retry cannot change it (a bad number, a refused sender): the step fails at once. */
+      permanent: boolean;
+      raw?: Record<string, unknown>;
+    };
+
+/** Sends SMS through one provider account; the SMS counterpart of `IMailer`. */
+export interface ISmsSender {
+  /** Never throws: a failure is a result. */
+  send(options: SendSmsOptions): Promise<SendSmsResult>;
+  /** One cheap call that tells whether the credentials work; never throws. */
+  verify?(): Promise<KeyCheck>;
+}
+
 export interface ISuppressionRepository {
   create(data: Omit<Suppression, "id" | "createdAt">): Promise<Suppression>;
   findByProjectAndEmail(

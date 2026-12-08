@@ -28,6 +28,7 @@ export * from "./services/triggerService";
 export * from "./services/unsubscribeService";
 export * from "./services/userService";
 export * from "./services/mail";
+export * from "./services/sms";
 export * from "./outbound-public";
 export * from "./services/webhook";
 export * from "./services/workflowService";

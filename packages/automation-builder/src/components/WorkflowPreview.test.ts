@@ -29,7 +29,7 @@ describe("workflow preview", () => {
   });
 
   it("has a card for every step type and names an exported email by its trigger name", () => {
-    for (const type of ["trigger", "action", "delay", "condition", "wait_event", "update_contact", "http_request", "send_slack", "exit"]) {
+    for (const type of ["trigger", "action", "delay", "condition", "wait_event", "update_contact", "http_request", "send_slack", "send_sms", "exit"]) {
       expect(STEP_NODE_TYPES).toHaveProperty(type);
     }
     expect(STEP_META.action.summary({ emailRef: "Need help?" }, { triggers: [] })).toEqual({ text: "Need help?" });

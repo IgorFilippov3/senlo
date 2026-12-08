@@ -43,3 +43,22 @@ describe("Slack message step card", () => {
     expect(INSERTABLE_TYPES).toContain("send_slack");
   });
 });
+
+describe("Send SMS step card", () => {
+  const summary = (data: Record<string, unknown>) => STEP_META.send_sms.summary(data, { triggers: [] });
+
+  it("asks for the text, then shows it on one line", () => {
+    expect(summary({})).toEqual({ text: "Write the message", incomplete: true });
+    expect(summary({ text: "  " })).toEqual({ text: "Write the message", incomplete: true });
+    expect(summary({ text: "Hi {{contact.first_name}},\nyour order is here" })).toEqual({
+      text: "Hi {{contact.first_name}}, your order is here",
+    });
+    expect(summary({ text: "x".repeat(80) }).text).toHaveLength(60);
+    expect(summary({ label: "Delivery text", text: "hi" })).toEqual({ text: "Delivery text" });
+  });
+
+  it("can be added and inserted", () => {
+    expect(ADDABLE_TYPES).toContain("send_sms");
+    expect(INSERTABLE_TYPES).toContain("send_sms");
+  });
+});

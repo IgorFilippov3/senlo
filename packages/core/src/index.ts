@@ -46,6 +46,7 @@ export * from "./workflow-settings";
 export * from "./workflow-step-data";
 export * from "./workflow-http";
 export * from "./workflow-slack";
+export * from "./workflow-sms";
 export * from "./workflow-export";
 export * from "./workflow-templates";
 export * from "./workflow-steps";
