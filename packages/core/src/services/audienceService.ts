@@ -36,6 +36,9 @@ export class AudienceService {
       name?: string | null;
       /** E.164, already validated; `null` clears the number of a known address. */
       phone?: string | null;
+      /** The contact's choice about SMS; absent keeps what is stored. */
+      smsOptedOut?: boolean;
+      smsOptedOutAt?: Date | null;
       locale?: string | null;
       meta?: Record<string, any> | null;
     },

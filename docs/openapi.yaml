@@ -845,6 +845,11 @@ components:
             parentheses are dropped. `null` clears it. A value that is not a
             number is not saved and is reported in `warnings`; the event is
             still processed.
+        smsOptedOut:
+          type: boolean
+          description: |
+            `true`: the contact does not want SMS, and SMS steps skip them.
+            `false`: they want it again. Email is not affected either way.
         locale:
           type: string
           description: The contact's locale. Automations send the trigger's template for it.
@@ -880,6 +885,12 @@ components:
         phone:
           type: [string, "null"]
           description: The contact's number in E.164, or null.
+        smsOptedOut:
+          type: boolean
+          description: The contact does not want SMS. Apart from `unsubscribed`, which is about email.
+        smsOptedOutAt:
+          type: [string, "null"]
+          format: date-time
         locale:
           type: [string, "null"]
         meta:

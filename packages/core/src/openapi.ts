@@ -56,6 +56,11 @@ export const openApiSpec = {
             nullable: true,
             description: "The contact's number in E.164 (`+14155552671`), or null.",
           },
+          smsOptedOut: {
+            type: "boolean",
+            description: "The contact does not want SMS: SMS steps skip them. Apart from `unsubscribed`, which is about email.",
+          },
+          smsOptedOutAt: { type: "string", format: "date-time", nullable: true },
           locale: { type: "string", nullable: true },
           meta: {
             type: "object",
@@ -312,6 +317,11 @@ export const openApiSpec = {
                     nullable: true,
                     description:
                       "The contact's number in E.164 (e.g. `+14155552671`). `null` clears it. A value that is not a number is skipped and reported in `warnings`.",
+                  },
+                  smsOptedOut: {
+                    type: "boolean",
+                    description:
+                      "`true`: the contact does not want SMS, and SMS steps skip them. `false`: they want it again. Email is not affected either way.",
                   },
                   locale: {
                     type: "string",

@@ -22,7 +22,7 @@ extendZodWithOpenApi(z);
  */
 
 /** Bumped when the guide changes in a way a client may want to notice. */
-export const API_GUIDE_VERSION = 11;
+export const API_GUIDE_VERSION = 12;
 
 export const AUTOMATION_STEP_TYPES: Array<{ type: string; summary: string; data: string }> = [
   {
@@ -69,7 +69,7 @@ export const AUTOMATION_STEP_TYPES: Array<{ type: string; summary: string; data:
   {
     type: "send_sms",
     summary:
-      "Sends an SMS to the contact's phone through the workspace's SMS provider (Twilio), which the user adds in the app; you cannot add one through the API, and going live is refused without it. A contact with no phone skips the step: the phone comes from the `phone` field of the events the user's code sends. Plain text, no formatting. Keep it short: 160 characters is one message, and one character outside the GSM alphabet (Cyrillic, an emoji, a curly quote) makes that 70. A test run sends a real SMS.",
+      "Sends an SMS to the contact's phone through the workspace's SMS provider (Twilio), which the user adds in the app; you cannot add one through the API, and going live is refused without it. A contact with no phone skips the step: the phone comes from the `phone` field of the events the user's code sends. A contact who opted out of SMS (`smsOptedOut: true` in an event, or a STOP reply the provider reported) skips it too; an email unsubscribe does not stop SMS, and an SMS opt-out does not stop email. Plain text, no formatting. Keep it short: 160 characters is one message, and one character outside the GSM alphabet (Cyrillic, an emoji, a curly quote) makes that 70. A test run sends a real SMS.",
     data: '{ text: "Plain text with {{merge tags}}, up to 1600 characters" }',
   },
   {
@@ -244,7 +244,7 @@ When the user pastes an HTML email to bring into Senlo, do not send the HTML: re
 
 ## Events
 
-An automation starts on an event the user's code sends (\`POST /api/events\`). Three names are Senlo's own and change the contact too: \`contact_added\` (Senlo also fires it whenever a contact is created), \`contact_updated\` and \`tag_added\`. Any event may carry the contact's \`name\`, \`locale\`, \`metadata\` (attributes) and \`phone\` (E.164 such as \`+14155552671\`; a number in another form is not saved and the answer lists it under \`warnings\`, the event still goes through). \`GET /api/v1/events\` lists the events this workspace gets: each name, how many came, when the last one did, and the top-level fields of its payload. Take event names and fields from there, or from the user's code. A name not on the list has never come: do not invent one. Ask the user what their code sends, or agree on a new name and give them the code that sends it. The same goes for fields (\`{{event.reason}}\`) and their values (\`"too_expensive"\`). The list covers the workspace's log retention.
+An automation starts on an event the user's code sends (\`POST /api/events\`). Three names are Senlo's own and change the contact too: \`contact_added\` (Senlo also fires it whenever a contact is created), \`contact_updated\` and \`tag_added\`. Any event may carry the contact's \`name\`, \`locale\`, \`metadata\` (attributes) \`smsOptedOut\` (true when the contact does not want SMS, false when they want it again) and \`phone\` (E.164 such as \`+14155552671\`; a number in another form is not saved and the answer lists it under \`warnings\`, the event still goes through). \`GET /api/v1/events\` lists the events this workspace gets: each name, how many came, when the last one did, and the top-level fields of its payload. Take event names and fields from there, or from the user's code. A name not on the list has never come: do not invent one. Ask the user what their code sends, or agree on a new name and give them the code that sends it. The same goes for fields (\`{{event.reason}}\`) and their values (\`"too_expensive"\`). The list covers the workspace's log retention.
 
 ## Automations
 

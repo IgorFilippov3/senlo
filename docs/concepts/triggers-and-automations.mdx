@@ -59,7 +59,7 @@ A trigger can also have **filters** ("Only when"): rules on the contact or the e
 
 | Rule on | Checks | Example |
 | --- | --- | --- |
-| Contact | A field (`email`, `name`, `phone`, `locale`, `unsubscribed`, `tags`) or an attribute from `metadata` | `plan` is `pro`; `tags` contains `beta` |
+| Contact | A field (`email`, `name`, `phone`, `locale`, `unsubscribed`, `smsOptedOut`, `tags`) or an attribute from `metadata` | `plan` is `pro`; `tags` contains `beta` |
 | Trigger event | A field of the event's `payload` (dots for nested ones: `order.total`) | `reason` is `too_expensive` |
 | Contact history | Whether the contact sent an event, ever or in the last N days | did not do `project_created` in the last 3 days |
 | Email | Whether the email of an earlier email step was opened or clicked | Welcome email was not opened |

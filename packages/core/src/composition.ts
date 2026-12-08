@@ -29,6 +29,7 @@ import type {
   IWorkflowRepository,
   ILogRetentionRepository,
   IMessageLogRepository,
+  IPhoneSuppressionRepository,
   TestSandbox,
 } from "./ports";
 import type { AutomationJobData, EmailJobData } from "./queue/types";
@@ -90,6 +91,8 @@ export interface Repositories {
    * timeline lists no messages. `createRepositories` provides it.
    */
   messageLogs?: IMessageLogRepository;
+  /** Numbers not to text (opted out, invalid). Optional likewise; without it no number is ever blocked. */
+  phoneSuppressions?: IPhoneSuppressionRepository;
 }
 
 export interface ServiceQueues {
@@ -216,6 +219,7 @@ export function createServices({
           projects: r.projects,
           providers: r.providers,
           messageLogs: r.messageLogs,
+          suppressions: r.phoneSuppressions,
           senderFor: (provider) => SmsSenderFactory.create(provider),
           statusCallbackFor: (provider, appUrl, messageLogId) =>
             provider.type === "TWILIO" ? twilioStatusCallbackUrl(appUrl, messageLogId) : undefined,
@@ -230,7 +234,7 @@ export function createServices({
     automation,
     automationRuns: new AutomationRunsService(r, automation, guard, hooks, sandbox),
     audience,
-    events: new EventIngestionService(r.contacts, r.contactEvents, audience, automation),
+    events: new EventIngestionService(r.contacts, r.contactEvents, audience, automation, r.phoneSuppressions),
     auth: new AuthService(r.apiKeys, r.projects, tokenVerifiers),
     campaign: new CampaignService(r, guard, hooks),
     dashboard: new DashboardService(r.dashboard, r.projects, guard),
@@ -252,7 +256,11 @@ export function createServices({
     upload: new UploadService(storage ?? noStorage),
     user: new UserService(r.users, undefined, { onUserCreated, logger }),
     webhook: new WebhookService(r, logger, undefined, automation.onContactBlocked),
-    smsStatus: new SmsStatusService({ messageLogs: r.messageLogs ?? null, providers: r.providers }, settings.appUrl, logger),
+    smsStatus: new SmsStatusService(
+      { messageLogs: r.messageLogs ?? null, providers: r.providers, suppressions: r.phoneSuppressions },
+      settings.appUrl,
+      logger,
+    ),
     workflow: new WorkflowService(r, guard, hooks),
     idempotency: new ApiIdempotency(r.idempotencyKeys),
   };

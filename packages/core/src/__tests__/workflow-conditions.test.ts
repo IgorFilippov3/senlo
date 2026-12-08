@@ -77,6 +77,12 @@ describe("evaluateConditions", () => {
     expect(check([{ source: "step", nodeId: "ghost", path: "body.plan", operator: "not_exists" }])).toBe(true);
   });
 
+  it("reads whether the contact opted out of SMS, apart from the email unsubscribe", () => {
+    const rule = { op: "and" as const, rules: [{ source: "contact" as const, path: "smsOptedOut", operator: "eq" as const, value: true }] };
+    expect(evaluateConditions(rule, snapshot({ contact: { email: "a@x.io", smsOptedOut: true } }))).toBe(true);
+    expect(evaluateConditions(rule, snapshot({ contact: { email: "a@x.io", smsOptedOut: false, unsubscribed: true } }))).toBe(false);
+  });
+
   it("reads the contact's phone: the field, not an attribute of that name", () => {
     const has = (phone: string | null, meta: Record<string, unknown> = {}) =>
       evaluateConditions(

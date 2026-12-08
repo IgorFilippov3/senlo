@@ -238,3 +238,51 @@ describe("EventIngestionService.ingest: phone", () => {
     expect(contacts.update).not.toHaveBeenCalled();
   });
 });
+
+describe("EventIngestionService.ingest: SMS opt-out", () => {
+  const withSuppressions = (seed: Contact[]) => {
+    const f = fakes(seed);
+    const remove = vi.fn(async () => true);
+    const service = new EventIngestionService(f.contacts, f.events, f.audience, f.automation, { remove });
+    return { ...f, service, remove };
+  };
+
+  it("opts a known contact out, with the time of the choice, and back in", async () => {
+    const { service, remove } = withSuppressions([contact({ id: 7, phone: "+14155552671" })]);
+    const out = await service.ingest(1, { event: "contact_updated", email: "bob@x.co", smsOptedOut: true });
+    expect(out.contact.smsOptedOut).toBe(true);
+    expect(out.contact.smsOptedOutAt).toBeInstanceOf(Date);
+    expect(remove).not.toHaveBeenCalled();
+
+    const back = await service.ingest(1, { event: "order_paid", email: "bob@x.co", smsOptedOut: false });
+    expect(back.contact).toMatchObject({ smsOptedOut: false, smsOptedOutAt: null });
+    // Opting back in lifts a block left by a STOP, not one for an invalid number.
+    expect(remove).toHaveBeenCalledWith(1, "+14155552671", "OPT_OUT");
+  });
+
+  it("repeating the same choice does not move its time, and an event without one changes nothing", async () => {
+    const since = new Date("2026-12-01T00:00:00Z");
+    const { service, contacts, remove } = withSuppressions([contact({ id: 7, smsOptedOut: true, smsOptedOutAt: since })]);
+    const again = await service.ingest(1, { event: "contact_updated", email: "bob@x.co", smsOptedOut: true });
+    expect(again.contact.smsOptedOutAt).toEqual(since);
+    await service.ingest(1, { event: "order_paid", email: "bob@x.co" });
+    expect(contacts.update).toHaveBeenCalledTimes(1);
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("a new contact can be created opted out", async () => {
+    const { service, audience } = withSuppressions([]);
+    await service.ingest(1, { event: "contact_added", email: "new@x.co", phone: "+14155552671", smsOptedOut: true });
+    expect(audience.createContact).toHaveBeenCalledWith(
+      expect.objectContaining({ smsOptedOut: true, smsOptedOutAt: expect.any(Date) }),
+      expect.anything(),
+    );
+  });
+
+  it("refuses a value that is not true or false", async () => {
+    const { service } = withSuppressions([contact({ id: 7 })]);
+    const e = await service.ingest(1, { event: "contact_updated", email: "bob@x.co", smsOptedOut: "yes" }).catch((x) => x);
+    expect(e).toBeInstanceOf(FormValidationError);
+    expect(e.fieldErrors.smsOptedOut).toBeDefined();
+  });
+});

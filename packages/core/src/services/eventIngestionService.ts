@@ -5,7 +5,7 @@
 import { z } from "zod";
 import type { Contact } from "../domain";
 import { NotFoundError } from "../errors";
-import type { ContactRepository, IContactEventRepository } from "../ports";
+import type { ContactRepository, IContactEventRepository, IPhoneSuppressionRepository } from "../ports";
 import { readPhoneField } from "../phone";
 import { parseInput } from "../validation";
 import {
@@ -39,6 +39,12 @@ export const EventRequestSchema = z
      * event still goes through.
      */
     phone: z.unknown().optional(),
+    /**
+     * `true`: the contact does not want SMS, and SMS steps skip them.
+     * `false`: they want it again. About SMS only; email has its own
+     * unsubscribe.
+     */
+    smsOptedOut: z.boolean().optional(),
     locale: z.string().optional(),
     /** Contact attributes, merged into the contact. Never part of the event. */
     metadata: z.record(z.unknown()).optional(),
@@ -80,6 +86,12 @@ export interface IngestResult {
 
 type Meta = Record<string, unknown>;
 
+/** The request's SMS choice as contact fields; nothing when the request does not make one. */
+function smsChoice(req: Pick<EventRequest, "smsOptedOut">): { smsOptedOut?: boolean; smsOptedOutAt?: Date | null } {
+  if (req.smsOptedOut === undefined) return {};
+  return { smsOptedOut: req.smsOptedOut, smsOptedOutAt: req.smsOptedOut ? new Date() : null };
+}
+
 function metaOf(contact: Contact): Meta {
   return (contact.meta as Meta | null | undefined) ?? {};
 }
@@ -101,6 +113,8 @@ export class EventIngestionService {
     private readonly events: Pick<IContactEventRepository, "findByIdempotencyKey">,
     private readonly audience: Pick<AudienceService, "createContact">,
     private readonly automation: Pick<AutomationService, "handleEvent">,
+    /** Numbers the provider refuses; an opt-in from the user's app lifts an opt-out block. */
+    private readonly phoneSuppressions?: Pick<IPhoneSuppressionRepository, "remove">,
   ) {}
 
   /** `rawBody` is the request body as received; `idempotencyKey` the `Idempotency-Key` header, if any. */
@@ -128,6 +142,12 @@ export class EventIngestionService {
     }
 
     const { contact, duplicate } = await this.apply(projectId, event, phone);
+    // The user's app says the contact wants SMS again: a block left by an
+    // earlier STOP is lifted. If the provider still refuses the number, the
+    // next send blocks it again. A number blocked as invalid stays blocked.
+    if (event.smsOptedOut === false && contact.phone && this.phoneSuppressions) {
+      await this.phoneSuppressions.remove(projectId, contact.phone, "OPT_OUT");
+    }
     return { event, contact, duplicate, warnings };
   }
 
@@ -143,7 +163,7 @@ export class EventIngestionService {
       case "contact_added": {
         // The audience service fires `contact_added` itself, for every source.
         const contact = await this.audience.createContact(
-          { projectId, email: req.email, name: req.name, phone, locale: req.locale, meta: req.metadata },
+          { projectId, email: req.email, name: req.name, phone, ...smsChoice(req), locale: req.locale, meta: req.metadata },
           { payload, idempotencyKey: req.idempotencyKey },
         );
         return { contact, duplicate: false };
@@ -176,6 +196,7 @@ export class EventIngestionService {
               email: req.email,
               name: req.name,
               phone,
+              ...smsChoice(req),
               locale: req.locale,
               meta: req.metadata,
             });
@@ -191,12 +212,21 @@ export class EventIngestionService {
     phone: string | null | undefined,
     extra?: Meta,
   ): Promise<Contact> {
-    if (req.name === undefined && phone === undefined && req.locale === undefined && !req.metadata && !extra) {
+    if (
+      req.name === undefined &&
+      phone === undefined &&
+      req.smsOptedOut === undefined &&
+      req.locale === undefined &&
+      !req.metadata &&
+      !extra
+    ) {
       return contact;
     }
     const updated = await this.contacts.update(contact.id, {
       name: req.name,
       ...(phone !== undefined ? { phone } : {}),
+      // The time is of the choice: repeating the same one does not move it.
+      ...(req.smsOptedOut !== undefined && req.smsOptedOut !== (contact.smsOptedOut ?? false) ? smsChoice(req) : {}),
       locale: req.locale,
       meta: { ...metaOf(contact), ...req.metadata, ...extra },
     });

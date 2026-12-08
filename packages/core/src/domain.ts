@@ -47,6 +47,12 @@ export interface Contact {
   meta?: Record<string, unknown> | null;
   unsubscribed: boolean;
   unsubscribedAt?: Date | null;
+  /**
+   * The contact does not want SMS: SMS steps skip them. About SMS only;
+   * `unsubscribed` is about email.
+   */
+  smsOptedOut?: boolean;
+  smsOptedOutAt?: Date | null;
   createdAt: Date;
 }
 
@@ -484,6 +490,23 @@ export interface Suppression {
   projectId: number;
   email: string;
   reason: "SPAM" | "BOUNCE" | "UNSUBSCRIBE";
+  createdAt: Date;
+}
+
+/** A phone number a project must not text. */
+export interface PhoneSuppression {
+  id: number;
+  projectId: number;
+  /** E.164. */
+  phone: string;
+  /**
+   * OPT_OUT: the recipient told the provider to stop (a STOP reply), and the
+   * provider refuses to deliver. INVALID: the provider says the number is
+   * not one that can get SMS.
+   */
+  reason: "OPT_OUT" | "INVALID";
+  /** What the provider said. */
+  detail?: string | null;
   createdAt: Date;
 }
 

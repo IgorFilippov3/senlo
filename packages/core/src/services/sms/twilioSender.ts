@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { ISmsSender, KeyCheck, SendSmsOptions, SendSmsResult } from "../../ports";
-import type { MessageLog } from "../../domain";
+import type { MessageLog, PhoneSuppression } from "../../domain";
 import { KEY_VALID, checkKeyOverHttp, isPermanentHttpStatus, keyInvalid } from "../mail/keyCheck";
 
 export const TWILIO_API_URL = "https://api.twilio.com";
@@ -42,6 +42,25 @@ export function twilioStatus(status: unknown): MessageLog["status"] | null {
     default:
       return null;
   }
+}
+
+/**
+ * Twilio error codes that say a number is refused for good (error pages
+ * checked 2026-12-08). Opted out: 21610 at the send, 30630 reported later.
+ * Invalid: 21211 (not a valid phone number), 21614 (not a mobile number).
+ * Not here on purpose: 30003, 30005, 30006 can also mean a phone that is
+ * switched off or a carrier that is down.
+ */
+const TWILIO_BLOCK_CODES: Record<string, PhoneSuppression["reason"]> = {
+  "21610": "OPT_OUT",
+  "30630": "OPT_OUT",
+  "21211": "INVALID",
+  "21614": "INVALID",
+};
+
+/** Whether a Twilio error code means the number must not be texted again, and why. */
+export function twilioBlock(code: unknown): PhoneSuppression["reason"] | undefined {
+  return code === undefined || code === null ? undefined : TWILIO_BLOCK_CODES[String(code)];
 }
 
 /** Twilio's reason, as one line: "The 'To' number is not a valid phone number (21211)". */
@@ -128,10 +147,12 @@ export class TwilioSender implements ISmsSender {
 
     const body: any = await res.json().catch(() => null);
     if (!res.ok) {
+      const block = twilioBlock(body?.code);
       return {
         success: false,
         error: twilioError(body, res.status),
         permanent: isPermanentHttpStatus(res.status),
+        ...(block ? { block } : {}),
         raw: kept(body),
       };
     }
@@ -139,10 +160,12 @@ export class TwilioSender implements ISmsSender {
     // A 2xx with a failed status: Twilio took the request and refused the message.
     const status = twilioStatus(body?.status) ?? "SENT";
     if (status === "FAILED" || status === "PENDING") {
+      const block = twilioBlock(body?.error_code);
       return {
         success: false,
         error: body?.error_message || `Twilio marked the message ${body?.status}${body?.error_code ? ` (${body.error_code})` : ""}`,
         permanent: true,
+        ...(block ? { block } : {}),
         raw: kept(body),
       };
     }

@@ -41,6 +41,7 @@ await fetch("https://senlo.io/api/events", {
 | `email` | string | yes | Identifies the contact in this workspace. |
 | `name` | string | no | The contact's name. |
 | `phone` | string or null | no | The contact's phone number in E.164: a `+`, the country code and the number, 7 to 15 digits (`+14155552671`). Spaces, hyphens and parentheses are dropped. `null` clears it. See [Phone numbers](#phone-numbers). |
+| `smsOptedOut` | boolean | no | `true`: the contact does not want SMS, and SMS steps skip them. `false`: they want it again. See [SMS opt-out](#sms-opt-out). |
 | `locale` | string | no | The contact's locale; automations send the template for it. |
 | `metadata` | object | no | **Contact attributes.** Merged into the contact's `meta`; not part of the event. |
 | `payload` | object | no | **The event's own data**, at most 32 KB of JSON. Emails of the automation it starts read it as `{{event.*}}`. Not stored on the contact. |
@@ -98,6 +99,17 @@ A `phone` that is not a number never fails the request. The event is processed, 
   "warnings": ["phone was not saved. Use the E.164 format: a + and the country code, 7 to 15 digits (for example +14155552671)."]
 }
 ```
+
+## SMS opt-out
+
+SMS and email are opted out of separately: an email unsubscribe does not stop SMS, and an SMS opt-out does not stop email.
+
+A contact stops getting SMS in two ways:
+
+- **Your app says so.** Send `"smsOptedOut": true` with any event (for example from a "text me" switch in your settings page), and `false` to turn SMS back on.
+- **The provider says so.** When a recipient replies STOP, Twilio refuses to deliver to them. Senlo sees the refusal, blocks the number in the workspace and stops asking. A number Twilio calls invalid is blocked the same way.
+
+Either way the SMS step is skipped and the automation goes on: its emails are still sent. `"smsOptedOut": false` also lifts a block left by a STOP; if the recipient has not texted START to your number, the next SMS is refused and the number is blocked again.
 
 ## Idempotency
 

@@ -34,7 +34,7 @@ export type RuleOperator = (typeof RULE_OPERATORS)[number];
 export const VALUELESS_OPERATORS: readonly RuleOperator[] = ["exists", "not_exists"];
 
 export type ConditionRule =
-  /** `email`, `name`, `phone`, `locale`, `unsubscribed`, `tags`, `meta.<key>` (a bare `<key>` reads `meta.<key>`). */
+  /** `email`, `name`, `phone`, `locale`, `unsubscribed`, `smsOptedOut`, `tags`, `meta.<key>` (a bare `<key>` reads `meta.<key>`). */
   | { source: "contact"; path: string; operator: RuleOperator; value?: unknown }
   /** The trigger event's payload. */
   | { source: "event"; path: string; operator: RuleOperator; value?: unknown }
@@ -60,6 +60,7 @@ export interface ConditionSnapshot {
     phone?: string | null;
     locale?: string | null;
     unsubscribed?: boolean;
+    smsOptedOut?: boolean;
     meta?: Record<string, unknown> | null;
   };
   /** The trigger event's payload. */
@@ -121,7 +122,7 @@ export function evaluateRule(rule: ConditionRule, snapshot: ConditionSnapshot): 
   }
 }
 
-const CONTACT_FIELDS = new Set(["email", "name", "phone", "locale", "unsubscribed"]);
+const CONTACT_FIELDS = new Set(["email", "name", "phone", "locale", "unsubscribed", "smsOptedOut"]);
 
 /** A contact field by path, as a `contact` rule reads it. */
 export function contactValue(contact: ConditionSnapshot["contact"], path: string): unknown {

@@ -4,9 +4,9 @@
 
 import type { MessageLog } from "../../domain";
 import { consoleLogger, type Logger } from "../../logger";
-import type { IEmailProviderRepository, IMessageLogRepository } from "../../ports";
+import type { IEmailProviderRepository, IMessageLogRepository, IPhoneSuppressionRepository } from "../../ports";
 import { TWILIO_LOG_PARAM, TWILIO_WEBHOOK_PATH, isTwilioSignature } from "./twilioWebhook";
-import { twilioStatus } from "./twilioSender";
+import { twilioBlock, twilioStatus } from "./twilioSender";
 
 export type SmsStatusResult =
   /** Verified; `changed` says whether the row's status moved. */
@@ -35,6 +35,8 @@ export class SmsStatusService {
       /** Null on a host without the message log: every callback is ignored. */
       messageLogs: Pick<IMessageLogRepository, "findById" | "record"> | null;
       providers: Pick<IEmailProviderRepository, "findById">;
+      /** Where a number the provider refuses for good is blocked; without it none is. */
+      suppressions?: Pick<IPhoneSuppressionRepository, "add">;
     },
     /** The app's own URL: what the callback URL was built from at the send. */
     private readonly appUrl: string,
@@ -107,6 +109,17 @@ export class SmsStatusService {
       data: { twilio_event: Object.fromEntries(KEPT.filter((k) => fields.has(k)).map((k) => [k, fields.get(k)])) },
     });
     if (!updated) return { status: "ignored", reason: "unknown_message" };
+
+    // The recipient opted out, or the number is not one: do not text it again.
+    const block = next === "FAILED" ? twilioBlock(code) : undefined;
+    if (block && this.repos.suppressions) {
+      await this.repos.suppressions.add({
+        projectId: log.projectId,
+        phone: log.recipient,
+        reason: block,
+        detail: `Twilio error ${code}`,
+      });
+    }
     return { status: "processed", log: updated, changed: updated.status !== log.status };
   }
 

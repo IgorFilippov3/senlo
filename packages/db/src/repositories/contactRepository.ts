@@ -35,6 +35,8 @@ export class ContactRepository extends BaseRepository<
       meta: row.meta as Record<string, any> | null,
       unsubscribed: row.unsubscribed,
       unsubscribedAt: row.unsubscribedAt,
+      smsOptedOut: row.smsOptedOut,
+      smsOptedOutAt: row.smsOptedOutAt,
       createdAt: row.createdAt,
     };
   }
@@ -104,6 +106,9 @@ export class ContactRepository extends BaseRepository<
     email: string;
     name?: string | null;
     phone?: string | null;
+    /** Absent keeps the stored choice. */
+    smsOptedOut?: boolean;
+    smsOptedOutAt?: Date | null;
     meta?: Record<string, any> | null;
   }): Promise<Contact> {
     const [row] = await this.db
@@ -117,6 +122,9 @@ export class ContactRepository extends BaseRepository<
         set: {
           name: data.name ?? sql`${contacts.name}`,
           phone: data.phone === undefined ? sql`${contacts.phone}` : data.phone,
+          ...(data.smsOptedOut === undefined
+            ? {}
+            : { smsOptedOut: data.smsOptedOut, smsOptedOutAt: data.smsOptedOutAt ?? null }),
           meta: data.meta ?? sql`${contacts.meta}`,
         },
       })

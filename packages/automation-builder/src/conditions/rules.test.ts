@@ -63,7 +63,7 @@ describe("rule edits", () => {
 
   it("field options: the contact's own fields, then attributes; payload keys for the event", () => {
     const s = { contact: ["plan", "email"], event: ["amount"] };
-    expect(fieldOptions("contact", s)).toEqual(["email", "name", "phone", "locale", "unsubscribed", "tags", "plan"]);
+    expect(fieldOptions("contact", s)).toEqual(["email", "name", "phone", "locale", "unsubscribed", "smsOptedOut", "tags", "plan"]);
     expect(fieldOptions("event", s)).toEqual(["amount"]);
     expect(fieldOptions("history", s)).toEqual([]);
   });

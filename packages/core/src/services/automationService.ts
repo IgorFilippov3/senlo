@@ -11,6 +11,7 @@ import {
   IProjectRepository,
   IEmailProviderRepository,
   IMessageLogRepository,
+  IPhoneSuppressionRepository,
   ISmsSender,
 } from "../ports";
 import { TriggerService } from "./triggerService";
@@ -215,6 +216,8 @@ export interface AutomationSms {
   projects: Pick<IProjectRepository, "findById">;
   providers: Pick<IEmailProviderRepository, "findById">;
   messageLogs: Pick<IMessageLogRepository, "createOnce" | "record">;
+  /** Numbers not to text, and where a number the provider refuses for good is added; without it none is blocked. */
+  suppressions?: Pick<IPhoneSuppressionRepository, "find" | "add">;
   /** Where the provider reports a message's status, or undefined to send without one; see `twilioStatusCallbackUrl`. */
   statusCallbackFor?(provider: EmailProvider, appUrl: string, messageLogId: number): string | undefined;
   senderFor(provider: EmailProvider): ISmsSender;
@@ -1144,6 +1147,13 @@ export class AutomationService {
     const contact = await this.contactRepo.findById(execution.contactId);
     if (!contact) throw new Error("Contact not found");
     if (!contact.phone) return { kind: "skipped", reason: "no_phone" };
+    // SMS has its own blocks: the contact's choice about SMS, and numbers the
+    // provider refuses. An email unsubscribe is not one of them. A blocked
+    // SMS is skipped whatever the automation's kind: ending a lifecycle run
+    // here would also take away its emails.
+    if (contact.smsOptedOut) return { kind: "skipped", reason: "sms_opted_out" };
+    const blocked = await this.sms.suppressions?.find(workflow.projectId, contact.phone);
+    if (blocked) return { kind: "skipped", reason: blocked.reason === "INVALID" ? "sms_invalid_number" : "sms_opted_out" };
 
     const project = await this.sms.projects.findById(workflow.projectId);
     const provider = project?.smsProviderId ? await this.sms.providers.findById(project.smsProviderId) : null;
@@ -1201,6 +1211,21 @@ export class AutomationService {
         error: sent.error,
         ...(sent.raw ? { data: { [key]: sent.raw } } : {}),
       });
+    }
+    // The provider will never take this number: remember it, and treat the
+    // step like any blocked one instead of as a failure of the automation.
+    if (sent.block) {
+      await this.sms.suppressions?.add({
+        projectId: workflow.projectId,
+        phone: contact.phone,
+        reason: sent.block,
+        detail: sent.error,
+      });
+      return {
+        kind: "skipped",
+        reason: sent.block === "INVALID" ? "sms_invalid_number" : "sms_opted_out",
+        result: { messageLogId: log.id },
+      };
     }
     if (sent.permanent) throw new Error(`SMS was refused: ${sent.error}`);
     throw new RetryableStepError(`SMS was not sent: ${sent.error}`);
@@ -1384,6 +1409,7 @@ export class AutomationService {
       phone: contact.phone ?? null,
       locale: contact.locale ?? null,
       unsubscribed: Boolean((contact as { unsubscribed?: boolean }).unsubscribed),
+      smsOptedOut: Boolean(contact.smsOptedOut),
       meta: (contact.meta as Record<string, unknown> | null) ?? {},
     };
   }

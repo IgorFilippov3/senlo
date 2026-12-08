@@ -40,6 +40,8 @@ const EXIT_REASONS: Record<string, string> = {
 const SKIP_REASONS: Record<string, string> = {
   frequency_cap: "over the workspace's frequency cap",
   no_phone: "the contact has no phone number",
+  sms_opted_out: "the contact opted out of SMS",
+  sms_invalid_number: "the number cannot receive SMS",
   UNSUBSCRIBE: "the contact unsubscribed",
   BOUNCE: "the address bounced",
   SPAM: "the contact reported spam",

@@ -215,6 +215,12 @@ export const contacts = pgTable(
     meta: jsonb("meta"),
     unsubscribed: boolean("unsubscribed").notNull().default(false),
     unsubscribedAt: timestamp("unsubscribed_at", { withTimezone: true }),
+    /**
+     * The contact does not want SMS. Its own flag: `unsubscribed` is about
+     * email, and neither implies the other.
+     */
+    smsOptedOut: boolean("sms_opted_out").notNull().default(false),
+    smsOptedOutAt: timestamp("sms_opted_out_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -682,6 +688,31 @@ export const suppressions = pgTable(
  * with its payload. Kept for the project's log retention (deleted by the
  * daily retention job); runs copy what they need into their own context.
  */
+/**
+ * Phone numbers a project must not text: the provider said the recipient
+ * opted out (STOP) or that the number cannot get SMS. The SMS counterpart of
+ * `suppressions`, by number instead of address.
+ */
+export const phoneSuppressions = pgTable(
+  "phone_suppressions",
+  {
+    id: serial("id").primaryKey(),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    /** E.164. */
+    phone: text("phone").notNull(),
+    /** `PhoneSuppression["reason"]`: OPT_OUT, INVALID. */
+    reason: text("reason").notNull(),
+    /** What the provider said, for whoever looks at the row. */
+    detail: text("detail"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    unq: unique("phone_suppressions_project_phone_unq").on(table.projectId, table.phone),
+  }),
+);
+
 export const contactEvents = pgTable(
   "contact_events",
   {

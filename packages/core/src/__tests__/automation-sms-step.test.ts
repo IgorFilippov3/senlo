@@ -3,7 +3,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Contact, EmailProvider, MessageLog, NewMessageLog, WorkflowEdge, WorkflowNode, WorkflowVersion } from "../domain";
+import type {
+  Contact,
+  EmailProvider,
+  MessageLog,
+  NewMessageLog,
+  PhoneSuppression,
+  WorkflowEdge,
+  WorkflowNode,
+  WorkflowVersion,
+} from "../domain";
 import { RetryableStepError } from "../errors";
 import type { Logger } from "../logger";
 import type { IMessageLogRepository, ISmsSender, SendSmsResult } from "../ports";
@@ -12,6 +21,7 @@ import {
   SmsSenderFactory,
   SmsStatusService,
   TwilioSender,
+  twilioBlock,
   isTwilioSignature,
   twilioSignature,
   twilioStatus,
@@ -73,6 +83,21 @@ function fakeMessageLogs() {
   };
 }
 
+/** An in-memory list of blocked numbers. */
+function fakeSuppressions(seed: Array<{ phone: string; reason: PhoneSuppression["reason"] }> = []) {
+  const rows = new Map(seed.map((s) => [s.phone, s.reason]));
+  return {
+    rows,
+    find: vi.fn(async (_projectId: number, phone: string) =>
+      rows.has(phone) ? ({ id: 1, projectId: 1, phone, reason: rows.get(phone)!, createdAt: at } as PhoneSuppression) : null,
+    ),
+    add: vi.fn(async (d: { projectId: number; phone: string; reason: PhoneSuppression["reason"]; detail?: string | null }) => {
+      rows.set(d.phone, d.reason);
+      return { id: 1, createdAt: at, ...d } as PhoneSuppression;
+    }),
+  };
+}
+
 /** trigger → sms → exit, in workflow 10 of project 1, contact 3. */
 function setup(
   sms: Record<string, unknown>,
@@ -81,7 +106,14 @@ function setup(
     smsProviderId = 4 as number | null,
     send = vi.fn(async (): Promise<SendSmsResult> => OK),
     withSms = true,
-  }: { contact?: Partial<Contact>; smsProviderId?: number | null; send?: ISmsSender["send"]; withSms?: boolean } = {},
+    suppressions = fakeSuppressions(),
+  }: {
+    contact?: Partial<Contact>;
+    smsProviderId?: number | null;
+    send?: ISmsSender["send"];
+    withSms?: boolean;
+    suppressions?: ReturnType<typeof fakeSuppressions>;
+  } = {},
 ) {
   const nodes: Node[] = [
     { id: "t", type: "trigger", data: { event: "order_shipped" } },
@@ -125,6 +157,7 @@ function setup(
           projects: { findById: async () => ({ id: 1, smsProviderId }) as never },
           providers: { findById: async (id: number) => (id === provider.id ? provider : null) },
           messageLogs,
+          suppressions,
           senderFor,
           statusCallbackFor: (_provider, url, id) => twilioStatusCallbackUrl(url, id),
         }
@@ -139,7 +172,7 @@ function setup(
           projectId: 1,
           event: { name: "order_shipped", payload: { order_id: "A-7" } },
         });
-  return { service, runs, steps, messageLogs, send, senderFor, sendTriggeredEmail, start };
+  return { service, runs, steps, messageLogs, suppressions, send, senderFor, sendTriggeredEmail, start };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -306,6 +339,94 @@ describe("SMS step", () => {
   });
 });
 
+describe("SMS step: opt-out and blocked numbers", () => {
+  it("skips a contact who opted out of SMS and goes on; an email unsubscribe is not an SMS opt-out", async () => {
+    const out = setup({ text: "hi" }, { contact: { smsOptedOut: true } });
+    await out.start();
+    await out.service.processStep(1, "sms", "https://app.test");
+    expect(out.send).not.toHaveBeenCalled();
+    expect(out.messageLogs.rows).toEqual([]);
+    expect(out.steps.get("1:sms")).toMatchObject({ status: "SKIPPED", result: { skipped: "sms_opted_out" } });
+    expect(out.runs.get(1)).toMatchObject({ status: "RUNNING", currentNodeId: "end" });
+
+    const emailOnly = setup({ text: "hi" }, { contact: { unsubscribed: true } });
+    await emailOnly.start();
+    await emailOnly.service.processStep(1, "sms", "https://app.test");
+    expect(emailOnly.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips a number the provider refuses, with the reason it was blocked for", async () => {
+    for (const [reason, skipped] of [["OPT_OUT", "sms_opted_out"], ["INVALID", "sms_invalid_number"]] as const) {
+      const { service, steps, send, runs, start } = setup({ text: "hi" }, { suppressions: fakeSuppressions([{ phone: PHONE, reason }]) });
+      await start();
+      await service.processStep(1, "sms", "https://app.test");
+      expect(send, reason).not.toHaveBeenCalled();
+      expect(steps.get("1:sms"), reason).toMatchObject({ status: "SKIPPED", result: { skipped } });
+      expect(runs.get(1)).toMatchObject({ status: "RUNNING", currentNodeId: "end" });
+    }
+  });
+
+  it("a lifecycle run is not ended by an SMS block: its emails still go out", async () => {
+    const { service, runs, start } = setup({ text: "hi" }, { contact: { smsOptedOut: true } });
+    await start();
+    await service.processStep(1, "sms", "https://app.test");
+    expect(runs.get(1)!.status).toBe("RUNNING");
+  });
+
+  it("blocks the number when the provider says the recipient opted out, and skips instead of failing", async () => {
+    const send = vi.fn(async (): Promise<SendSmsResult> => ({
+      success: false, error: "Attempt to send to unsubscribed recipient (21610)", permanent: true, block: "OPT_OUT", raw: { code: 21610 },
+    }));
+    const { service, runs, steps, messageLogs, suppressions, start } = setup({ text: "hi" }, { send });
+    await start();
+    await service.processStep(1, "sms", "https://app.test");
+    expect(suppressions.add).toHaveBeenCalledWith({
+      projectId: 1, phone: PHONE, reason: "OPT_OUT", detail: "Attempt to send to unsubscribed recipient (21610)",
+    });
+    expect(messageLogs.rows[0]).toMatchObject({ status: "FAILED", error: "Attempt to send to unsubscribed recipient (21610)" });
+    expect(steps.get("1:sms")).toMatchObject({ status: "SKIPPED", result: { skipped: "sms_opted_out", messageLogId: 1 } });
+    expect(runs.get(1)).toMatchObject({ status: "RUNNING", currentNodeId: "end" });
+  });
+
+  it("blocks a number the provider calls invalid; a refusal for another reason blocks nothing", async () => {
+    const invalid = vi.fn(async (): Promise<SendSmsResult> => ({ success: false, error: "not a mobile number (21614)", permanent: true, block: "INVALID" }));
+    const a = setup({ text: "hi" }, { send: invalid });
+    await a.start();
+    await a.service.processStep(1, "sms", "https://app.test");
+    expect(a.suppressions.rows.get(PHONE)).toBe("INVALID");
+    expect(a.steps.get("1:sms")).toMatchObject({ status: "SKIPPED", result: { skipped: "sms_invalid_number" } });
+
+    const other = vi.fn(async (): Promise<SendSmsResult> => ({ success: false, error: "Permission to send an SMS has not been enabled (21408)", permanent: true }));
+    const b = setup({ text: "hi" }, { send: other });
+    await b.start();
+    await b.service.processStep(1, "sms", "https://app.test");
+    expect(b.suppressions.add).not.toHaveBeenCalled();
+    expect(b.runs.get(1)).toMatchObject({ status: "FAILED" });
+  });
+
+  it("the next automation does not ask the provider about a blocked number again", async () => {
+    const suppressions = fakeSuppressions();
+    const send = vi.fn(async (): Promise<SendSmsResult> => ({ success: false, error: "opted out (21610)", permanent: true, block: "OPT_OUT" }));
+    const first = setup({ text: "hi" }, { send, suppressions });
+    await first.start();
+    await first.service.processStep(1, "sms", "https://app.test");
+    const second = setup({ text: "again" }, { send, suppressions });
+    await second.start();
+    await second.service.processStep(1, "sms", "https://app.test");
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("twilioBlock", () => {
+  it("opt-out and invalid-number codes block; codes that can mean a phone switched off do not", () => {
+    expect(twilioBlock(21610)).toBe("OPT_OUT");
+    expect(twilioBlock("30630")).toBe("OPT_OUT");
+    expect(twilioBlock(21211)).toBe("INVALID");
+    expect(twilioBlock("21614")).toBe("INVALID");
+    for (const code of [30003, 30005, 30006, 30007, 21408, 20003, undefined, null, ""]) expect(twilioBlock(code), String(code)).toBeUndefined();
+  });
+});
+
 describe("validateSmsStep", () => {
   it("needs a text within the limit", () => {
     expect(validateSmsStep({ text: "hi" })).toEqual([]);
@@ -431,8 +552,17 @@ describe("TwilioSender", () => {
       success: false,
       error: "The 'To' number is not a valid phone number (21211)",
       permanent: true,
+      // Not a number that gets SMS: the caller blocks it.
+      block: "INVALID",
       raw: { code: 21211, more_info: "https://www.twilio.com/docs/errors/21211", status: 400 },
     });
+  });
+
+  it("says when a refusal is an opt-out: the caller blocks the number", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ code: 21610, message: "Attempt to send to unsubscribed recipient", status: 400 }, 400)));
+    expect(await sender().send({ to: PHONE, text: "hi" })).toMatchObject({ success: false, permanent: true, block: "OPT_OUT" });
+    vi.stubGlobal("fetch", vi.fn(async () => json({ code: 21408, message: "Permission to send an SMS has not been enabled", status: 400 }, 400)));
+    expect(await sender().send({ to: PHONE, text: "hi" })).not.toHaveProperty("block");
   });
 
   it("a 5xx, a 429 and no answer at all may pass on a retry", async () => {
@@ -542,17 +672,22 @@ describe("SmsStatusService: Twilio status callbacks", () => {
   });
 
   async function setupStatus(row: Partial<MessageLog> = {}) {
+    const suppressions = fakeSuppressions();
     const messageLogs = fakeMessageLogs();
     await messageLogs.createOnce({ projectId: 1, channel: "sms", recipient: PHONE, providerId: 4 }, "wf-1-sms");
     Object.assign(messageLogs.rows[0], { status: "SENT", providerMessageId: "SM1", ...row });
     const findById = vi.fn(async (id: number) => messageLogs.rows.find((r) => r.id === id) ?? null);
     const logger = quiet();
     const service = new SmsStatusService(
-      { messageLogs: { findById, record: messageLogs.record }, providers: { findById: async (id) => (id === 4 ? provider : null) } },
+      {
+        messageLogs: { findById, record: messageLogs.record },
+        providers: { findById: async (id) => (id === 4 ? provider : null) },
+        suppressions,
+      },
       APP,
       logger,
     );
-    return { service, messageLogs, logger };
+    return { service, messageLogs, suppressions, logger };
   }
 
   it("a signed delivered report moves the row to DELIVERED", async () => {
@@ -574,6 +709,25 @@ describe("SmsStatusService: Twilio status callbacks", () => {
       const fields = { MessageSid: "SM1", MessageStatus, ErrorCode: "30003" };
       await service.handleTwilio(body(fields), await signed(fields), URL_31);
       expect(messageLogs.rows[0], MessageStatus).toMatchObject({ status: "FAILED", error: "Twilio error 30003" });
+    }
+  });
+
+  it("a report that the recipient opted out, or that the number is not one, blocks the number", async () => {
+    for (const [ErrorCode, reason] of [["30630", "OPT_OUT"], ["21610", "OPT_OUT"], ["21614", "INVALID"]] as const) {
+      const { service, suppressions } = await setupStatus();
+      const fields = { MessageSid: "SM1", MessageStatus: "undelivered", ErrorCode };
+      await service.handleTwilio(body(fields), await signed(fields), URL_31);
+      expect(suppressions.add, ErrorCode).toHaveBeenCalledWith({ projectId: 1, phone: PHONE, reason, detail: `Twilio error ${ErrorCode}` });
+    }
+    // An unreachable phone may be reachable tomorrow; a delivered message blocks nothing.
+    const harmless: Array<Record<string, string>> = [
+      { MessageSid: "SM1", MessageStatus: "undelivered", ErrorCode: "30003" },
+      { MessageSid: "SM1", MessageStatus: "delivered" },
+    ];
+    for (const fields of harmless) {
+      const { service, suppressions } = await setupStatus();
+      await service.handleTwilio(body(fields), await signed(fields), URL_31);
+      expect(suppressions.add).not.toHaveBeenCalled();
     }
   });
 

@@ -11,6 +11,7 @@ import type {
   MessageChannel,
   MessageLog,
   NewMessageLog,
+  PhoneSuppression,
   LinkStat,
   SavedRow,
   TimeSeriesData,
@@ -129,6 +130,16 @@ export interface IMailer {
   verify?(): Promise<KeyCheck>;
 }
 
+/** Phone numbers a project must not text (`phone_suppressions`). */
+export interface IPhoneSuppressionRepository {
+  find(projectId: number, phone: string): Promise<PhoneSuppression | null>;
+  /** Blocks the number; a number already blocked takes the new reason. */
+  add(data: Pick<PhoneSuppression, "projectId" | "phone" | "reason"> & { detail?: string | null }): Promise<PhoneSuppression>;
+  /** Unblocks the number (only a block of `reason`, when given). True when there was one. */
+  remove(projectId: number, phone: string, reason?: PhoneSuppression["reason"]): Promise<boolean>;
+  findByProject(projectId: number): Promise<PhoneSuppression[]>;
+}
+
 /** One SMS to send. */
 export interface SendSmsOptions {
   /** The recipient's phone in E.164. */
@@ -156,6 +167,12 @@ export type SendSmsResult =
       error: string;
       /** A retry cannot change it (a bad number, a refused sender): the step fails at once. */
       permanent: boolean;
+      /**
+       * The provider refuses this number for good: the recipient opted out,
+       * or it is not a number that gets SMS. The number is then blocked in
+       * the project and later SMS steps skip it.
+       */
+      block?: PhoneSuppression["reason"];
       raw?: Record<string, unknown>;
     };
 
