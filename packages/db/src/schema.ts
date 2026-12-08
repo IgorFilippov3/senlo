@@ -526,6 +526,58 @@ export const triggeredSendLogs = pgTable(
  *   three times.
  * Rows from before this table existed come from `pnpm db:backfill-stats`.
  */
+/**
+ * The send log of messages that are not email: one row per SMS (later, any
+ * other channel to the contact). Email stays in `triggered_send_logs`, with
+ * its campaign and the daily statistics; nothing here feeds them.
+ */
+export const messageLogs = pgTable(
+  "message_logs",
+  {
+    id: serial("id").primaryKey(),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    /** `MessageChannel`: `sms` today. */
+    channel: text("channel").notNull(),
+    /** Null once the contact is deleted; the row stays for the log. */
+    contactId: integer("contact_id").references(() => contacts.id, { onDelete: "set null" }),
+    /** Where it went: the phone number in E.164, as it was at the send. */
+    recipient: text("recipient").notNull(),
+    /** `MessageLog["status"]`: PENDING, SENT, DELIVERED, FAILED. */
+    status: text("status").notNull(),
+    /** The provider it went through; null once that provider is deleted. */
+    providerId: integer("provider_id").references(() => emailProviders.id, { onDelete: "set null" }),
+    providerMessageId: text("provider_message_id"),
+    error: text("error"),
+    /** How many SMS parts the provider billed, when it says. */
+    segments: integer("segments"),
+    /** The provider's raw answers (`<provider>_response`, `<provider>_event`); never the message text. */
+    data: jsonb("data"),
+    /** `wf-<run>-<step>`: a redelivered job reuses the row instead of sending again. */
+    dedupeKey: text("dedupe_key").unique("message_logs_dedupe_key_unq"),
+    /** The automation run that sent it, and the step in it. */
+    workflowExecutionId: integer("workflow_execution_id"),
+    nodeId: text("node_id"),
+    /** Sent by a test run: kept out of the frequency cap. */
+    isTest: boolean("is_test").notNull().default(false),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    // How a status webhook finds the message it reports on.
+    providerMessageIdx: index("message_logs_provider_message_id_idx").on(t.providerMessageId),
+    // A project's log (newest first) and the retention delete.
+    projectSentIdx: index("message_logs_project_sent_at_idx").on(t.projectId, t.sentAt.desc()),
+    // The messages of a run, for its timeline.
+    executionIdx: index("message_logs_workflow_execution_id_idx").on(t.workflowExecutionId),
+    // The frequency cap: automation messages to a recipient lately.
+    recipientSentIdx: index("message_logs_recipient_sent_at_auto_idx")
+      .on(t.projectId, t.recipient, t.sentAt)
+      .where(sql`${t.workflowExecutionId} IS NOT NULL`),
+  }),
+);
+
 export const campaignDailyStats = pgTable(
   "campaign_daily_stats",
   {

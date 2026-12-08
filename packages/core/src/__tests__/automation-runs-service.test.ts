@@ -6,7 +6,7 @@ import { principalFromApiKey } from "../api-principal";
 import { ServiceHooks } from "../hooks";
 import { AutomationRunsService } from "../services/automationRunsService";
 import { fakeExecutions } from "./fakes/executions";
-import type { TestSandbox } from "../ports";
+import type { IMessageLogRepository, TestSandbox } from "../ports";
 
 const projects = {
   findById: async (id: number) =>
@@ -16,6 +16,7 @@ const projects = {
 function setup(
   draft = { nodes: [{ id: "t", workflowId: 10, type: "trigger", data: { event: "signed_up" } }], edges: [] as never[] },
   sandbox?: TestSandbox,
+  messageLogs?: Pick<IMessageLogRepository, "listByExecution">,
 ) {
   const workflowRows = new Map<number, Partial<Workflow>>([
     [10, { id: 10, projectId: 1, name: "Onboarding", status: "DRAFT", settings: {} }],
@@ -46,7 +47,7 @@ function setup(
     findById: async (id: string) => (id === "alice" ? ({ id, email: "Alice@x.io" } as never) : null),
   });
   const service = new AutomationRunsService(
-    { workflows: workflows as never, executions, contacts: contacts as never, projects },
+    { workflows: workflows as never, executions, contacts: contacts as never, projects, messageLogs },
     automation,
     guard,
     hooks as unknown as ServiceHooks,
@@ -79,6 +80,30 @@ describe("AutomationRunsService", () => {
     expect(runs.get(1)).toMatchObject({ status: "CANCELLED", exitReason: "cancelled_user" });
     seed({ id: 2, workflowId: 20 });
     await expect(service.cancelRun("alice", 2)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("shows what the run sent by SMS, with the status the log has now", async () => {
+    const { service, seed } = setup();
+    seed({ id: 1, workflowId: 10 });
+    // A host without the message log: the timeline has no such list.
+    expect((await service.getRun("alice", 1)).messages).toBeUndefined();
+
+    const sentAt = new Date("2026-12-08T10:00:00Z");
+    const listByExecution = vi.fn(async () => [
+      {
+        id: 31, projectId: 1, channel: "sms" as const, recipient: "+14155552671", status: "DELIVERED" as const,
+        nodeId: "sms1", workflowExecutionId: 1, segments: 2, error: null, isTest: false, sentAt, updatedAt: sentAt,
+        // Never sent to a browser.
+        data: { twilio_response: { sid: "SM1" } }, providerMessageId: "SM1", providerId: 4, contactId: 3,
+      },
+    ]);
+    const withLog = setup(undefined, undefined, { listByExecution });
+    withLog.seed({ id: 1, workflowId: 10 });
+    const detail = await withLog.service.getRun("alice", 1);
+    expect(listByExecution).toHaveBeenCalledWith(1);
+    expect(detail.messages).toEqual([
+      { id: 31, nodeId: "sms1", channel: "sms", recipient: "+14155552671", status: "DELIVERED", error: null, segments: 2, sentAt },
+    ]);
   });
 
   it("finds a contact's history by email", async () => {

@@ -12,6 +12,7 @@ import {
   campaignEvents,
   campaigns,
   contactEvents,
+  messageLogs,
   projects,
   triggeredSendLogs,
 } from "../schema";
@@ -81,6 +82,24 @@ export class LogRetentionRepository implements ILogRetentionRepository {
         SELECT id FROM ${contactEvents}
         WHERE project_id = ${projectId}
           AND created_at < ${before.toISOString()}::timestamptz
+        LIMIT ${limit}
+      )
+    `);
+    return affected(result);
+  }
+
+  async deleteMessageLogs(
+    projectId: number,
+    { before, keepPendingSince, limit }: { before: Date; keepPendingSince: Date; limit: number },
+  ): Promise<number> {
+    // Picked through `(project_id, sent_at)`.
+    const result = await this.db.execute(sql`
+      DELETE FROM ${messageLogs}
+      WHERE id IN (
+        SELECT id FROM ${messageLogs}
+        WHERE project_id = ${projectId}
+          AND sent_at < ${before.toISOString()}::timestamptz
+          AND NOT (status = 'PENDING' AND sent_at >= ${keepPendingSince.toISOString()}::timestamptz)
         LIMIT ${limit}
       )
     `);

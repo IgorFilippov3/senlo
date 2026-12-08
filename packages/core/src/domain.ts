@@ -281,6 +281,12 @@ export interface WorkflowRunDetail {
   steps: WorkflowStepExecution[];
   /** The graph of the version the run executes, to name and order its steps. */
   graph: WorkflowGraphSnapshot | null;
+  /**
+   * What the run sent on channels other than email (SMS), with the status
+   * as it is now: a step row only knows the message was handed over. Of
+   * every pass of the run; absent from a host without the message log.
+   */
+  messages?: WorkflowRunMessage[];
 }
 
 export interface WorkflowStepExecution {
@@ -406,6 +412,60 @@ export interface TriggeredSendLog {
   data?: Record<string, any> | null;
   /** The automation run that sent it; null for API and campaign sends. */
   workflowExecutionId?: number | null;
+  sentAt: Date;
+}
+
+/** Channels whose sends are logged in `message_logs`: everything to the contact that is not email. */
+export type MessageChannel = "sms";
+
+/**
+ * One message to a contact on a channel that is not email (an SMS). Email
+ * has `TriggeredSendLog`, with its campaign and statistics.
+ */
+export interface MessageLog {
+  id: number;
+  projectId: number;
+  channel: MessageChannel;
+  /** Null once the contact is deleted. */
+  contactId?: number | null;
+  /** Where it went: a phone number in E.164. */
+  recipient: string;
+  /**
+   * PENDING: the row exists, the provider has not answered yet. SENT: the
+   * provider accepted it. DELIVERED / FAILED: what the provider reported
+   * later, or a refusal at the send.
+   */
+  status: "PENDING" | "SENT" | "DELIVERED" | "FAILED";
+  /** The provider it went through; null once that provider is deleted. */
+  providerId?: number | null;
+  providerMessageId?: string | null;
+  error?: string | null;
+  /** SMS parts billed, when the provider says. */
+  segments?: number | null;
+  /** The provider's raw answers; never the message text. */
+  data?: Record<string, unknown> | null;
+  /** The automation run that sent it, and the step in it. */
+  workflowExecutionId?: number | null;
+  nodeId?: string | null;
+  /** Sent by a test run. */
+  isTest: boolean;
+  sentAt: Date;
+  updatedAt: Date;
+}
+
+/** What a new log row needs; the rest has defaults (`status` PENDING, `isTest` false). */
+export type NewMessageLog = Pick<MessageLog, "projectId" | "channel" | "recipient"> &
+  Partial<Omit<MessageLog, "id" | "projectId" | "channel" | "recipient" | "sentAt" | "updatedAt">>;
+
+/** A run's message as its timeline shows it. */
+export interface WorkflowRunMessage {
+  id: number;
+  nodeId: string | null;
+  channel: MessageChannel;
+  recipient: string;
+  status: MessageLog["status"];
+  error: string | null;
+  segments: number | null;
   sentAt: Date;
 }
 

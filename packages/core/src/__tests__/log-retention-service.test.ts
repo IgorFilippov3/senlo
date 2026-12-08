@@ -16,6 +16,7 @@ function fakeRepo(rows: Record<number, number>, { backfilled = true } = {}) {
   const logs = { ...rows };
   const events = { ...rows };
   const contactEvents = { ...rows };
+  const messageLogs = { ...rows };
   const repo = {
     isStatsBackfilled: vi.fn(async () => backfilled),
     listProjectIds: vi.fn(async () => Object.keys(rows).map(Number)),
@@ -35,8 +36,13 @@ function fakeRepo(rows: Record<number, number>, { backfilled = true } = {}) {
       contactEvents[projectId] -= n;
       return n;
     }),
+    deleteMessageLogs: vi.fn(async (projectId: number, { limit }: { limit: number }) => {
+      const n = Math.min(limit, messageLogs[projectId] ?? 0);
+      messageLogs[projectId] -= n;
+      return n;
+    }),
   } satisfies ILogRetentionRepository;
-  return { repo, logs, events, contactEvents };
+  return { repo, logs, events, contactEvents, messageLogs };
 }
 
 const service = (repo: ILogRetentionRepository, retention?: RetentionPolicy, batchSize = 10) =>
@@ -111,5 +117,31 @@ describe("LogRetentionService", () => {
     expect(result).toMatchObject({ sendLogs: 3, projects: 1 });
     expect(logs).toEqual({ 1: 0, 2: 3, 3: 3, 4: 3 });
     expect(logger.error).toHaveBeenCalledWith("Retention policy failed", { projectId: 2, error: "plan lookup down" });
+  });
+
+  it("cleans the message log (SMS) like the delivery log, with the same PENDING grace", async () => {
+    const { repo, messageLogs } = fakeRepo({ 1: 25 });
+
+    const result = await service(repo, fixedLogRetention(7)).run();
+
+    expect(result.messageLogs).toBe(25);
+    expect(messageLogs[1]).toBe(0);
+    expect(repo.deleteMessageLogs).toHaveBeenCalledTimes(3);
+    expect(repo.deleteMessageLogs).toHaveBeenCalledWith(1, {
+      before: new Date(NOW.getTime() - 7 * DAY),
+      keepPendingSince: new Date(NOW.getTime() - PENDING_GRACE_DAYS * DAY),
+      limit: 10,
+    });
+  });
+
+  it("cleans the message log before the statistics backfill too: it has no counters to wait for", async () => {
+    const { repo } = fakeRepo({ 1: 5 }, { backfilled: false });
+    expect(await service(repo, fixedLogRetention(1)).run()).toMatchObject({ status: "not_backfilled", sendLogs: 0, messageLogs: 5 });
+  });
+
+  it("works with a repository from before the message log", async () => {
+    const { repo } = fakeRepo({ 1: 5 });
+    const { deleteMessageLogs: _dropped, ...older } = repo;
+    expect(await service(older, fixedLogRetention(1)).run()).toMatchObject({ status: "done", sendLogs: 5, messageLogs: 0 });
   });
 });

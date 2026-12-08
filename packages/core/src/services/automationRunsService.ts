@@ -16,6 +16,7 @@ import { NotFoundError, NotPublishableError, RecipientNotAllowedError, Validatio
 import { auditActor, isApiCaller, type Caller } from "../caller";
 import type {
   ContactRepository,
+  IMessageLogRepository,
   IProjectRepository,
   IWorkflowExecutionRepository,
   IWorkflowRepository,
@@ -55,6 +56,8 @@ export interface AutomationRunsRepositories {
   executions: IWorkflowExecutionRepository;
   contacts: Pick<ContactRepository, "findById" | "findByEmail" | "upsert">;
   projects: Pick<IProjectRepository, "findById">;
+  /** The run's SMS for its timeline; without it the timeline lists none. */
+  messageLogs?: Pick<IMessageLogRepository, "listByExecution">;
 }
 
 /**
@@ -120,10 +123,11 @@ export class AutomationRunsService {
   async getRun(caller: Caller, runId: number): Promise<WorkflowRunDetail> {
     const { run, workflow } = await this.requireRun(caller, runId, "read");
     const generation = run.generation ?? 0;
-    const [steps, version, contact] = await Promise.all([
+    const [steps, version, contact, messages] = await Promise.all([
       this.repos.executions.getStepExecutions(run.id, generation),
       run.versionId ? this.repos.workflows.getVersion(run.versionId) : Promise.resolve(null),
       this.repos.contacts.findById(run.contactId),
+      this.repos.messageLogs?.listByExecution(run.id),
     ]);
     return {
       run: {
@@ -146,6 +150,21 @@ export class AutomationRunsService {
       },
       steps,
       graph: version?.graph ?? null,
+      // The log row, not the step row, knows what became of the message.
+      ...(messages
+        ? {
+            messages: messages.map((m) => ({
+              id: m.id,
+              nodeId: m.nodeId ?? null,
+              channel: m.channel,
+              recipient: m.recipient,
+              status: m.status,
+              error: m.error ?? null,
+              segments: m.segments ?? null,
+              sentAt: m.sentAt,
+            })),
+          }
+        : {}),
     };
   }
 

@@ -15,6 +15,7 @@ import { EmailTemplateRepository } from "./repositories/emailTemplateRepository"
 import { TemplateVersionRepository } from "./repositories/templateVersionRepository";
 import { ApiIdempotencyRepository } from "./repositories/apiIdempotencyRepository";
 import { LogRetentionRepository } from "./repositories/logRetentionRepository";
+import { MessageLogRepository } from "./repositories/messageLogRepository";
 import { ProjectRepository } from "./repositories/projectRepository";
 import { SavedRowRepository } from "./repositories/savedRowRepository";
 import { SuppressionRepository } from "./repositories/suppressionRepository";
@@ -42,6 +43,7 @@ export function createRepositories(db: Database, { secrets }: RepositoryOptions)
     dashboard: new DashboardRepository(db),
     executions: new WorkflowExecutionRepository(db),
     logRetention: new LogRetentionRepository(db),
+    messageLogs: new MessageLogRepository(db),
     projects: new ProjectRepository(db),
     providers: new EmailProviderRepository(db, secrets),
     savedRows: new SavedRowRepository(db),

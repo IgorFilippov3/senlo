@@ -28,6 +28,8 @@ export interface LogRetentionResult {
   events: number;
   /** Rows of the automation event log (`contact_events`). */
   contactEvents: number;
+  /** Rows of the message log (`message_logs`: SMS). */
+  messageLogs: number;
   dailyUniques: number;
   /** Projects with a retention that were cleaned. */
   projects: number;
@@ -42,8 +44,8 @@ export interface LogRetentionResult {
  *
  * No delivery log row or campaign event is deleted until the statistics
  * backfill has run: the rows it would count are the only copy of the history
- * before the counters existed. The event log has no counters, so it follows
- * the retention either way. The record of today's unique openers is pruned
+ * before the counters existed. The event log and the message log (SMS) have
+ * no counters, so they follow the retention either way. The record of today's unique openers is pruned
  * either way too: it is not history, only what makes today's unique count
  * exact.
  */
@@ -75,6 +77,7 @@ export class LogRetentionService {
     let sendLogs = 0;
     let events = 0;
     let contactEvents = 0;
+    let messageLogs = 0;
     let projects = 0;
 
     for (const projectId of await this.repo.listProjectIds()) {
@@ -94,27 +97,34 @@ export class LogRetentionService {
         : 0;
       const raw = backfilled ? await this.drain(() => this.repo.deleteEvents(projectId, { before, limit }), limit) : 0;
       const contact = await this.drain(() => this.repo.deleteContactEvents(projectId, { before, limit }), limit);
+      const deleteMessages = this.repo.deleteMessageLogs?.bind(this.repo);
+      const messages = deleteMessages
+        ? await this.drain(() => deleteMessages(projectId, { before, keepPendingSince, limit }), limit)
+        : 0;
       projects += 1;
       sendLogs += logs;
       events += raw;
       contactEvents += contact;
-      if (logs > 0 || raw > 0 || contact > 0) {
+      messageLogs += messages;
+      if (logs > 0 || raw > 0 || contact > 0 || messages > 0) {
         this.logger.info("Log retention: rows deleted", {
           projectId,
           retentionDays: days,
           sendLogs: logs,
           events: raw,
           contactEvents: contact,
+          messageLogs: messages,
         });
       }
     }
 
-    this.logger.info("Log retention done", { projects, sendLogs, events, contactEvents, dailyUniques });
+    this.logger.info("Log retention done", { projects, sendLogs, events, contactEvents, messageLogs, dailyUniques });
     return {
       status: backfilled ? "done" : "not_backfilled",
       sendLogs,
       events,
       contactEvents,
+      messageLogs,
       dailyUniques,
       projects,
     };

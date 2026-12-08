@@ -28,6 +28,7 @@ import type {
   IWorkflowExecutionRepository,
   IWorkflowRepository,
   ILogRetentionRepository,
+  IMessageLogRepository,
   TestSandbox,
 } from "./ports";
 import type { AutomationJobData, EmailJobData } from "./queue/types";
@@ -82,6 +83,12 @@ export interface Repositories {
    * retention job. `createRepositories` from `@senlo/db` provides it.
    */
   logRetention?: ILogRetentionRepository;
+  /**
+   * The send log of channels that are not email (SMS). Optional for the same
+   * reason; without it nothing can be sent on those channels and a run's
+   * timeline lists no messages. `createRepositories` provides it.
+   */
+  messageLogs?: IMessageLogRepository;
 }
 
 export interface ServiceQueues {

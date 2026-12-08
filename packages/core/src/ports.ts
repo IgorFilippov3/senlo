@@ -8,6 +8,9 @@ import type {
   CampaignEvent,
   EmailProvider,
   TriggeredSendLog,
+  MessageChannel,
+  MessageLog,
+  NewMessageLog,
   LinkStat,
   SavedRow,
   TimeSeriesData,
@@ -652,6 +655,32 @@ export interface IWorkflowExecutionRepository {
  * `limit` rows and returns how many it removed, so the job works in batches
  * and never holds one long transaction over a large table.
  */
+/** The send log of channels that are not email (`message_logs`). */
+export interface IMessageLogRepository {
+  create(data: NewMessageLog): Promise<MessageLog>;
+  /**
+   * Like `create`, once per `dedupeKey`: a second call with the key returns
+   * the first row (`created: false`), so a redelivered job does not send again.
+   */
+  createOnce(data: NewMessageLog, dedupeKey: string): Promise<{ log: MessageLog; created: boolean }>;
+  findById(id: number): Promise<MessageLog | null>;
+  findByDedupeKey(dedupeKey: string): Promise<MessageLog | null>;
+  /** How a provider's status webhook finds the message it reports on. */
+  findByProviderMessageId(providerMessageId: string): Promise<MessageLog | null>;
+  update(
+    id: number,
+    data: Partial<Pick<MessageLog, "status" | "providerId" | "providerMessageId" | "error" | "segments" | "data">>,
+  ): Promise<MessageLog | null>;
+  /** Every message of an automation run, oldest first. */
+  listByExecution(workflowExecutionId: number): Promise<MessageLog[]>;
+  /**
+   * Automation messages of the project to `recipient` at or after `since`,
+   * for a frequency cap: test runs and refused sends are not counted. All
+   * channels of this log unless `channel` is given.
+   */
+  countAutomationSends(projectId: number, recipient: string, since: Date, channel?: MessageChannel): Promise<number>;
+}
+
 export interface ILogRetentionRepository {
   /** Whether the daily statistics were backfilled (`pnpm db:backfill-stats`); nothing is deleted before. */
   isStatsBackfilled(): Promise<boolean>;
@@ -672,4 +701,13 @@ export interface ILogRetentionRepository {
   deleteDailyUniques(options: { beforeDay: string; limit: number }): Promise<number>;
   /** Events of the project's contacts (`contact_events`) stored before `before`. */
   deleteContactEvents(projectId: number, options: { before: Date; limit: number }): Promise<number>;
+  /**
+   * Rows of the project's message log (`message_logs`: SMS) sent before
+   * `before`; a PENDING row at or after `keepPendingSince` stays, as for
+   * email. Optional: a repository from before the message log has none.
+   */
+  deleteMessageLogs?(
+    projectId: number,
+    options: { before: Date; keepPendingSince: Date; limit: number },
+  ): Promise<number>;
 }

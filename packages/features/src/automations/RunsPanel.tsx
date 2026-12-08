@@ -5,7 +5,7 @@
 "use client";
 
 import React, { useState } from "react";
-import type { WorkflowRunDetail, WorkflowRunSummary, WorkflowStepExecution } from "@senlo/core";
+import type { WorkflowRunDetail, WorkflowRunMessage, WorkflowRunSummary, WorkflowStepExecution } from "@senlo/core";
 import { Badge, Button, Dialog, Input, Textarea } from "@senlo/ui";
 import { ChevronLeft, FlaskConical, XCircle } from "lucide-react";
 import type { RunsFilter } from "../data/actions";
@@ -79,6 +79,38 @@ function RunRow({ run, onOpen, showWorkflow }: { run: WorkflowRunSummary; onOpen
   );
 }
 
+const MESSAGE_CHANNELS: Record<string, string> = { sms: "SMS" };
+const MESSAGE_STATUSES: Record<string, string> = {
+  PENDING: "sending",
+  SENT: "sent",
+  DELIVERED: "delivered",
+  FAILED: "failed",
+};
+
+/**
+ * What became of a step's message, in a line: "SMS to +14155552671: delivered".
+ * The status is the log's, as it is now; the step row only knows the message
+ * was handed to the provider.
+ */
+export function messageNote(message: WorkflowRunMessage): string {
+  const channel = MESSAGE_CHANNELS[message.channel] ?? message.channel;
+  const status = MESSAGE_STATUSES[message.status] ?? message.status.toLowerCase();
+  const parts = message.segments && message.segments > 1 ? `, ${message.segments} parts` : "";
+  const why = message.status === "FAILED" && message.error ? ` (${message.error})` : "";
+  return `${channel} to ${message.recipient}: ${status}${parts}${why}`;
+}
+
+/**
+ * The step's message in this pass of the run: the last one of its node. A
+ * restarted run has the earlier passes' messages too; a step shows its own.
+ */
+export function messageOfStep(
+  messages: WorkflowRunMessage[] | undefined,
+  step: Pick<WorkflowStepExecution, "nodeId">,
+): WorkflowRunMessage | undefined {
+  return (messages ?? []).filter((m) => m.nodeId === step.nodeId).at(-1);
+}
+
 /** What a step did, in a line: the branch, why it was skipped, its error, its HTTP status. */
 function stepNote(step: WorkflowStepExecution): string | null {
   const result = (step.result ?? {}) as Record<string, unknown>;
@@ -103,7 +135,7 @@ export function RunTimeline({ runId, onBack }: { runId: number; onBack?: () => v
   if (isLoading) return <div className="h-48 bg-gray-100 rounded-lg animate-pulse" />;
   if (error || !data) return <p className="text-sm text-red-600">{error?.message ?? "Run not found"}</p>;
 
-  const { run, steps, graph } = data as WorkflowRunDetail;
+  const { run, steps, graph, messages } = data as WorkflowRunDetail;
   const node = (id: string) => graph?.nodes.find((n) => n.id === id);
   const waiting = run.status === "RUNNING" && run.waitingEvent;
 
@@ -146,7 +178,8 @@ export function RunTimeline({ runId, onBack }: { runId: number; onBack?: () => v
       <ol className="space-y-2">
         {steps.map((step) => {
           const n = node(step.nodeId);
-          const note = stepNote(step);
+          const message = messageOfStep(messages, step);
+          const note = [stepNote(step), message ? messageNote(message) : null].filter(Boolean).join(" · ") || null;
           return (
             <li key={step.id} className="flex gap-3 border border-gray-200 rounded-lg px-3 py-2">
               <div className="flex-1 min-w-0">
