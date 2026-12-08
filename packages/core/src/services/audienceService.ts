@@ -34,6 +34,8 @@ export class AudienceService {
       projectId: number;
       email: string;
       name?: string | null;
+      /** E.164, already validated; `null` clears the number of a known address. */
+      phone?: string | null;
       locale?: string | null;
       meta?: Record<string, any> | null;
     },

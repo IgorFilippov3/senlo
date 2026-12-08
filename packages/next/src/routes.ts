@@ -356,12 +356,13 @@ export function createSenloRoutes(host: SenloHost) {
     /** `POST /api/events`: the universal trigger. */
     events: {
       POST: apiRoute("send", "Event", "Event processed via API", async (projectId, body, req) => {
-        const { event, contact, duplicate } = await services().events.ingest(projectId, body, {
+        const { event, contact, duplicate, warnings } = await services().events.ingest(projectId, body, {
           idempotencyKey: req.headers.get("idempotency-key"),
         });
         // A repeated idempotency key answers like the first request did.
         return {
-          response: NextResponse.json({ success: true, data: contact }),
+          // `warnings`: what was accepted but not applied (a phone that is not E.164).
+          response: NextResponse.json({ success: true, data: contact, ...(warnings?.length ? { warnings } : {}) }),
           log: duplicate ? { event: event.event, duplicate } : { event: event.event },
         };
       }),

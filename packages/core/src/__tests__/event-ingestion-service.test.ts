@@ -26,8 +26,8 @@ function fakes(seed: Contact[] = [], seen: ContactEvent[] = []) {
     ),
   };
   const audience = {
-    createContact: vi.fn(async (d: { projectId: number; email: string; name?: string | null; locale?: string | null; meta?: Record<string, unknown> | null }) => {
-      const c = contact({ id: 50, projectId: d.projectId, email: d.email, name: d.name ?? null, locale: d.locale ?? null, meta: d.meta ?? null });
+    createContact: vi.fn(async (d: { projectId: number; email: string; name?: string | null; phone?: string | null; locale?: string | null; meta?: Record<string, unknown> | null }) => {
+      const c = contact({ id: 50, projectId: d.projectId, email: d.email, name: d.name ?? null, phone: d.phone ?? null, locale: d.locale ?? null, meta: d.meta ?? null });
       rows.set(`${c.projectId}:${c.email}`, c);
       return c;
     }),
@@ -76,7 +76,7 @@ describe("EventIngestionService.ingest", () => {
       idempotencyKey: "k1",
     });
     expect(audience.createContact).toHaveBeenCalledWith(
-      { projectId: 1, email: "bob@x.co", name: "Bob", locale: undefined, meta: { plan: "pro" } },
+      { projectId: 1, email: "bob@x.co", name: "Bob", phone: undefined, locale: undefined, meta: { plan: "pro" } },
       { payload: { source: "landing" }, idempotencyKey: "k1" },
     );
     expect(c.id).toBe(50);
@@ -168,5 +168,73 @@ describe("EventIngestionService.ingest", () => {
     automation.handleEvent.mockResolvedValueOnce({ event: null, duplicate: true });
     const r = await service.ingest(1, { event: "x", email: "bob@x.co", idempotencyKey: "k1" });
     expect(r.duplicate).toBe(true);
+  });
+});
+
+describe("EventIngestionService.ingest: phone", () => {
+  it("a new contact gets the number in E.164, from contact_added and from a custom event", async () => {
+    const a = fakes();
+    const added = await a.service.ingest(1, { event: "contact_added", email: "bob@x.co", phone: "+1 (415) 555-2671" });
+    expect(a.audience.createContact).toHaveBeenCalledWith(
+      expect.objectContaining({ email: "bob@x.co", phone: "+14155552671" }),
+      expect.anything(),
+    );
+    expect(added.contact.phone).toBe("+14155552671");
+    expect(added.warnings).toEqual([]);
+
+    const b = fakes();
+    const custom = await b.service.ingest(1, { event: "signed_up", email: "bob@x.co", phone: "+380501234567" });
+    expect(b.audience.createContact).toHaveBeenCalledWith(expect.objectContaining({ phone: "+380501234567" }));
+    expect(custom.contact.phone).toBe("+380501234567");
+  });
+
+  it("a known contact's number is set by any event that carries one, and cleared by null", async () => {
+    for (const event of ["contact_updated", "order_paid"]) {
+      const { service, contacts } = fakes([contact({ id: 7 })]);
+      const set = await service.ingest(1, { event, email: "bob@x.co", phone: "+14155552671" });
+      expect(set.contact.phone, event).toBe("+14155552671");
+      expect(contacts.update.mock.calls[0][1], event).toMatchObject({ phone: "+14155552671" });
+      const cleared = await service.ingest(1, { event, email: "bob@x.co", phone: null });
+      expect(cleared.contact.phone, event).toBeNull();
+    }
+
+    const { service } = fakes([contact({ id: 7, meta: { tags: ["a"] } })]);
+    const tagged = await service.ingest(1, { event: "tag_added", email: "bob@x.co", phone: "+14155552671", payload: { tags: ["b"] } });
+    expect(tagged.contact).toMatchObject({ phone: "+14155552671", meta: { tags: ["a", "b"] } });
+  });
+
+  it("an event without a phone leaves the stored number and writes nothing for it", async () => {
+    const { service, contacts } = fakes([contact({ id: 7, phone: "+14155552671" })]);
+    const { contact: same } = await service.ingest(1, { event: "order_paid", email: "bob@x.co" });
+    expect(contacts.update).not.toHaveBeenCalled();
+    expect(same.phone).toBe("+14155552671");
+
+    const { contact: renamed } = await service.ingest(1, { event: "contact_updated", email: "bob@x.co", name: "B" });
+    expect(contacts.update.mock.calls[0][1]).not.toHaveProperty("phone");
+    expect(renamed.phone).toBe("+14155552671");
+  });
+
+  it("a phone that is not a number never fails the event: it is skipped with a warning", async () => {
+    for (const phone of ["555-2671", "4155552671", 14155552671, { n: 1 }]) {
+      const { service, automation } = fakes([contact({ id: 7, phone: "+14155552671" })]);
+      const result = await service.ingest(1, { event: "order_paid", email: "bob@x.co", name: "B", phone, payload: { total: 5 } });
+      expect(result.warnings, String(phone)).toEqual([expect.stringMatching(/^phone was not saved/)]);
+      // The rest of the contact is saved, the stored number stays, the event is dispatched.
+      expect(result.contact).toMatchObject({ name: "B", phone: "+14155552671" });
+      expect(automation.handleEvent).toHaveBeenCalledWith(expect.objectContaining({ name: "order_paid", payload: { total: 5 } }));
+    }
+
+    const { service, audience } = fakes();
+    const created = await service.ingest(1, { event: "contact_added", email: "new@x.co", phone: "nope" });
+    expect(audience.createContact).toHaveBeenCalledWith(expect.objectContaining({ email: "new@x.co", phone: undefined }), expect.anything());
+    expect(created.warnings).toHaveLength(1);
+  });
+
+  it("a repeated idempotency key answers with the same warning and changes nothing", async () => {
+    const seen = [{ id: 1, projectId: 1, contactId: 7, name: "order_paid", idempotencyKey: "k1" } as ContactEvent];
+    const { service, contacts } = fakes([contact({ id: 7 })], seen);
+    const result = await service.ingest(1, { event: "order_paid", email: "bob@x.co", phone: "555", idempotencyKey: "k1" });
+    expect(result).toMatchObject({ duplicate: true, warnings: [expect.stringMatching(/^phone was not saved/)] });
+    expect(contacts.update).not.toHaveBeenCalled();
   });
 });

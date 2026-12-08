@@ -40,6 +40,7 @@ await fetch("https://senlo.io/api/events", {
 | `event` | string | yes | A system event (below) or any name of your own: lowercase letters, digits and `_ . : -`, starting with a letter or digit, 64 characters at most. `trial_started`, `invoice.paid`, `billing:failed`. |
 | `email` | string | yes | Identifies the contact in this workspace. |
 | `name` | string | no | The contact's name. |
+| `phone` | string or null | no | The contact's phone number in E.164: a `+`, the country code and the number, 7 to 15 digits (`+14155552671`). Spaces, hyphens and parentheses are dropped. `null` clears it. See [Phone numbers](#phone-numbers). |
 | `locale` | string | no | The contact's locale; automations send the template for it. |
 | `metadata` | object | no | **Contact attributes.** Merged into the contact's `meta`; not part of the event. |
 | `payload` | object | no | **The event's own data**, at most 32 KB of JSON. Emails of the automation it starts read it as `{{event.*}}`. Not stored on the contact. |
@@ -54,9 +55,9 @@ Three names are system events with a side effect on the contact. Any other name 
 | Event | Contact must exist | Effect on the contact |
 | --- | --- | --- |
 | `contact_added` | no | Creates it. For an existing address: updates `name`, replaces `meta` with `metadata` if sent. |
-| `contact_updated` | yes | Updates `name` and `locale`, merges `metadata` into `meta`. |
+| `contact_updated` | yes | Updates `name`, `phone` and `locale`, merges `metadata` into `meta`. |
 | `tag_added` | yes | Adds `payload.tags` (required, a non-empty array of strings) to its tags, without duplicates. |
-| any other name | no | Creates it if new (which also fires `contact_added`); otherwise updates `name` and `locale` and merges `metadata`. |
+| any other name | no | Creates it if new (which also fires `contact_added`); otherwise updates `name`, `phone` and `locale` and merges `metadata`. |
 
 Then the event is stored in the contact's event history, and every **active** [automation](../concepts/triggers-and-automations.mdx) whose trigger listens for that exact name starts a run for the contact, unless one is already running for them. An automation on `tag_added` can be limited to one tag; it then starts only when `payload.tags` contains it.
 
@@ -72,6 +73,7 @@ Events are kept as long as the workspace keeps its delivery log (see data retent
     "projectId": 4,
     "email": "ada@example.com",
     "name": "Ada",
+    "phone": "+14155552671",
     "locale": "en",
     "meta": { "plan": "pro" },
     "unsubscribed": false,
@@ -82,6 +84,20 @@ Events are kept as long as the workspace keeps its delivery log (see data retent
 ```
 
 `data` is the contact after the event. `projectId` is the workspace id.
+
+## Phone numbers
+
+A contact is identified by its email; `phone` is one more field of it. It is stored in E.164, so send it with a `+` and the country code. A number without them is not guessed.
+
+A `phone` that is not a number never fails the request. The event is processed, the rest of the contact is saved, the stored number stays as it was, and the answer says so:
+
+```json
+{
+  "success": true,
+  "data": { "id": 31, "email": "ada@example.com", "phone": null },
+  "warnings": ["phone was not saved. Use the E.164 format: a + and the country code, 7 to 15 digits (for example +14155552671)."]
+}
+```
 
 ## Idempotency
 

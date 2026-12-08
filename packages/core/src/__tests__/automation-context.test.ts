@@ -66,7 +66,7 @@ describe("run context", () => {
       to: "ann@x.io",
       data: {
         first_name: "Ann",
-        contact: { first_name: "Ann", email: "ann@x.io", name: "Ann", locale: "de" },
+        contact: { first_name: "Ann", email: "ann@x.io", name: "Ann", phone: null, locale: "de" },
         event: { total: 42 },
         steps: {},
       },
@@ -99,6 +99,7 @@ describe("run context", () => {
     expect(JSON.parse(init.body as string)).toEqual({
       email: "ann@x.io",
       name: "Ann",
+      phone: null,
       locale: "de",
       metadata: { first_name: "Ann" },
       meta: { first_name: "Ann" },

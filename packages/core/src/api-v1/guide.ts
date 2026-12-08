@@ -22,7 +22,7 @@ extendZodWithOpenApi(z);
  */
 
 /** Bumped when the guide changes in a way a client may want to notice. */
-export const API_GUIDE_VERSION = 9;
+export const API_GUIDE_VERSION = 10;
 
 export const AUTOMATION_STEP_TYPES: Array<{ type: string; summary: string; data: string }> = [
   {
@@ -52,8 +52,8 @@ export const AUTOMATION_STEP_TYPES: Array<{ type: string; summary: string; data:
   },
   {
     type: "update_contact",
-    summary: "Writes attributes on the contact; tags are added to the existing ones.",
-    data: '{ updates: { plan: "pro", tags: ["trial"] } }',
+    summary: "Writes attributes on the contact; tags are added to the existing ones. `phone` sets the contact's number (E.164, null clears it).",
+    data: '{ updates: { plan: "pro", tags: ["trial"], phone?: "+14155552671" } }',
   },
   {
     type: "http_request",
@@ -202,7 +202,7 @@ ${DESIGN_DOCUMENT_FORMAT}
 ## Variables and merge tags
 
 - \`{{userName}}\`: a variable of the template's trigger. Use plain names (letters, digits, underscores) and list each one in the trigger's \`variablesSchema\` with a sample value. The user's code passes the real values in \`data\`. The same name in an automation email reads the contact's attribute.
-- \`{{contact.email}}\`, \`{{contact.name}}\`, \`{{contact.<attribute>}}\` such as \`{{contact.first_name}}\`: the recipient. In an automation email they come from the contact by themselves. In a send from code they come from \`to\` and \`data\`: \`{{contact.first_name}}\` reads \`data.first_name\`.
+- \`{{contact.email}}\`, \`{{contact.name}}\`, \`{{contact.phone}}\`, \`{{contact.<attribute>}}\` such as \`{{contact.first_name}}\`: the recipient. In an automation email they come from the contact by themselves. In a send from code they come from \`to\` and \`data\`: \`{{contact.first_name}}\` reads \`data.first_name\`.
 - \`{{project.name}}\`: the workspace's name.
 - \`{{unsubscribeUrl}}\`: the unsubscribe link, for marketing (lifecycle) mail.
 - In automation emails also \`{{event.<field>}}\` (the payload of the event that started the run) and \`{{steps.<nodeId>.<path>}}\` (the output of an earlier step, such as an HTTP request's body).
@@ -238,7 +238,7 @@ When the user pastes an HTML email to bring into Senlo, do not send the HTML: re
 
 ## Events
 
-An automation starts on an event the user's code sends (\`POST /api/events\`). Three names are Senlo's own and change the contact too: \`contact_added\` (Senlo also fires it whenever a contact is created), \`contact_updated\` and \`tag_added\`. \`GET /api/v1/events\` lists the events this workspace gets: each name, how many came, when the last one did, and the top-level fields of its payload. Take event names and fields from there, or from the user's code. A name not on the list has never come: do not invent one. Ask the user what their code sends, or agree on a new name and give them the code that sends it. The same goes for fields (\`{{event.reason}}\`) and their values (\`"too_expensive"\`). The list covers the workspace's log retention.
+An automation starts on an event the user's code sends (\`POST /api/events\`). Three names are Senlo's own and change the contact too: \`contact_added\` (Senlo also fires it whenever a contact is created), \`contact_updated\` and \`tag_added\`. Any event may carry the contact's \`name\`, \`locale\`, \`metadata\` (attributes) and \`phone\` (E.164 such as \`+14155552671\`; a number in another form is not saved and the answer lists it under \`warnings\`, the event still goes through). \`GET /api/v1/events\` lists the events this workspace gets: each name, how many came, when the last one did, and the top-level fields of its payload. Take event names and fields from there, or from the user's code. A name not on the list has never come: do not invent one. Ask the user what their code sends, or agree on a new name and give them the code that sends it. The same goes for fields (\`{{event.reason}}\`) and their values (\`"too_expensive"\`). The list covers the workspace's log retention.
 
 ## Automations
 

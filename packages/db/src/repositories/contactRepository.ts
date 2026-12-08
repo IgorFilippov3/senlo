@@ -31,6 +31,7 @@ export class ContactRepository extends BaseRepository<
       projectId: row.projectId,
       email: row.email,
       name: row.name,
+      phone: row.phone,
       meta: row.meta as Record<string, any> | null,
       unsubscribed: row.unsubscribed,
       unsubscribedAt: row.unsubscribedAt,
@@ -70,13 +71,14 @@ export class ContactRepository extends BaseRepository<
 
   /**
    * Create a new contact.
-   * @param data - Contact data including projectId, email, and optional name/meta
+   * @param data - Contact data including projectId, email, and optional name/phone/meta
    * @returns The created contact
    */
   async create(data: {
     projectId: number;
     email: string;
     name?: string | null;
+    phone?: string | null;
     meta?: Record<string, any> | null;
   }): Promise<Contact> {
     const [row] = await this.db
@@ -92,6 +94,8 @@ export class ContactRepository extends BaseRepository<
 
   /**
    * Insert or update a contact. Updates name/meta if contact already exists.
+   * `phone` (E.164, already validated by the caller): absent keeps the stored
+   * number, `null` clears it.
    * @param data - Contact data
    * @returns The upserted contact
    */
@@ -99,6 +103,7 @@ export class ContactRepository extends BaseRepository<
     projectId: number;
     email: string;
     name?: string | null;
+    phone?: string | null;
     meta?: Record<string, any> | null;
   }): Promise<Contact> {
     const [row] = await this.db
@@ -111,6 +116,7 @@ export class ContactRepository extends BaseRepository<
         target: [contacts.projectId, contacts.email],
         set: {
           name: data.name ?? sql`${contacts.name}`,
+          phone: data.phone === undefined ? sql`${contacts.phone}` : data.phone,
           meta: data.meta ?? sql`${contacts.meta}`,
         },
       })

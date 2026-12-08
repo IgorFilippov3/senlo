@@ -37,7 +37,7 @@ An **automation** is a workflow drawn in the automation builder. It starts with 
 | **Wait** | Waits a number of minutes, hours or days, or **until a date** read from the trigger event or the contact, with an offset ("3 days before `trial_ends_at`"). |
 | **Condition** | Takes the **yes** or **no** branch. **Rules** check the contact, the trigger event, the contact's history and earlier emails without any code of yours; **Call my API** posts the contact and the trigger `event` (`{ name, payload }`) to your URL, and a `200` means **yes**. Your endpoint's answer is kept as the step's output (`{{steps.<id>.body.*}}`). |
 | **Wait for event** | Waits until the contact does an event (**yes**) or a time passes (**no**). If they already did it since the run started, it takes **yes** at once. The event's `payload` is this step's output for later rules. |
-| **Update contact** | Merges fields into the contact's metadata (tags are added, not replaced). |
+| **Update contact** | Merges fields into the contact's metadata (tags are added, not replaced). `phone` sets the contact's number (E.164). |
 | **HTTP request** | Calls a URL of yours (a webhook, your CRM): method, headers, a JSON body with merge tags (`{{contact.email}}`, `{{event.total}}`, `{{steps.<id>.body.*}}`), a timeout (10 seconds by default, 30 at most). A `2xx` answer goes on; its status and JSON body (up to 64 KB, a longer one is cut and flagged) are the step's output for later steps: `{ status, body }`. Other answers fail the step. Header values are stored encrypted and never shown again in the builder. |
 | **Slack message** | Posts a message to a channel of your own Slack through an incoming webhook: an alert for your team ("a trial ends tomorrow", "a big order came in"), not a message to the contact, so unsubscribes and sending limits do not apply. Create the webhook in your Slack app, paste its URL (it must start with `https://hooks.slack.com/`) and write the text, up to 4,000 characters, with Slack formatting (`*bold*`, `<https://example.com|link>`) and merge tags. Values filled from merge tags are escaped, so an event's text cannot mention `@channel` or forge a link. The URL is stored encrypted and never shown again. A revoked webhook or an archived channel fails the step. |
 | **Exit** | Ends the run. |
@@ -59,7 +59,7 @@ A trigger can also have **filters** ("Only when"): rules on the contact or the e
 
 | Rule on | Checks | Example |
 | --- | --- | --- |
-| Contact | A field (`email`, `name`, `locale`, `unsubscribed`, `tags`) or an attribute from `metadata` | `plan` is `pro`; `tags` contains `beta` |
+| Contact | A field (`email`, `name`, `phone`, `locale`, `unsubscribed`, `tags`) or an attribute from `metadata` | `plan` is `pro`; `tags` contains `beta` |
 | Trigger event | A field of the event's `payload` (dots for nested ones: `order.total`) | `reason` is `too_expensive` |
 | Contact history | Whether the contact sent an event, ever or in the last N days | did not do `project_created` in the last 3 days |
 | Email | Whether the email of an earlier email step was opened or clicked | Welcome email was not opened |

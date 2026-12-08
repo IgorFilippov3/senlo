@@ -72,6 +72,19 @@ describe("events and triggered", () => {
     expect(logger.info).toHaveBeenCalledWith("Event processed via API", { event: "signup", projectId: 7 });
   });
 
+  it("answers with the warnings of an event that was accepted in part, and without the field otherwise", async () => {
+    const warnings = ["phone was not saved. Use the E.164 format."];
+    const ingest = vi.fn(async () => ({ event: { event: "signup" }, contact: { email: "a@b.c" }, duplicate: false, warnings }));
+    const { routes } = fakeHost({ events: { ingest } });
+    const response = await routes.events.POST(post("/api/events", { event: "signup", phone: "555" }, bearer));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ success: true, data: { email: "a@b.c" }, warnings });
+
+    ingest.mockResolvedValueOnce({ event: { event: "signup" }, contact: { email: "a@b.c" }, duplicate: false, warnings: [] });
+    const clean = await routes.events.POST(post("/api/events", { event: "signup" }, bearer));
+    expect(await clean.json()).toEqual({ success: true, data: { email: "a@b.c" } });
+  });
+
   it("passes the Idempotency-Key header and answers a repeat with 200", async () => {
     const ingest = vi.fn(async () => ({ event: { event: "signup" }, contact: { email: "a@b.c" }, duplicate: true }));
     const { routes, logger } = fakeHost({ events: { ingest } });

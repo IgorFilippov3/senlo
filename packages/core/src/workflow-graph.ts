@@ -13,6 +13,7 @@ import { isValidEventName } from "./workflow-events";
 import { validateConditionGroup } from "./workflow-conditions";
 import { validateHttpStep } from "./workflow-http";
 import { validateSlackStep } from "./workflow-slack";
+import { PHONE_FORMAT_HINT, readPhoneField } from "./phone";
 
 export type GraphNodeRef = {
   id: string;
@@ -360,6 +361,13 @@ export function validateWorkflowGraph(
 
     if (node.type === "send_slack" && node.data !== undefined) {
       reasons.push(...validateSlackStep(node.data));
+    }
+
+    if (node.type === "update_contact") {
+      const updates = node.data?.updates as { phone?: unknown } | null | undefined;
+      if (updates && typeof updates === "object" && readPhoneField(updates.phone).warning) {
+        reasons.push(`An Update contact step has a phone that is not a number. ${PHONE_FORMAT_HINT}.`);
+      }
     }
 
     if (node.type === "delay" && node.data?.mode === "until") {

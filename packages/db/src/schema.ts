@@ -202,6 +202,8 @@ export const contacts = pgTable(
       .references(() => projects.id, { onDelete: "cascade" }),
     email: text("email").notNull(),
     name: text("name"),
+    /** E.164 (`+14155552671`), for channels that go to a number. The contact is still identified by its email. */
+    phone: text("phone"),
     locale: text("locale").default("en"),
     meta: jsonb("meta"),
     unsubscribed: boolean("unsubscribed").notNull().default(false),

@@ -143,7 +143,7 @@ paths:
         | Event | Contact must exist | What it does |
         | --- | --- | --- |
         | `contact_added` | no | Creates the contact, or updates `name` and replaces `metadata` of an existing one. |
-        | `contact_updated` | yes | Updates `name` and `locale`, merges `metadata` into the contact's metadata. |
+        | `contact_updated` | yes | Updates `name`, `phone` and `locale`, merges `metadata` into the contact's metadata. |
         | `tag_added` | yes | Adds `payload.tags` to the contact's tags, without duplicates. |
         | any other name | no, created if missing | A custom event. Merges `metadata` into an existing contact. |
 
@@ -207,6 +207,13 @@ paths:
                     const: true
                   data:
                     $ref: "#/components/schemas/Contact"
+                  warnings:
+                    type: array
+                    items:
+                      type: string
+                    description: |
+                      Present only when something was accepted but not applied:
+                      a `phone` that is not an E.164 number is not saved.
         "400":
           description: |
             The body failed validation: `email` missing or invalid, a malformed
@@ -831,6 +838,13 @@ components:
           format: email
         name:
           type: string
+        phone:
+          type: [string, "null"]
+          description: |
+            The contact's number in E.164 (`+14155552671`); spaces, hyphens and
+            parentheses are dropped. `null` clears it. A value that is not a
+            number is not saved and is reported in `warnings`; the event is
+            still processed.
         locale:
           type: string
           description: The contact's locale. Automations send the trigger's template for it.
@@ -863,6 +877,9 @@ components:
           format: email
         name:
           type: [string, "null"]
+        phone:
+          type: [string, "null"]
+          description: The contact's number in E.164, or null.
         locale:
           type: [string, "null"]
         meta:

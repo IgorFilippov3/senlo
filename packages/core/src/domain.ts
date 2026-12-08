@@ -38,6 +38,8 @@ export interface Contact {
   projectId: number;
   email: string;
   name?: string | null;
+  /** E.164, or null: the number an SMS step sends to. */
+  phone?: string | null;
   locale?: string | null;
   meta?: Record<string, unknown> | null;
   unsubscribed: boolean;

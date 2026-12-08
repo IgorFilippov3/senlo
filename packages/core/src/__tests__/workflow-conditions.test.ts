@@ -77,6 +77,23 @@ describe("evaluateConditions", () => {
     expect(check([{ source: "step", nodeId: "ghost", path: "body.plan", operator: "not_exists" }])).toBe(true);
   });
 
+  it("reads the contact's phone: the field, not an attribute of that name", () => {
+    const has = (phone: string | null, meta: Record<string, unknown> = {}) =>
+      evaluateConditions(
+        { op: "and", rules: [{ source: "contact", path: "phone", operator: "exists" }] },
+        snapshot({ contact: { email: "ann@x.io", phone, meta } }),
+      );
+    expect(has("+14155552671")).toBe(true);
+    expect(has(null)).toBe(false);
+    expect(has(null, { phone: "555" })).toBe(false);
+    expect(
+      evaluateConditions(
+        { op: "and", rules: [{ source: "contact", path: "phone", operator: "contains", value: "+1415" }] },
+        snapshot({ contact: { email: "ann@x.io", phone: "+14155552671" } }),
+      ),
+    ).toBe(true);
+  });
+
   it("combines with and / or, nested one level", () => {
     const yes = { source: "event" as const, path: "amount", operator: "gt" as const, value: 10 };
     const no = { source: "event" as const, path: "amount", operator: "lt" as const, value: 10 };

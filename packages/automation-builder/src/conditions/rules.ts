@@ -50,7 +50,7 @@ export const EMAIL_STATE_LABELS = {
 } as const;
 
 /** Contact fields that are not attributes. */
-export const CONTACT_FIELDS = ["email", "name", "locale", "unsubscribed", "tags"] as const;
+export const CONTACT_FIELDS = ["email", "name", "phone", "locale", "unsubscribed", "tags"] as const;
 
 export function emptyGroup(): ConditionGroup {
   return { op: "and", rules: [] };

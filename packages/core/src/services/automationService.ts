@@ -41,6 +41,7 @@ import { consoleLogger, type Logger } from "../logger";
 import { allowAllOutbound, fetchWithPolicy, OutboundRefusedError, type OutboundPolicy } from "../outbound";
 import { AppError, NotFoundError, QuotaExceededError, RetryableStepError, ValidationError } from "../errors";
 import { parseInput } from "../validation";
+import { readPhoneField } from "../phone";
 import { z } from "zod";
 import type { StepAttempt, StepContext, StepHandler, StepOutcome } from "../workflow-steps";
 import {
@@ -991,6 +992,7 @@ export class AutomationService {
         body: JSON.stringify({
           email: contact.email,
           name: contact.name,
+          phone: contact.phone ?? null,
           locale: contact.locale ?? null,
           metadata: contact.meta,
           meta: contact.meta,
@@ -1140,9 +1142,9 @@ export class AutomationService {
       updatedMeta.tags = newTags;
     }
 
-    // Merge other fields into meta
+    // Merge other fields into meta. `phone` is a column of its own, not an attribute.
     for (const [key, value] of Object.entries(updates)) {
-      if (key === "tags") continue;
+      if (key === "tags" || key === "phone") continue;
       updatedMeta[key] = value;
     }
 
@@ -1154,6 +1156,17 @@ export class AutomationService {
     // If updates contains basic fields like name, update them directly
     if (updates.name) updateData.name = updates.name;
     if (updates.locale) updateData.locale = updates.locale;
+
+    // A number that is not E.164 is left out and the rest is written, as the
+    // events API does; go-live already refused a fixed bad one.
+    const { phone, warning } = readPhoneField(updates.phone);
+    if (phone !== undefined) updateData.phone = phone;
+    if (warning) {
+      this.logger.warn("Update contact step: phone skipped, not E.164", {
+        executionId: execution.id,
+        contactId: contact.id,
+      });
+    }
 
     await this.contactRepo.update(contact.id, updateData);
   }
@@ -1262,6 +1275,7 @@ export class AutomationService {
     return {
       email: contact.email,
       name: contact.name ?? null,
+      phone: contact.phone ?? null,
       locale: contact.locale ?? null,
       unsubscribed: Boolean((contact as { unsubscribed?: boolean }).unsubscribed),
       meta: (contact.meta as Record<string, unknown> | null) ?? {},

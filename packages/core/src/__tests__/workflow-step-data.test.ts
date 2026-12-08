@@ -19,7 +19,7 @@ describe("buildStepData", () => {
     expect(data).toEqual({
       first_name: "Ann",
       plan: "free",
-      contact: { first_name: "Ann", plan: "free", email: "ann@x.io", name: "Ann", locale: "en" },
+      contact: { first_name: "Ann", plan: "free", email: "ann@x.io", name: "Ann", phone: null, locale: "en" },
       event: context.event.payload,
       steps: context.steps,
     });
@@ -34,10 +34,18 @@ describe("buildStepData", () => {
 
   it("works without meta or event", () => {
     expect(buildStepData({ email: "a@b.c", name: null, locale: null, meta: null }, { steps: {} })).toEqual({
-      contact: { email: "a@b.c", name: null, locale: null },
+      contact: { email: "a@b.c", name: null, phone: null, locale: null },
       event: {},
       steps: {},
     });
+  });
+
+  it("has the contact's phone, which an attribute of the same name cannot override", () => {
+    const data = buildStepData({ ...contact, phone: "+14155552671", meta: { phone: "555" } }, { steps: {} });
+    expect(data.contact.phone).toBe("+14155552671");
+    expect(replaceMergeTags("Call {{contact.phone}}", renderData(data), undefined, { escape: false })).toBe(
+      "Call +14155552671",
+    );
   });
 
   it("resolves dotted merge tags: event, steps, contact and flat attributes", () => {

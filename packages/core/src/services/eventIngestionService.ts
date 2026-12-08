@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { Contact } from "../domain";
 import { NotFoundError } from "../errors";
 import type { ContactRepository, IContactEventRepository } from "../ports";
+import { readPhoneField } from "../phone";
 import { parseInput } from "../validation";
 import {
   EVENT_NAME_PATTERN,
@@ -32,6 +33,12 @@ export const EventRequestSchema = z
       ),
     email: z.string().trim().min(1, "Email is required").email(),
     name: z.string().optional(),
+    /**
+     * The contact's number in E.164; `null` clears it. Not validated here on
+     * purpose: a bad number is skipped with a warning (`readPhoneField`), the
+     * event still goes through.
+     */
+    phone: z.unknown().optional(),
     locale: z.string().optional(),
     /** Contact attributes, merged into the contact. Never part of the event. */
     metadata: z.record(z.unknown()).optional(),
@@ -67,6 +74,8 @@ export interface IngestResult {
   contact: Contact;
   /** The idempotency key was seen before: nothing was changed or dispatched. */
   duplicate: boolean;
+  /** What was accepted but not applied (a `phone` that is not a number). Empty when all went in. */
+  warnings: string[];
 }
 
 type Meta = Record<string, unknown>;
@@ -105,35 +114,43 @@ export class EventIngestionService {
         ? { ...rawBody, idempotencyKey: options.idempotencyKey }
         : rawBody;
     const event = parseInput(EventRequestSchema, body);
+    // Read before the idempotency check, so a retry answers like the first request did.
+    const { phone, warning } = readPhoneField(event.phone);
+    const warnings = warning ? [warning] : [];
 
     if (event.idempotencyKey) {
       const seen = await this.events.findByIdempotencyKey(projectId, event.idempotencyKey);
       if (seen) {
         const contact = await this.contacts.findById(seen.contactId);
         if (!contact) throw new NotFoundError("Contact");
-        return { event, contact, duplicate: true };
+        return { event, contact, duplicate: true, warnings };
       }
     }
 
-    const { contact, duplicate } = await this.apply(projectId, event);
-    return { event, contact, duplicate };
+    const { contact, duplicate } = await this.apply(projectId, event, phone);
+    return { event, contact, duplicate, warnings };
   }
 
-  private async apply(projectId: number, req: EventRequest): Promise<{ contact: Contact; duplicate: boolean }> {
+  /** `phone`: the request's number as `readPhoneField` read it (undefined: leave the stored one). */
+  private async apply(
+    projectId: number,
+    req: EventRequest,
+    phone: string | null | undefined,
+  ): Promise<{ contact: Contact; duplicate: boolean }> {
     const payload = req.payload ?? {};
 
     switch (req.event) {
       case "contact_added": {
         // The audience service fires `contact_added` itself, for every source.
         const contact = await this.audience.createContact(
-          { projectId, email: req.email, name: req.name, locale: req.locale, meta: req.metadata },
+          { projectId, email: req.email, name: req.name, phone, locale: req.locale, meta: req.metadata },
           { payload, idempotencyKey: req.idempotencyKey },
         );
         return { contact, duplicate: false };
       }
 
       case "contact_updated": {
-        const contact = await this.mergeAttributes(await this.requireContact(projectId, req.email), req);
+        const contact = await this.mergeAttributes(await this.requireContact(projectId, req.email), req, phone);
         return this.dispatch(projectId, contact, req, payload);
       }
 
@@ -142,7 +159,7 @@ export class EventIngestionService {
         const current = metaOf(existing);
         const currentTags = Array.isArray(current.tags) ? current.tags : [];
         const tags = (payload.tags as string[]).map((t) => t.trim());
-        const contact = await this.mergeAttributes(existing, req, {
+        const contact = await this.mergeAttributes(existing, req, phone, {
           tags: Array.from(new Set([...currentTags, ...tags])),
         });
         return this.dispatch(projectId, contact, req, { ...payload, tags });
@@ -153,11 +170,12 @@ export class EventIngestionService {
         // `contact_added` for it first), otherwise its attributes are merged.
         const known = await this.contacts.findByEmail(projectId, req.email);
         const contact = known
-          ? await this.mergeAttributes(known, req)
+          ? await this.mergeAttributes(known, req, phone)
           : await this.audience.createContact({
               projectId,
               email: req.email,
               name: req.name,
+              phone,
               locale: req.locale,
               meta: req.metadata,
             });
@@ -166,11 +184,19 @@ export class EventIngestionService {
     }
   }
 
-  /** `name`, `locale` and `metadata` (plus `extra` attributes) onto the contact; no write when nothing changes. */
-  private async mergeAttributes(contact: Contact, req: EventRequest, extra?: Meta): Promise<Contact> {
-    if (req.name === undefined && req.locale === undefined && !req.metadata && !extra) return contact;
+  /** `name`, `phone`, `locale` and `metadata` (plus `extra` attributes) onto the contact; no write when nothing changes. */
+  private async mergeAttributes(
+    contact: Contact,
+    req: EventRequest,
+    phone: string | null | undefined,
+    extra?: Meta,
+  ): Promise<Contact> {
+    if (req.name === undefined && phone === undefined && req.locale === undefined && !req.metadata && !extra) {
+      return contact;
+    }
     const updated = await this.contacts.update(contact.id, {
       name: req.name,
+      ...(phone !== undefined ? { phone } : {}),
       locale: req.locale,
       meta: { ...metaOf(contact), ...req.metadata, ...extra },
     });

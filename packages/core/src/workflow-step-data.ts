@@ -17,14 +17,14 @@ export interface StepData extends Record<string, unknown> {
  * - the contact's attributes at the top level (`{{first_name}}`), the same
  *   flat shape `POST /api/triggered` sends its `data` in, so one template
  *   works from the API and from an automation;
- * - `contact`: email, name, locale and the attributes (`{{contact.email}}`);
+ * - `contact`: email, name, phone, locale and the attributes (`{{contact.email}}`);
  * - `event`: the trigger event's payload (`{{event.total}}`);
  * - `steps`: step outputs by node id (`{{steps.<nodeId>.body.plan}}`).
  *
  * The three namespaces win over an attribute with the same name.
  */
 export function buildStepData(
-  contact: Pick<Contact, "email" | "name" | "locale" | "meta">,
+  contact: Pick<Contact, "email" | "name" | "phone" | "locale" | "meta">,
   context: ExecutionContext,
 ): StepData {
   const meta = (contact.meta as Record<string, unknown> | null | undefined) ?? {};
@@ -34,6 +34,7 @@ export function buildStepData(
       ...meta,
       email: contact.email,
       name: contact.name ?? null,
+      phone: contact.phone ?? null,
       locale: contact.locale ?? null,
     },
     event: context.event?.payload ?? {},

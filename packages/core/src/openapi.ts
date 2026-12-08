@@ -51,6 +51,11 @@ export const openApiSpec = {
           projectId: { type: "number" },
           email: { type: "string", format: "email" },
           name: { type: "string", nullable: true },
+          phone: {
+            type: "string",
+            nullable: true,
+            description: "The contact's number in E.164 (`+14155552671`), or null.",
+          },
           locale: { type: "string", nullable: true },
           meta: {
             type: "object",
@@ -261,13 +266,17 @@ export const openApiSpec = {
           "| Event | Contact must exist | What it does |",
           "| --- | --- | --- |",
           "| `contact_added` | no — it is created | Creates the contact (or updates a known address). |",
-          "| `contact_updated` | **yes** | Updates `name`, `locale`, merges `metadata` into the contact. |",
+          "| `contact_updated` | **yes** | Updates `name`, `phone`, `locale`, merges `metadata` into the contact. |",
           "| `tag_added` | **yes** | Adds `payload.tags` to the contact's tags, de-duplicated. |",
           "| any other name | no — created if missing | A custom event. |",
           "",
           "`metadata` is contact attributes: merged into the contact's `meta`, so earlier keys",
           "survive unless you overwrite them. `payload` is the event's own data: emails read it",
           "as `{{event.*}}`; it is not stored on the contact.",
+          "",
+          "`phone` is the contact's number in E.164 (`+14155552671`; spaces, hyphens and",
+          "parentheses are dropped). A number in another form is not saved: the event is still",
+          "processed and the answer carries a `warnings` array. `null` clears the number.",
           "",
           "Send an `Idempotency-Key` header (or `idempotencyKey` in the body) to make a retry",
           "safe: a key the project has already used returns `200` with the contact and",
@@ -298,6 +307,12 @@ export const openApiSpec = {
                   },
                   email: { type: "string", format: "email" },
                   name: { type: "string" },
+                  phone: {
+                    type: "string",
+                    nullable: true,
+                    description:
+                      "The contact's number in E.164 (e.g. `+14155552671`). `null` clears it. A value that is not a number is skipped and reported in `warnings`.",
+                  },
                   locale: {
                     type: "string",
                     description:
@@ -360,6 +375,12 @@ export const openApiSpec = {
                   properties: {
                     success: { type: "boolean" },
                     data: { $ref: "#/components/schemas/Contact" },
+                    warnings: {
+                      type: "array",
+                      items: { type: "string" },
+                      description:
+                        "Present only when something was accepted but not applied: a `phone` that is not an E.164 number is not saved.",
+                    },
                   },
                 },
               },

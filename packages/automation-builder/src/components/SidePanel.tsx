@@ -142,7 +142,8 @@ export const SidePanel = ({ triggers = [], onDelete }: Props) => {
               />
               <p className="text-[10px] text-gray-400 mt-1">
                 Enter field/value pairs to update on the contact. Use "tags"
-                array to append tags.
+                array to append tags. "phone" sets the contact's number
+                (E.164, e.g. "+14155552671").
               </p>
             </FormField>
             <FormField>
