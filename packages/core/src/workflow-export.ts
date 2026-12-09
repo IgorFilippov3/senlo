@@ -18,6 +18,7 @@
  */
 
 import { z } from "zod";
+import { webhookStepOf } from "./workflow-webhook-steps";
 import type { WorkflowGraphSnapshot, WorkflowSettings } from "./domain";
 
 export const WORKFLOW_EXPORT_FORMAT = "senlo.workflow";
@@ -128,12 +129,12 @@ function exportData(
         .map((h) => ({ name: h.name as string })),
     };
   }
-  if (type === "send_slack") return withoutSlackWebhook(data);
+  if (webhookStepOf(type)) return withoutWebhook(data);
   return data;
 }
 
-/** A Slack step without its webhook URL: the URL is a secret and never leaves the instance. */
-function withoutSlackWebhook(data: Record<string, unknown>): Record<string, unknown> {
+/** A Slack or Discord step without its webhook URL: the URL is a secret and never leaves the instance. */
+function withoutWebhook(data: Record<string, unknown>): Record<string, unknown> {
   const { webhookUrl: _clear, webhookSealed: _sealed, ...rest } = data;
   return rest;
 }
@@ -161,22 +162,32 @@ export function exportSecretHeaders(exp: Pick<WorkflowExport, "nodes">): Array<{
 }
 
 /**
- * The Slack message steps of an export that come without a webhook URL (an
- * export never carries one; a file written by hand or by an agent may):
- * theirs must be entered after the import.
+ * The webhook steps (Slack, Discord) of an export that come without a
+ * webhook URL (an export never carries one; a file written by hand or by an
+ * agent may): theirs must be entered after the import. `label` names the
+ * kind of step ("Slack message").
  */
+export function exportWebhookSteps(exp: Pick<WorkflowExport, "nodes">): Array<{ nodeId: string; label: string }> {
+  const steps: Array<{ nodeId: string; label: string }> = [];
+  for (const node of exp.nodes) {
+    const kind = webhookStepOf(node.type);
+    if (!kind) continue;
+    const url = node.data.webhookUrl;
+    if (typeof url !== "string" || url.trim() === "") steps.push({ nodeId: node.id, label: kind.label });
+  }
+  return steps;
+}
+
+/** The Slack message steps of an export that come without a webhook URL (see `exportWebhookSteps`). */
 export function exportSlackSteps(exp: Pick<WorkflowExport, "nodes">): string[] {
-  return exp.nodes
-    .filter((node) => node.type === "send_slack")
-    .filter((node) => typeof node.data.webhookUrl !== "string" || node.data.webhookUrl.trim() === "")
-    .map((node) => node.id);
+  return exportWebhookSteps({ nodes: exp.nodes.filter((node) => node.type === "send_slack") }).map((s) => s.nodeId);
 }
 
 /**
  * The export as a builder graph for a new workflow: fresh node and edge ids
  * (from `newId`), references to them rewritten, each email step's
  * `emailRef` replaced by the trigger `emails` maps it to (none leaves the
- * step to choose an email), and header values and sealed Slack webhook URLs
+ * step to choose an email), and header values and sealed Slack and Discord webhook URLs
  * dropped.
  */
 export function instantiateWorkflowExport(
@@ -204,7 +215,7 @@ export function instantiateWorkflowExport(
           .map((h) => ({ name: h.name as string })),
       };
     }
-    if (node.type === "send_slack") {
+    if (webhookStepOf(node.type)) {
       // A clear URL may come in (an agent got it from the user): the service
       // seals it on save. A sealed token of another instance is of no use.
       const { webhookSealed: _sealed, ...rest } = data;

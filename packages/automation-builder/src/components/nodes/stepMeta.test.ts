@@ -44,6 +44,26 @@ describe("Slack message step card", () => {
   });
 });
 
+describe("Discord message step card", () => {
+  const summary = (data: Record<string, unknown>) => STEP_META.send_discord.summary(data, { triggers: [] });
+
+  it("asks for what is missing, then shows the message; never the URL", () => {
+    expect(summary({ text: "hi" })).toEqual({ text: "Set the webhook URL", incomplete: true });
+    expect(summary({ webhookSealed: "tok", text: " " })).toEqual({ text: "Write the message", incomplete: true });
+    expect(summary({ webhookSealed: "tok", text: "**{{contact.email}}**\nupgraded" })).toEqual({
+      text: "**{{contact.email}}** upgraded",
+    });
+    const url = ["https:", "", "discord.com", "api", "webhooks", "1", "secret"].join("/");
+    expect(JSON.stringify(summary({ webhookUrl: url, text: "hi" }))).not.toContain("secret");
+    expect(STEP_META.send_discord.kind).toBe("Discord message");
+  });
+
+  it("can be added and inserted", () => {
+    expect(ADDABLE_TYPES).toContain("send_discord");
+    expect(INSERTABLE_TYPES).toContain("send_discord");
+  });
+});
+
 describe("Send SMS step card", () => {
   const summary = (data: Record<string, unknown>) => STEP_META.send_sms.summary(data, { triggers: [] });
 

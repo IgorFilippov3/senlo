@@ -180,6 +180,7 @@ function collect(
       }
       case "http_request":
       case "send_slack":
+      case "send_discord":
       case "send_sms":
       case "update_contact":
         tags(JSON.stringify(data), step(n));

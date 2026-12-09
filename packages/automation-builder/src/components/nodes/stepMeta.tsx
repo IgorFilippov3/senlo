@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Clock, Globe, Hourglass, LogOut, Mail, MessageSquare, Smartphone, Split, UserCog, Zap } from "lucide-react";
+import { Clock, Globe, Hourglass, LogOut, Mail, MessageSquare, MessagesSquare, Smartphone, Split, UserCog, Zap } from "lucide-react";
 import type { BuilderTrigger } from "../BuilderContext";
 import { countRules, describeGroup, describeUntil } from "../../conditions/rules";
 
@@ -25,6 +25,18 @@ const EVENT_LABELS: Record<string, string> = {
   contact_updated: "Contact updated",
   tag_added: "Tag added",
 };
+
+/** The card's line of a step that posts to a chat through a webhook (Slack, Discord). */
+function webhookMessageSummary(data: Data): StepSummary {
+  if (data.label) return { text: data.label };
+  const hasUrl =
+    (typeof data.webhookSealed === "string" && data.webhookSealed !== "") ||
+    (typeof data.webhookUrl === "string" && data.webhookUrl.trim() !== "");
+  if (!hasUrl) return { text: "Set the webhook URL", incomplete: true };
+  const text = typeof data.text === "string" ? data.text.trim().replace(/\s+/g, " ") : "";
+  if (text === "") return { text: "Write the message", incomplete: true };
+  return { text: text.length > 60 ? `${text.slice(0, 59)}…` : text };
+}
 
 /** The trigger card's line: the system event's label, or the custom event's name. */
 export function triggerSummary(data: Data): StepSummary {
@@ -142,16 +154,13 @@ export const STEP_META: Record<string, StepMeta> = {
     kind: "Slack message",
     icon: MessageSquare,
     tone: "text-fuchsia-700",
-    summary: (data) => {
-      if (data.label) return { text: data.label };
-      const hasUrl =
-        (typeof data.webhookSealed === "string" && data.webhookSealed !== "") ||
-        (typeof data.webhookUrl === "string" && data.webhookUrl.trim() !== "");
-      if (!hasUrl) return { text: "Set the webhook URL", incomplete: true };
-      const text = typeof data.text === "string" ? data.text.trim().replace(/\s+/g, " ") : "";
-      if (text === "") return { text: "Write the message", incomplete: true };
-      return { text: text.length > 60 ? `${text.slice(0, 59)}…` : text };
-    },
+    summary: (data) => webhookMessageSummary(data),
+  },
+  send_discord: {
+    kind: "Discord message",
+    icon: MessagesSquare,
+    tone: "text-indigo-600",
+    summary: (data) => webhookMessageSummary(data),
   },
   send_sms: {
     kind: "Send SMS",
@@ -173,4 +182,4 @@ export const STEP_META: Record<string, StepMeta> = {
 };
 
 /** The order steps appear in the add menus. */
-export const ADDABLE_TYPES = ["action", "delay", "condition", "wait_event", "update_contact", "http_request", "send_slack", "send_sms", "exit"] as const;
+export const ADDABLE_TYPES = ["action", "delay", "condition", "wait_event", "update_contact", "http_request", "send_slack", "send_discord", "send_sms", "exit"] as const;

@@ -20,6 +20,7 @@ const STEP_LABELS: Record<string, string> = {
   update_contact: "Update contact",
   http_request: "HTTP request",
   send_slack: "Slack message",
+  send_discord: "Discord message",
   send_sms: "Send SMS",
   exit: "Exit",
 };

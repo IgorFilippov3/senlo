@@ -44,7 +44,7 @@ An [automation](../concepts/triggers-and-automations.mdx) can be kept in your re
 The saved draft and the settings (kind, goal, entry). What only makes sense in one workspace is replaced:
 
 - An email step names its trigger (`emailRef`) instead of its id. On import it is mapped to a trigger of the target workspace.
-- Slack message steps come without their webhook URL, for the same reason as header values: enter it in the editor before going live, or add it to the file as `webhookUrl` in the step's data before importing (it is stored encrypted on import).
+- Slack and Discord message steps come without their webhook URL, for the same reason as header values: enter it in the editor before going live, or add it to the file as `webhookUrl` in the step's data before importing (it is stored encrypted on import).
 - HTTP request headers keep their names only. Their values are stored encrypted and never leave the instance: enter them again in the editor before going live.
 - Step ids are new on import; references to them inside the automation (email and step rules, `{{steps.<id>…}}` in step data) follow. Templates that read `{{steps.<id>…}}` must be updated by hand.
 

@@ -21,6 +21,7 @@ import { DelayConfig } from "./DelayConfig";
 import { WaitEventConfig } from "./WaitEventConfig";
 import { HttpRequestConfig } from "./HttpRequestConfig";
 import { SendSlackConfig } from "./SendSlackConfig";
+import { SendDiscordConfig } from "./SendDiscordConfig";
 import { SendSmsConfig } from "./SendSmsConfig";
 
 interface Trigger {
@@ -123,6 +124,8 @@ export const SidePanel = ({ triggers = [], onDelete }: Props) => {
         return <HttpRequestConfig data={node.data} onChange={(data) => updateNodeData(node.id, data)} />;
       case "send_slack":
         return <SendSlackConfig data={node.data} onChange={(data) => updateNodeData(node.id, data)} />;
+      case "send_discord":
+        return <SendDiscordConfig data={node.data} onChange={(data) => updateNodeData(node.id, data)} />;
       case "send_sms":
         return <SendSmsConfig data={node.data} onChange={(data) => updateNodeData(node.id, data)} />;
       case "update_contact":

@@ -908,3 +908,58 @@ describe("Slack message webhook URL", () => {
     expect(savedSlack(workflows)).toEqual({ text: "changed", webhookSealed: `sealed:${other}` });
   });
 });
+
+describe("Discord message webhook URL", () => {
+  // Built from pieces: a whole webhook URL in a file is what secret scanners look for.
+  const HOOK = [["https:", "", "discord.com", "api", "webhooks"].join("/"), "1000", ["fake", "token"].join("-")].join("/");
+  type Saved = [number, Array<{ id: string; type: string; data: Record<string, any> }>];
+  const discord = (data: Record<string, unknown>) => ({ id: "d", type: "send_discord", data });
+  const edges = [{ id: "e", source: "t1", target: "d" }];
+  const savedDiscord = (workflows: ReturnType<typeof fakes>["workflows"]) =>
+    (workflows.saveGraph.mock.calls.at(-1) as unknown as Saved)[1].find((n) => n.id === "d")!.data;
+
+  it("seals the URL on save and never stores it in clear", async () => {
+    const { service, workflows } = fakes();
+    await service.saveGraph("alice", 10, { nodes: [trigger, discord({ webhookUrl: ` ${HOOK} `, text: "hi" })], edges });
+    expect(savedDiscord(workflows)).toEqual({ webhookSealed: `sealed:${HOOK}`, text: "hi" });
+    expect(JSON.stringify(workflows.saveGraph.mock.calls)).not.toContain("webhookUrl");
+  });
+
+  it("keeps the stored token for the same URL typed again", async () => {
+    const { service, workflows } = fakes({ nodes: [trigger, discord({ webhookSealed: `sealed:${HOOK}`, text: "hi" })] });
+    await service.saveGraph("alice", 10, { nodes: [trigger, discord({ webhookUrl: HOOK, text: "hi" })], edges });
+    expect(savedDiscord(workflows).webhookSealed).toBe(`sealed:${HOOK}`);
+    expect(workflows.sealSecret).not.toHaveBeenCalled();
+  });
+
+  it("refuses a URL that is not Discord's, a Slack webhook included", async () => {
+    const { service, workflows } = fakes();
+    const e = await service
+      .saveGraph("alice", 10, {
+        nodes: [trigger, discord({ webhookUrl: "https://hooks.slack.com/services/a/b/c", text: "hi" })],
+        edges,
+      })
+      .catch((x) => x);
+    expect(e).toBeInstanceOf(FormValidationError);
+    expect(e.fieldErrors.d).toEqual(["A Discord message's webhook URL must start with https://discord.com/api/webhooks/"]);
+    expect(workflows.saveGraph).not.toHaveBeenCalled();
+  });
+
+  it("an export never carries the URL; replacing through the API keeps it for a kept step", async () => {
+    const agent = principalFromApiKey({ id: 1, projectId: 1, permissions: ["manage"] }, "mcp/1.0.0");
+    const { service, workflows } = fakes({
+      nodes: [
+        { id: "t", type: "trigger", data: { event: "signed_up" } },
+        { id: "d", type: "send_discord", data: { webhookSealed: `sealed:${HOOK}`, text: "hi" } },
+      ],
+      edges: [{ id: "e1", sourceNodeId: "t", targetNodeId: "d", sourceHandle: null }],
+    });
+    const exp = await service.exportWorkflow(agent, 10);
+    expect(exp.nodes.find((n) => n.id === "d")!.data).toEqual({ text: "hi" });
+    expect(JSON.stringify(exp)).not.toContain("sealed");
+
+    exp.nodes.find((n) => n.id === "d")!.data.text = "changed";
+    await service.replaceFromApi(agent, 10, { workflow: exp });
+    expect(savedDiscord(workflows)).toEqual({ text: "changed", webhookSealed: `sealed:${HOOK}` });
+  });
+});

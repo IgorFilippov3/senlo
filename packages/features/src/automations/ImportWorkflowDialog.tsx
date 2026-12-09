@@ -8,7 +8,7 @@ import React, { useState } from "react";
 import {
   exportEmailRefs,
   exportSecretHeaders,
-  exportSlackSteps,
+  exportWebhookSteps,
   parseWorkflowExport,
   type Workflow,
   type WorkflowExport,
@@ -105,7 +105,7 @@ export function ImportWorkflowDialog({
 
   const refs = file ? exportEmailRefs(file) : [];
   const headers = file ? exportSecretHeaders(file) : [];
-  const slackSteps = file ? exportSlackSteps(file) : [];
+  const webhookSteps = file ? exportWebhookSteps(file) : [];
 
   return (
     <Dialog
@@ -179,10 +179,12 @@ export function ImportWorkflowDialog({
               </p>
             )}
 
-            {slackSteps.length > 0 && (
+            {webhookSteps.length > 0 && (
               <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md p-2">
-                Slack webhook URLs are not exported. Enter one in{" "}
-                {slackSteps.length === 1 ? "the Slack message step" : `each of the ${slackSteps.length} Slack message steps`}{" "}
+                Webhook URLs are not exported. Enter one in{" "}
+                {webhookSteps.length === 1
+                  ? `the ${webhookSteps[0].label} step`
+                  : `each of the ${webhookSteps.length} steps that post to a chat (${[...new Set(webhookSteps.map((s) => s.label))].join(", ")})`}{" "}
                 before going live.
               </p>
             )}

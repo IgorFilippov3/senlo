@@ -22,7 +22,7 @@ extendZodWithOpenApi(z);
  */
 
 /** Bumped when the guide changes in a way a client may want to notice. */
-export const API_GUIDE_VERSION = 13;
+export const API_GUIDE_VERSION = 14;
 
 export const AUTOMATION_STEP_TYPES: Array<{ type: string; summary: string; data: string }> = [
   {
@@ -65,6 +65,12 @@ export const AUTOMATION_STEP_TYPES: Array<{ type: string; summary: string; data:
     summary:
       "Posts a message to a Slack channel of the user's own team through an incoming webhook (a team alert, not a message to the contact). The user creates the webhook in Slack and gives you its URL; never invent one. A read never returns the URL; a PUT that keeps the step's id keeps its URL, so leave webhookUrl out to keep it. Values filled from merge tags are escaped.",
     data: '{ webhookUrl: "https://hooks.slack.com/services/...", text: "Slack mrkdwn with {{merge tags}}, up to 4000 characters" }',
+  },
+  {
+    type: "send_discord",
+    summary:
+      "Posts a message to a channel of the user's own Discord server through an incoming webhook (a team alert, not a message to the contact). The user creates the webhook in the channel's settings (Integrations, Webhooks) and gives you its URL; never invent one. A read never returns the URL; a PUT that keeps the step's id keeps its URL, so leave webhookUrl out to keep it. Only mentions written in the text itself notify (@everyone, @here, <@user id>, <@&role id>); a mention that comes from a merge tag does not. A text that fills past 2000 characters is cut.",
+    data: '{ webhookUrl: "https://discord.com/api/webhooks/...", text: "Discord markdown with {{merge tags}}, up to 2000 characters" }',
   },
   {
     type: "send_sms",
