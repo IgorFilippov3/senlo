@@ -25,6 +25,7 @@ import { parseInput } from "../validation";
 import type { TestSandbox } from "../ports";
 import { validateWorkflowGraph } from "../workflow-graph";
 import { validateWorkflowSettings } from "../workflow-settings";
+import { channelSetupReasons } from "../sending-setup";
 import { isValidEventName } from "../workflow-events";
 import type { AutomationService } from "./automationService";
 
@@ -266,7 +267,14 @@ export class AutomationRunsService {
       graph.nodes,
       graph.edges.map((e) => ({ source: e.sourceNodeId, target: e.targetNodeId, sourceHandle: e.sourceHandle })),
     );
-    const reasons = [...(check.valid ? [] : check.reasons), ...validateWorkflowSettings(workflow.settings)];
+    // The workspace's side too, as going live checks it: an SMS step without
+    // an SMS provider would otherwise be skipped or fail halfway through.
+    const project = graph.nodes.some((n) => n.type === "send_sms") ? await this.repos.projects.findById(workflow.projectId) : null;
+    const reasons = [
+      ...(check.valid ? [] : check.reasons),
+      ...validateWorkflowSettings(workflow.settings),
+      ...channelSetupReasons(project, graph.nodes),
+    ];
     if (reasons.length > 0) throw new NotPublishableError("This draft cannot run yet.", reasons);
 
     const eventName = graph.nodes.find((n) => n.type === "trigger")?.data?.event;

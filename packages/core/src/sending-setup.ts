@@ -38,3 +38,21 @@ export function smsSetupOf(workspace: { smsProviderId?: number | null }, provide
   if (workspace.smsProviderId) return "ready";
   return providerCount > 0 ? "not-selected" : "no-providers";
 }
+
+/** Why a workspace with an SMS step cannot run it: going live and a test run refuse with it. */
+export const SMS_PROVIDER_MISSING =
+  "An SMS step needs an SMS provider: add one on the Providers page and choose it in the workspace's settings.";
+
+/**
+ * What the workspace lacks for the graph's channel steps: an SMS step needs
+ * the workspace's SMS provider. Not a rule of the graph itself (the same
+ * graph can run in a workspace that has one), so it is not in
+ * `validateWorkflowGraph`. Empty when nothing is missing.
+ */
+export function channelSetupReasons(
+  workspace: { smsProviderId?: number | null } | null,
+  nodes: ReadonlyArray<{ type: string }>,
+): string[] {
+  if (!nodes.some((n) => n.type === "send_sms")) return [];
+  return workspace?.smsProviderId ? [] : [SMS_PROVIDER_MISSING];
+}

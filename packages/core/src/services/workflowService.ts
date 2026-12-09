@@ -33,6 +33,7 @@ import { SYSTEM_EVENT_TYPES, isSystemEvent, isValidEventName } from "../workflow
 import { automationEventNames, automationWarnings, type AutomationEmail } from "../workflow-warnings";
 import type { HttpStepHeader } from "../workflow-http";
 import { secretStepOf } from "../workflow-webhook-steps";
+import { channelSetupReasons } from "../sending-setup";
 import {
   buildWorkflowExport,
   exportEmailRefs,
@@ -506,18 +507,10 @@ export class WorkflowService {
     if (reasons.length > 0) throw new NotPublishableError(message, reasons);
   }
 
-  /**
-   * Why the workspace cannot run the graph's channel steps: an SMS step
-   * needs the workspace's SMS provider. Not a rule of the graph itself, so
-   * it is not in `validateWorkflowGraph`: the same graph can go live in a
-   * workspace that has one.
-   */
+  /** Why the workspace cannot run the graph's channel steps (`channelSetupReasons`). */
   private async channelReasons(projectId: number, graph: WorkflowGraphSnapshot): Promise<string[]> {
     if (!graph.nodes.some((n) => n.type === "send_sms")) return [];
-    const project = await this.repos.projects.findById(projectId);
-    return project?.smsProviderId
-      ? []
-      : ["An SMS step needs an SMS provider: add one on the Providers page and choose it in the workspace's settings."];
+    return channelSetupReasons(await this.repos.projects.findById(projectId), graph.nodes);
   }
 
   /**

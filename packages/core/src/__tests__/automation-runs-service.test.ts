@@ -151,6 +151,24 @@ describe("AutomationRunsService", () => {
     expect(automation.startTestRun).not.toHaveBeenCalled();
   });
 
+  it("refuses a test run with an SMS step before it starts when the workspace has no SMS provider, as going live does", async () => {
+    const sms = {
+      nodes: [
+        { id: "t", workflowId: 10, type: "trigger", data: { event: "signed_up" } },
+        { id: "s", workflowId: 10, type: "send_sms", data: { text: "hi" } },
+      ],
+      edges: [{ id: "e", workflowId: 10, sourceNodeId: "t", targetNodeId: "s", sourceHandle: null }] as never[],
+    };
+    const { service, automation } = setup(sms as never);
+    // Project 1 has no SMS provider.
+    const e = await service.startTestRun("alice", 10, { email: "ann@x.io" }).catch((x) => x);
+    expect(e).toBeInstanceOf(NotPublishableError);
+    expect(e.details.reasons).toEqual([
+      "An SMS step needs an SMS provider: add one on the Providers page and choose it in the workspace's settings.",
+    ]);
+    expect(automation.startTestRun).not.toHaveBeenCalled();
+  });
+
   it("starts the test dialog with the user's own address when a test may use it", async () => {
     const { service } = setup();
     expect(await service.testRunDefaults("alice", 10)).toEqual({ email: "alice@x.io" });
