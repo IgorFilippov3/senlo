@@ -45,7 +45,7 @@ export const ListRunsSchema = z.object({
 const ContactEmailSchema = z.string().trim().min(1, "Email is required").email();
 
 export const TestRunSchema = z.object({
-  /** The contact the test run is for; must exist in the workspace. */
+  /** The contact the test run is for: an existing contact, or a test recipient's address (a contact is then created). */
   email: z.string().trim().min(1, "Email is required").email(),
   /** The sample trigger event's payload (`{{event.*}}`). */
   payload: z.record(z.unknown()).default({}),
@@ -169,9 +169,30 @@ export class AutomationRunsService {
   }
 
   /**
-   * The contact a test run is for. In the UI it must exist. Through the API
-   * (a coding agent) the address must belong to a member of the
-   * organization, and a missing contact is created, counted like any new
+   * What the editor's test run dialog starts with: the signed-in user's own
+   * address, when a test run may create a contact for it (it is one of the
+   * project's test recipients, and of the sandbox's when the workspace tests
+   * through it). Null otherwise: the field then starts empty.
+   */
+  async testRunDefaults(userId: string, workflowId: number): Promise<{ email: string | null }> {
+    const workflow = await this.requireWorkflow(userId, workflowId, "read");
+    const email = await this.access.userEmail(userId);
+    if (!email) return { email: null };
+    const project = await this.access.requireProject(userId, workflow.projectId, "read");
+    if (!(await this.access.testRecipients(project)).includes(email)) return { email: null };
+    if (this.sandbox && !project.providerId) {
+      const sandbox = (await this.sandbox.recipients(project)).map((e) => e.trim().toLowerCase());
+      if (!sandbox.includes(email)) return { email: null };
+    }
+    return { email };
+  }
+
+  /**
+   * The contact a test run is for. A contact the workspace already has may
+   * be tested from the editor whatever its address. Otherwise (and always
+   * through the API) the address must be a test recipient of the project:
+   * a member of the organization in managed, the project owner's address
+   * self-hosted. A missing contact is then created, counted like any new
    * contact; no `contact_added` is fired, so no automation starts for it.
    */
   private async testContact(caller: Caller, projectId: number, rawEmail: string) {
@@ -184,10 +205,10 @@ export class AutomationRunsService {
         if (!allowed.includes(rawEmail.trim().toLowerCase())) throw new RecipientNotAllowedError(allowed, "sandbox");
       }
     }
+    // From the editor, an existing contact is tested as it is (IHO-27).
     if (!isApiCaller(caller)) {
-      const contact = await this.repos.contacts.findByEmail(projectId, rawEmail);
-      if (!contact) throw new NotFoundError("Contact");
-      return contact;
+      const known = await this.repos.contacts.findByEmail(projectId, rawEmail);
+      if (known) return known;
     }
     const email = rawEmail.trim();
     const project = await this.access.requireProject(caller, projectId, "write");

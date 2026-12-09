@@ -114,13 +114,19 @@ export interface WorkflowPageProps {
   params: Promise<{ id: string; workflowId: string }>;
 }
 
-/** The automation editor page: the workflow and its saved graph. */
+/** The automation editor page: the workflow, its saved graph, and the address its test run dialog starts with. */
 export async function loadWorkflowPage(
   host: SenloHost,
   page: WorkflowPageProps,
 ): Promise<WorkflowEditorScreenProps> {
   const workflowId = pageId((await page.params).workflowId);
-  return orNotFound(async () =>
-    host.getServices().workflow.getGraph(await host.requireUserId(), workflowId),
-  );
+  return orNotFound(async () => {
+    const userId = await host.requireUserId();
+    const services = host.getServices();
+    const [graph, defaults] = await Promise.all([
+      services.workflow.getGraph(userId, workflowId),
+      services.automationRuns.testRunDefaults(userId, workflowId),
+    ]);
+    return { ...graph, testEmail: defaults.email };
+  });
 }

@@ -21,6 +21,9 @@ function unwrapWorkflow<T>(result: ActionResult<T>): T {
   if (Array.isArray(details.reasons)) throw new WorkflowNotReadyError(details.reasons);
   const fieldErrors = details.fieldErrors as Record<string, string[] | undefined> | undefined;
   const first = fieldErrors && Object.values(fieldErrors).find((list) => list?.[0])?.[0];
+  // A test refused for its address: say which addresses it may use.
+  const allowed = Array.isArray(details.allowed) ? details.allowed.filter((a): a is string => typeof a === "string") : [];
+  if (!first && allowed.length > 0) throw new Error(`${result.error.message} Use one of: ${allowed.join(", ")}.`);
   throw new Error(first ?? result.error.message);
 }
 

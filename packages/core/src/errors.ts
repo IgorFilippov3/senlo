@@ -212,10 +212,10 @@ export class RecipientNotAllowedError extends AppError {
     super(
       "RECIPIENT_NOT_ALLOWED",
       scope === "owner"
-        ? "Test emails through the API go only to the project owner's address."
+        ? "Tests go only to the project owner's address."
         : scope === "sandbox"
           ? "This workspace has no email provider yet, so tests go through Senlo's sandbox, and only to members of the organization with a confirmed address."
-          : "Test emails through the API go only to members of the workspace's organization.",
+          : "Tests go only to members of the workspace's organization.",
       { allowed, scope },
       403,
       RecipientNotAllowedError.hintFor(allowed, scope),

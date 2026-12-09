@@ -423,11 +423,12 @@ export function WorkflowRunsDialog({
   );
 }
 
-/** Starts a test run of the saved draft: a contact of the workspace and a sample payload of the trigger event. */
+/** Starts a test run of the saved draft for one contact (your own address by default) with a sample payload of the trigger event. */
 export function TestRunDialog({
   isOpen,
   onClose,
   eventName,
+  defaultEmail,
   onStart,
   isStarting,
   errors,
@@ -436,12 +437,14 @@ export function TestRunDialog({
   onClose: () => void;
   /** The trigger's event, shown as the sample event's name. */
   eventName: string | null;
+  /** The contact email the field starts with: the signed-in user's own address, when a test may use it. */
+  defaultEmail?: string | null;
   onStart: (input: { email: string; payload: Record<string, unknown> }) => void;
   isStarting?: boolean;
   /** Why the last start was refused. */
   errors?: string[] | null;
 }) {
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(defaultEmail ?? "");
   const [payload, setPayload] = useState("{\n  \n}");
   const [payloadError, setPayloadError] = useState<string | null>(null);
 
@@ -482,7 +485,10 @@ export function TestRunDialog({
         <label className="block space-y-1">
           <span className="text-sm font-medium text-gray-900">Contact email</span>
           <Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="someone@example.com" />
-          <span className="text-xs text-gray-500">An existing contact of this workspace.</span>
+          <span className="text-xs text-gray-500">
+            A contact of this workspace, or your own address (or a teammate&apos;s): a contact is created for it if the
+            workspace has none.
+          </span>
         </label>
         <label className="block space-y-1">
           <span className="text-sm font-medium text-gray-900">

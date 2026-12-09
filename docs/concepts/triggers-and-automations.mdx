@@ -90,7 +90,7 @@ A run that is no longer wanted (the invoice got paid, the user left) is ended wi
 
 **Runs** in the editor's header lists the automation's runs, newest first, filtered by status or contact. A run opens as a timeline: each step, the branch it took, why it was skipped (an unsubscribed contact, the frequency cap), its error, and the run's context (the trigger event and step outputs). **Contact history** shows one contact's runs across all automations of the workspace.
 
-**Test run** runs the saved draft for one contact of the workspace with a sample payload of the trigger event, live or not. Its emails are really sent; delays are skipped and a wait for an event lasts at most a minute. A test run is not counted as a run (on senlo.io, its emails count as emails), does not block a real run of the contact, and stays out of the statistics. Test runs show in the runs list when *Test runs* is ticked.
+**Test run** runs the saved draft for one contact with a sample payload of the trigger event, live or not. The dialog starts with your own address: if the workspace has no contact with it yet, one is created for the test (it counts as a new contact; no `contact_added` event is fired, so no automation starts for it). A new contact can only be made for your own address or a teammate's (self-hosted: the project owner's); an existing contact can be tested whatever its address. Its emails are really sent; delays are skipped and a wait for an event lasts at most a minute. A test run is not counted as a run (on senlo.io, its emails count as emails), does not block a real run of the contact, and stays out of the statistics. Test runs show in the runs list when *Test runs* is ticked.
 
 ### Templates
 

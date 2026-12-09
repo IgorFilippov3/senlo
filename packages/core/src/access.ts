@@ -123,6 +123,13 @@ export class AccessGuard {
     return project;
   }
 
+  /** The user's own address, lowercased; null when there is no user repository or no such user. */
+  async userEmail(userId: string): Promise<string | null> {
+    if (!userId || !this.users) return null;
+    const user = await this.users.findById(userId);
+    return user?.email ? user.email.trim().toLowerCase() : null;
+  }
+
   /**
    * Who an API caller may send test emails to for `project`, lowercased:
    * the policy's answer, or the project owner's address.

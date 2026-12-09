@@ -121,7 +121,42 @@ describe("AutomationRunsService", () => {
     expect(automation.startTestRun).toHaveBeenCalledWith(
       expect.objectContaining({ workflowId: 10, contactId: 3, event: { name: "signed_up", payload: { plan: "pro" } } }),
     );
-    await expect(service.startTestRun("alice", 10, { email: "nobody@x.io" })).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  // IHO-27: a test from the editor no longer needs a contact made through the API first.
+  it("from the editor, creates the contact for a test recipient's address, counted like any new contact", async () => {
+    const { service, contacts, automation, hooks } = setup();
+    expect(await service.startTestRun("alice", 10, { email: " Alice@x.io " })).toEqual({ runId: 5 });
+    expect(hooks.requireQuota).toHaveBeenCalledWith({ type: "contact.create", projectId: 1 });
+    expect(contacts.upsert).toHaveBeenCalledWith({ projectId: 1, email: "Alice@x.io" });
+    expect(hooks.recordUsage).toHaveBeenCalledWith({ type: "contact.created", projectId: 1, contactId: 4 });
+    expect(automation.startTestRun).toHaveBeenCalledWith(expect.objectContaining({ contactId: 4 }));
+  });
+
+  it("from the editor, tests an existing contact whatever its address, and creates nothing", async () => {
+    const { service, contacts, automation, hooks } = setup();
+    // ann@x.io is no test recipient of project 1, but she is already its contact.
+    expect(await service.startTestRun("alice", 10, { email: "ann@x.io" })).toEqual({ runId: 5 });
+    expect(automation.startTestRun).toHaveBeenCalledWith(expect.objectContaining({ contactId: 3 }));
+    expect(contacts.upsert).not.toHaveBeenCalled();
+    expect(hooks.requireQuota).not.toHaveBeenCalled();
+  });
+
+  it("from the editor, refuses to create a contact for any other address, and says which may be used", async () => {
+    const { service, contacts, automation } = setup();
+    const e = await service.startTestRun("alice", 10, { email: "nobody@x.io" }).catch((x) => x);
+    expect(e).toBeInstanceOf(RecipientNotAllowedError);
+    expect(e.details).toEqual({ allowed: ["alice@x.io"], scope: "owner" });
+    expect(contacts.upsert).not.toHaveBeenCalled();
+    expect(automation.startTestRun).not.toHaveBeenCalled();
+  });
+
+  it("starts the test dialog with the user's own address when a test may use it", async () => {
+    const { service } = setup();
+    expect(await service.testRunDefaults("alice", 10)).toEqual({ email: "alice@x.io" });
+    // Bob owns project 2 but the user repository does not know him.
+    expect(await service.testRunDefaults("bob", 20)).toEqual({ email: null });
+    await expect(service.testRunDefaults("alice", 20)).rejects.toBeInstanceOf(NotFoundError);
   });
 
   it("refuses a draft that cannot run", async () => {
@@ -183,5 +218,10 @@ describe("AutomationRunsService with the host's sandbox (no provider)", () => {
     const fromApi = await service.startTestRun(agent, 10, { email: "alice@x.io" }).catch((x) => x);
     expect(fromApi.details.scope).toBe("sandbox");
     expect(automation.startTestRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not offer the user's address in the test dialog when the sandbox would refuse it", async () => {
+    const { service } = setup(draft, sandbox);
+    expect(await service.testRunDefaults("alice", 10)).toEqual({ email: null });
   });
 });

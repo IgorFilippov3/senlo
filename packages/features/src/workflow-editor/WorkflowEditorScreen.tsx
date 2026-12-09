@@ -32,6 +32,8 @@ export interface WorkflowEditorScreenProps {
   workflow: Workflow;
   nodes: WorkflowNode[];
   edges: WorkflowEdge[];
+  /** What the test run dialog's contact email starts with: the user's own address, when a test may use it. */
+  testEmail?: string | null;
 }
 
 /**
@@ -40,7 +42,12 @@ export interface WorkflowEditorScreenProps {
  * (`@senlo/features/workflow-editor`), so the canvas library stays out of
  * every other page's bundle.
  */
-export function WorkflowEditorScreen({ workflow, nodes: savedNodes, edges: savedEdges }: WorkflowEditorScreenProps) {
+export function WorkflowEditorScreen({
+  workflow,
+  nodes: savedNodes,
+  edges: savedEdges,
+  testEmail,
+}: WorkflowEditorScreenProps) {
   const { back } = useSenloNavigation();
   const { nodes, edges, setNodes, setEdges } = useAutomationStore();
   const [status, setStatus] = useState(workflow.status);
@@ -234,6 +241,7 @@ export function WorkflowEditorScreen({ workflow, nodes: savedNodes, edges: saved
         isOpen={testOpen}
         onClose={() => setTestOpen(false)}
         eventName={typeof triggerEvent === "string" && triggerEvent !== "" ? triggerEvent : null}
+        defaultEmail={testEmail ?? null}
         onStart={(input) => void startTestRun(input)}
         isStarting={save.isPending || testRun.isPending}
         errors={testErrors}

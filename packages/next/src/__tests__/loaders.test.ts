@@ -184,11 +184,17 @@ describe("loadTriggerPage", () => {
 describe("loadWorkflowPage", () => {
   const page = (workflowId: string) => ({ params: Promise.resolve({ id: "7", workflowId }) });
 
-  it("returns the graph", async () => {
+  const automationRuns = { testRunDefaults: vi.fn(async () => ({ email: "u1@example.com" })) };
+
+  it("returns the graph and the address the test run dialog starts with", async () => {
     const graph = { workflow: { id: 9 }, nodes: [], edges: [] };
     const getGraph = vi.fn(async () => graph);
-    expect(await loadWorkflowPage(fakeHost({ workflow: { getGraph } }), page("9"))).toBe(graph);
+    expect(await loadWorkflowPage(fakeHost({ workflow: { getGraph }, automationRuns }), page("9"))).toEqual({
+      ...graph,
+      testEmail: "u1@example.com",
+    });
     expect(getGraph).toHaveBeenCalledWith("u1", 9);
+    expect(automationRuns.testRunDefaults).toHaveBeenCalledWith("u1", 9);
   });
 
   it("is a 404 for a foreign workflow and rethrows a fault", async () => {
@@ -196,7 +202,7 @@ describe("loadWorkflowPage", () => {
       throw new NotFoundError("Workflow");
     });
     await expect(
-      loadWorkflowPage(fakeHost({ workflow: { getGraph: foreign } }), page("9")),
+      loadWorkflowPage(fakeHost({ workflow: { getGraph: foreign }, automationRuns }), page("9")),
     ).rejects.toBeInstanceOf(NotFoundSignal);
 
     const fault = new Error("db down");
@@ -204,7 +210,7 @@ describe("loadWorkflowPage", () => {
       throw fault;
     });
     await expect(
-      loadWorkflowPage(fakeHost({ workflow: { getGraph: broken } }), page("9")),
+      loadWorkflowPage(fakeHost({ workflow: { getGraph: broken }, automationRuns }), page("9")),
     ).rejects.toBe(fault);
   });
 });

@@ -12,7 +12,7 @@ describe("RecipientNotAllowedError", () => {
 
   it("self-hosted names the owner, and never suggests an organization", () => {
     const e = new RecipientNotAllowedError(["alice@x.io"], "owner");
-    expect(e.message).toBe("Test emails through the API go only to the project owner's address.");
+    expect(e.message).toBe("Tests go only to the project owner's address.");
     expect(e.hint).toContain("Send the test to alice@x.io.");
     expect(e.hint).toContain("send through a trigger from code");
     expect(`${e.message} ${e.hint}`).not.toContain("organization");
