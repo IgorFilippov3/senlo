@@ -63,7 +63,7 @@ export function SendTelegramConfig({ data, onChange }: Props) {
             Add the bot to the group (to a channel as an admin who can post). A public channel or group can use its
             @username. Otherwise: send /start@your_bot_name in the group (a bot does not see ordinary messages
             there, mentions included), open https://api.telegram.org/bot&lt;token&gt;/getUpdates in a browser and
-            copy &quot;chat&quot;: {"{"}&quot;id&quot;{"}"}, a negative number. Still empty: remove the bot and add it again.
+            copy &quot;chat&quot;: {"{"}&quot;id&quot;{"}"}, a negative number. Still empty: check with /getMe that the bot in the chat is this one, or remove it and add it again. Step by step: docs, Team alerts.
           </p>
         )}
       </FormField>

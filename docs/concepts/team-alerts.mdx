@@ -1,0 +1,77 @@
+---
+title: Team alerts
+description: Post a message to your team's Slack, Discord, Microsoft Teams or Telegram from an automation, and how to set up each one.
+---
+
+```text
+Slack message:  :tada: *{{contact.email}}* upgraded to {{event.plan}}
+```
+
+Four automation steps post to a chat of **your own team**: **Slack message**, **Discord message**, **Teams message** and **Telegram message**. Use them for alerts like "a trial ends tomorrow", "a big order came in", "a payment failed". They are not a way to message your customers: the message goes to your channel, not to the contact.
+
+What all four have in common:
+
+- **The text lives in the step**, with [merge tags](./merge-tags.mdx): `{{contact.*}}`, `{{event.*}}`, `{{steps.<id>.body.*}}`. Values filled from merge tags are escaped, so an event cannot add a link, a tag or a ping to your message. Your own formatting and links in the step's text work.
+- **No unsubscribes, no sending limits, no message count.** These steps are not messages to a contact, so blocks, the automation's kind and your plan's message limit do not apply.
+- **The secret is stored encrypted.** The webhook URL (Slack, Discord, Teams) or the bot token (Telegram) lets anyone who has it post to your chat. Senlo encrypts it on save and never shows it again: the field shows dots, and typing replaces it. Exports never carry it; after an import, enter it again before going live. Through the API, send it as `webhookUrl` (`botToken` for Telegram) in the step's data.
+- **Failures.** A timeout, a `5xx` or a `429` (too many requests) is retried a few times with growing pauses. Any other refusal (a deleted webhook, a bot removed from the chat) fails the step with the chat's own reason; set **If this step fails** to **Continue** so a broken alert does not hold back the rest of the automation.
+- **A test run posts for real**, like an HTTP request step.
+
+## Slack
+
+1. Go to [api.slack.com/apps](https://api.slack.com/apps), create an app (from scratch) in your workspace.
+2. Open **Incoming Webhooks**, turn it on, then **Add New Webhook to Workspace** and choose the channel.
+3. Copy the webhook URL (it starts with `https://hooks.slack.com/`) into the step's **Webhook URL**.
+
+**Text**: up to 4,000 characters, Slack formatting: `*bold*`, `_italic_`, `<https://example.com|link>`, and mentions like `<!here>`.
+
+**Common errors**: `no_service` (the webhook was removed or the app uninstalled: make a new one), `channel_is_archived`.
+
+## Discord
+
+1. In Discord, open the channel's settings (the gear next to its name), **Integrations**, **Webhooks**, **New Webhook**.
+2. Give it a name and avatar if you like (messages show them), then **Copy Webhook URL**.
+3. Paste it into the step's **Webhook URL**. It starts with `https://discord.com/api/webhooks/`.
+
+**Text**: Discord markdown (`**bold**`, `*italic*`, `[link](https://example.com)`), up to 2,000 characters with the values filled; a longer message is cut.
+
+**Mentions**: only the mentions you write in the text notify: `@here`, `@everyone`, `<@user id>`, `<@&role id>` (with Developer Mode on, right-click a user or role, **Copy ID**). A mention that arrives in a merge tag's value does not notify anyone.
+
+**Common errors**: `Unknown Webhook` (the webhook was deleted: make a new one).
+
+## Microsoft Teams
+
+Microsoft retired the old Office 365 connector webhooks in 2026; Teams webhooks are now made in the **Workflows** app.
+
+1. In Teams, open the channel's menu (**…**) and choose **Workflows**.
+2. Pick the template **Post to a channel when a webhook request is received**. Not the variants **from specific users** or **from users in my tenant**: they need a Microsoft sign-in that Senlo cannot send, and every post is refused (`401`).
+3. Choose the team and channel, **Save**, and copy the webhook link. It is on `….environment.api.powerplatform.com`.
+4. Paste it into the step's **Webhook URL**.
+
+**Text**: up to 4,000 characters, shown in a card: `**bold**`, `_italic_`, lists and `[link](https://example.com)` work; headings and HTML do not, and mentions do not notify. Line breaks are kept.
+
+**Good to know**:
+- Private channels are not supported by the template.
+- The workflow belongs to the person who made it. If they leave the organization, it can stop; add a co-owner in the Workflows app.
+- Teams accepts the request before it posts. If a post fails inside Teams, the step still shows success: look at the workflow's run history in the Workflows app.
+
+## Telegram
+
+1. **Make a bot.** Open [@BotFather](https://t.me/BotFather), send `/newbot`, choose a name and a username, and copy the token it gives (`123456789:AA…`) into the step's **Bot token**.
+2. **Add the bot to the chat.** To a group: add it as a member. To a channel: add it as an administrator that can post messages.
+
+   Check that you added the right bot: open `https://api.telegram.org/bot<token>/getMe` in a browser; its `username` must be the one in the chat. Bots with similar names are easy to pick by mistake.
+3. **Find the chat id.**
+   - A public group or channel can use its username: `@yourchannel`.
+   - Otherwise, in a group, send `/start@your_bot_name` (in a group a bot only sees commands meant for it and replies to its messages, not ordinary messages or mentions; in a channel, publish any post instead). Then open `https://api.telegram.org/bot<token>/getUpdates` in a browser and copy the number in `"chat":{"id": … }`. It is negative: `-5573082214` for a group, `-1001234567890` for a supergroup or a channel.
+   - Still `"result": []`? The bot is not in that chat (check the username, step 2), or the command went to another bot. Removing the bot and adding it again also produces an update with the chat id.
+4. Paste the chat id into the step's **Chat id**.
+
+**Text**: Telegram HTML: `<b>`, `<i>`, `<u>`, `<s>`, `<a href="https://example.com">`, `<code>`, `<pre>`, `<blockquote>`. Any other `<`, `>` or `&` must be written `&lt;`, `&gt;`, `&amp;`, or Telegram refuses the message. Up to 4,096 characters as shown.
+
+**Common errors**:
+- `Forbidden: bot was kicked from the group chat`: add the bot back.
+- `Bad Request: chat not found`: a wrong chat id, or the bot is not in that chat.
+- `group chat was upgraded to a supergroup chat`: Telegram changed the group's id (this happens when some group settings are turned on). The error gives the new one; put it in the step.
+- `can't parse entities`: a `<`, `>` or `&` in your text that is not a tag. Escape it as above.
+- Telegram lets a bot send about 20 messages a minute to one group; more are refused for a while and retried.
