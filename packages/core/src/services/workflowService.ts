@@ -127,6 +127,7 @@ export const WORKFLOW_NODE_TYPES = [
   "http_request",
   "send_slack",
   "send_discord",
+  "send_teams",
   "send_sms",
   "exit",
 ] as const;
@@ -449,7 +450,7 @@ export class WorkflowService {
     // Nothing typed: the stored URL (if the client sent it back) stays.
     if (url === "") return rest;
     if (!kind.isWebhookUrl(url)) {
-      throw new FormValidationError({ [nodeId]: [`A ${kind.label}'s webhook URL must start with ${kind.urlPrefix}`] });
+      throw new FormValidationError({ [nodeId]: [`A ${kind.label}'s webhook URL ${kind.urlRule}`] });
     }
     const same = stored !== undefined && (await this.repos.workflows.openSecret(stored)) === url;
     return { ...rest, webhookSealed: same ? stored : await this.repos.workflows.sealSecret(url) };

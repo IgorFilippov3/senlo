@@ -963,3 +963,49 @@ describe("Discord message webhook URL", () => {
     expect(savedDiscord(workflows)).toEqual({ text: "changed", webhookSealed: `sealed:${HOOK}` });
   });
 });
+
+describe("Teams message webhook URL", () => {
+  // Built from pieces: a whole webhook URL in a file is what secret scanners look for.
+  const HOST = ["envfake", "aa", "environment", "api", "powerplatform", "com"].join(".");
+  const HOOK = `https://${HOST}/powerautomate/automations/direct/workflows/wf1/triggers/manual/paths/invoke?sig=${["fake", "sig"].join("-")}`;
+  type Saved = [number, Array<{ id: string; type: string; data: Record<string, any> }>];
+  const teams = (data: Record<string, unknown>) => ({ id: "m", type: "send_teams", data });
+  const edges = [{ id: "e", source: "t1", target: "m" }];
+  const savedTeams = (workflows: ReturnType<typeof fakes>["workflows"]) =>
+    (workflows.saveGraph.mock.calls.at(-1) as unknown as Saved)[1].find((n) => n.id === "m")!.data;
+
+  it("seals the URL on save and never stores it in clear", async () => {
+    const { service, workflows } = fakes();
+    await service.saveGraph("alice", 10, { nodes: [trigger, teams({ webhookUrl: ` ${HOOK} `, text: "hi" })], edges });
+    expect(savedTeams(workflows)).toEqual({ webhookSealed: `sealed:${HOOK}`, text: "hi" });
+    expect(JSON.stringify(workflows.saveGraph.mock.calls)).not.toContain("webhookUrl");
+  });
+
+  it("refuses a URL that is not a Teams workflow's", async () => {
+    const { service, workflows } = fakes();
+    const e = await service
+      .saveGraph("alice", 10, { nodes: [trigger, teams({ webhookUrl: "https://example.com/hook", text: "hi" })], edges })
+      .catch((x) => x);
+    expect(e).toBeInstanceOf(FormValidationError);
+    expect(e.fieldErrors.m).toEqual([
+      "A Teams message's webhook URL must be a Teams workflow's URL (https://….environment.api.powerplatform.com/powerautomate/…)",
+    ]);
+    expect(workflows.saveGraph).not.toHaveBeenCalled();
+  });
+
+  it("an export never carries the URL; replacing through the API keeps it for a kept step", async () => {
+    const agent = principalFromApiKey({ id: 1, projectId: 1, permissions: ["manage"] }, "mcp/1.0.0");
+    const { service, workflows } = fakes({
+      nodes: [
+        { id: "t", type: "trigger", data: { event: "signed_up" } },
+        { id: "m", type: "send_teams", data: { webhookSealed: `sealed:${HOOK}`, text: "hi" } },
+      ],
+      edges: [{ id: "e1", sourceNodeId: "t", targetNodeId: "m", sourceHandle: null }],
+    });
+    const exp = await service.exportWorkflow(agent, 10);
+    expect(exp.nodes.find((n) => n.id === "m")!.data).toEqual({ text: "hi" });
+    exp.nodes.find((n) => n.id === "m")!.data.text = "changed";
+    await service.replaceFromApi(agent, 10, { workflow: exp });
+    expect(savedTeams(workflows)).toEqual({ text: "changed", webhookSealed: `sealed:${HOOK}` });
+  });
+});

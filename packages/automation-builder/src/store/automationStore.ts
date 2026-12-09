@@ -51,6 +51,7 @@ function defaultStepData(type: string): Record<string, unknown> {
   if (type === "http_request") return { method: "POST", url: "", headers: [], timeoutSeconds: 10 };
   if (type === "send_slack") return { text: "" };
   if (type === "send_discord") return { text: "" };
+  if (type === "send_teams") return { text: "" };
   if (type === "send_sms") return { text: "" };
   return {};
 }

@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Clock, Globe, Hourglass, LogOut, Mail, MessageSquare, MessagesSquare, Smartphone, Split, UserCog, Zap } from "lucide-react";
+import { Clock, Globe, Hourglass, LogOut, Mail, MessageSquare, MessageSquareText, MessagesSquare, Smartphone, Split, UserCog, Zap } from "lucide-react";
 import type { BuilderTrigger } from "../BuilderContext";
 import { countRules, describeGroup, describeUntil } from "../../conditions/rules";
 
@@ -26,7 +26,7 @@ const EVENT_LABELS: Record<string, string> = {
   tag_added: "Tag added",
 };
 
-/** The card's line of a step that posts to a chat through a webhook (Slack, Discord). */
+/** The card's line of a step that posts to a chat through a webhook (Slack, Discord, Teams). */
 function webhookMessageSummary(data: Data): StepSummary {
   if (data.label) return { text: data.label };
   const hasUrl =
@@ -162,6 +162,12 @@ export const STEP_META: Record<string, StepMeta> = {
     tone: "text-indigo-600",
     summary: (data) => webhookMessageSummary(data),
   },
+  send_teams: {
+    kind: "Teams message",
+    icon: MessageSquareText,
+    tone: "text-violet-700",
+    summary: (data) => webhookMessageSummary(data),
+  },
   send_sms: {
     kind: "Send SMS",
     icon: Smartphone,
@@ -182,4 +188,4 @@ export const STEP_META: Record<string, StepMeta> = {
 };
 
 /** The order steps appear in the add menus. */
-export const ADDABLE_TYPES = ["action", "delay", "condition", "wait_event", "update_contact", "http_request", "send_slack", "send_discord", "send_sms", "exit"] as const;
+export const ADDABLE_TYPES = ["action", "delay", "condition", "wait_event", "update_contact", "http_request", "send_slack", "send_discord", "send_teams", "send_sms", "exit"] as const;

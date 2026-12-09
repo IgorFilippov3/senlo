@@ -47,6 +47,7 @@ export * from "./workflow-step-data";
 export * from "./workflow-http";
 export * from "./workflow-slack";
 export * from "./workflow-discord";
+export * from "./workflow-teams";
 export * from "./workflow-webhook-steps";
 export * from "./workflow-sms";
 export * from "./workflow-export";

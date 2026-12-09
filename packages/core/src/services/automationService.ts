@@ -68,6 +68,7 @@ import {
   validateDiscordStep,
   type DiscordStepData,
 } from "../workflow-discord";
+import { TEAMS_TIMEOUT_MS, fillTeamsText, teamsMessageBody, validateTeamsStep, type TeamsStepData } from "../workflow-teams";
 import { SMS_TEXT_LIMIT, fillSmsText, validateSmsStep, type SmsStepData } from "../workflow-sms";
 
 export type { StepAttempt } from "../workflow-steps";
@@ -172,14 +173,16 @@ export async function readLimitedBody(response: Response): Promise<{ body: unkno
 /**
  * What a chat said when it refused a message, for the step's error: Slack
  * answers a word ("no_service", "channel_is_archived"), Discord a JSON
- * error with a `message` ("Unknown Webhook"). Empty for other steps and
- * for an answer too long to be a reason.
+ * error with a `message` ("Unknown Webhook"), a Teams workflow (Power
+ * Automate) `{ error: { code, message } }`. Empty for other steps and for
+ * an answer too long to be a reason.
  */
 function chatRefusalReason(label: string, body: unknown): string {
   if (label === "Slack") return typeof body === "string" && body.length <= 80 ? `: ${body}` : "";
-  if (label === "Discord" && body && typeof body === "object") {
-    const message = (body as { message?: unknown }).message;
-    return typeof message === "string" && message.length <= 120 ? `: ${message}` : "";
+  if ((label === "Discord" || label === "Teams") && body && typeof body === "object") {
+    const b = body as { message?: unknown; error?: { message?: unknown } | null };
+    const message = b.message ?? (b.error && typeof b.error === "object" ? b.error.message : undefined);
+    return typeof message === "string" && message.length <= 160 ? `: ${message}` : "";
   }
   return "";
 }
@@ -791,6 +794,7 @@ export class AutomationService {
       { type: "http_request", recipient: "outward", run: (ctx) => this.runHttpStep(ctx) },
       { type: "send_slack", recipient: "outward", run: (ctx) => this.runSlackStep(ctx) },
       { type: "send_discord", recipient: "outward", run: (ctx) => this.runDiscordStep(ctx) },
+      { type: "send_teams", recipient: "outward", run: (ctx) => this.runTeamsStep(ctx) },
       { type: "send_sms", recipient: "contact", run: (ctx) => this.runSmsStep(ctx) },
       { type: "condition", recipient: "none", run: (ctx) => this.runConditionStep(ctx) },
       { type: "delay", recipient: "none", run: (ctx) => this.runDelayStep(ctx) },
@@ -1213,6 +1217,41 @@ export class AutomationService {
     const output = answer.status >= 200 && answer.status < 300 ? discordMessageIds(answer) : answer;
     await this.executionRepo.updateStepExecution(step.id, { result: { response: output } });
     return this.httpOutcome(execution.id, node.id, output, "Discord");
+  }
+
+  /**
+   * A Microsoft Teams message step: the Slack step's rules (outwards, the
+   * webhook URL opened only here, retries, `onError`, no second post for a
+   * redelivered job), with the text in an Adaptive Card, which is what the
+   * Workflows webhook template takes. The workflow answers before it posts,
+   * so a 2xx means "accepted"; a post the flow then fails is only in the
+   * flow's run history in Teams.
+   */
+  private async runTeamsStep(ctx: StepContext): Promise<StepOutcome> {
+    const { run: execution, node, step } = ctx;
+    const data = node.data as TeamsStepData;
+    const problems = validateTeamsStep(data);
+    if (problems.length > 0) throw new Error(problems[0]);
+
+    const earlier = step.result?.response as HttpStepOutput | undefined;
+    if (earlier && typeof earlier.status === "number") return this.httpOutcome(execution.id, node.id, earlier, "Teams");
+
+    const url = typeof data.webhookSealed === "string" ? await this.workflowRepo.openSecret(data.webhookSealed) : null;
+    if (url === null) throw new Error("Teams message: the webhook URL cannot be decrypted; enter it again");
+
+    const contact = await this.contactRepo.findById(execution.contactId);
+    if (!contact) throw new Error("Contact not found");
+    const text = fillTeamsText(data.text!, buildStepData(contact, execution.context));
+    if (text.trim() === "") throw new Error("Teams message: the text is empty after merge tags are filled");
+
+    const output = await this.requestOutward(
+      url,
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(teamsMessageBody(text)) },
+      TEAMS_TIMEOUT_MS,
+      "Teams",
+    );
+    await this.executionRepo.updateStepExecution(step.id, { result: { response: output } });
+    return this.httpOutcome(execution.id, node.id, output, "Teams");
   }
 
   /**

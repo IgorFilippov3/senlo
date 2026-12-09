@@ -22,7 +22,7 @@ extendZodWithOpenApi(z);
  */
 
 /** Bumped when the guide changes in a way a client may want to notice. */
-export const API_GUIDE_VERSION = 14;
+export const API_GUIDE_VERSION = 15;
 
 export const AUTOMATION_STEP_TYPES: Array<{ type: string; summary: string; data: string }> = [
   {
@@ -71,6 +71,12 @@ export const AUTOMATION_STEP_TYPES: Array<{ type: string; summary: string; data:
     summary:
       "Posts a message to a channel of the user's own Discord server through an incoming webhook (a team alert, not a message to the contact). The user creates the webhook in the channel's settings (Integrations, Webhooks) and gives you its URL; never invent one. A read never returns the URL; a PUT that keeps the step's id keeps its URL, so leave webhookUrl out to keep it. Only mentions written in the text itself notify (@everyone, @here, <@user id>, <@&role id>); a mention that comes from a merge tag does not. A text that fills past 2000 characters is cut.",
     data: '{ webhookUrl: "https://discord.com/api/webhooks/...", text: "Discord markdown with {{merge tags}}, up to 2000 characters" }',
+  },
+  {
+    type: "send_teams",
+    summary:
+      "Posts a message to a Microsoft Teams channel of the user's own team through a webhook made in Teams' Workflows app (a team alert, not a message to the contact). The user makes it from the channel's menu: Workflows, the template \"Post to a channel when a webhook request is received\" (not the \"from specific users\" or \"from users in my tenant\" variants, which refuse a plain request), then copies the webhook link; never invent one. A read never returns the URL; a PUT that keeps the step's id keeps its URL, so leave webhookUrl out to keep it. The text is shown in an Adaptive Card: **bold**, _italic_, lists and [links](https://...) work, HTML does not, mentions do not notify. Values filled from merge tags cannot make links.",
+    data: '{ webhookUrl: "https://<env>.environment.api.powerplatform.com/powerautomate/automations/direct/...", text: "Markdown with {{merge tags}}, up to 4000 characters" }',
   },
   {
     type: "send_sms",

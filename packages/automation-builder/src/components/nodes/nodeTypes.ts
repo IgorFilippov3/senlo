@@ -13,6 +13,7 @@ export const STEP_NODE_TYPES = {
   http_request: StepNode,
   send_slack: StepNode,
   send_discord: StepNode,
+  send_teams: StepNode,
   send_sms: StepNode,
   exit: ExitNode,
 };

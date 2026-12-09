@@ -64,6 +64,23 @@ describe("Discord message step card", () => {
   });
 });
 
+describe("Teams message step card", () => {
+  const summary = (data: Record<string, unknown>) => STEP_META.send_teams.summary(data, { triggers: [] });
+
+  it("asks for what is missing, then shows the message", () => {
+    expect(summary({ text: "hi" })).toEqual({ text: "Set the webhook URL", incomplete: true });
+    expect(summary({ webhookSealed: "tok", text: "**{{contact.email}}** upgraded" })).toEqual({
+      text: "**{{contact.email}}** upgraded",
+    });
+    expect(STEP_META.send_teams.kind).toBe("Teams message");
+  });
+
+  it("can be added and inserted", () => {
+    expect(ADDABLE_TYPES).toContain("send_teams");
+    expect(INSERTABLE_TYPES).toContain("send_teams");
+  });
+});
+
 describe("Send SMS step card", () => {
   const summary = (data: Record<string, unknown>) => STEP_META.send_sms.summary(data, { triggers: [] });
 
