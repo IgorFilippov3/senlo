@@ -27,6 +27,8 @@ function setup({
   graph = { nodes, edges },
   cap = undefined as { emails: number; days: number } | undefined,
   sentRecently = 0,
+  phone = null as string | null,
+  textsRecently = 0,
 } = {}) {
   const version: WorkflowVersion = { id: 1, workflowId: 10, version: 1, graph, settings, createdAt: new Date() };
   const { repo: executions, runs, steps } = fakeExecutions();
@@ -36,13 +38,14 @@ function setup({
   const hooks = { requireQuota, recordUsage } as unknown as ServiceHooks;
   const trigger = { sendTriggeredEmail: vi.fn(async () => ({ logId: 77 })) };
   const countAutomationSends = vi.fn(async () => sentRecently);
+  const countTexts = vi.fn(async (_projectId: number, _phone: string, _since: Date) => textsRecently);
   const service = new AutomationService(
     {
       findById: async () => ({ id: 10, projectId: 1, status: "ACTIVE", activeVersionId: 1 }),
       getVersion: async (id: number) => (id === 1 ? version : null),
     } as never,
     executions,
-    { findById: async () => ({ id: 3, email: "ann@x.io", name: "Ann", locale: null, meta: {} }) } as never,
+    { findById: async () => ({ id: 3, email: "ann@x.io", name: "Ann", phone, locale: null, meta: {} }) } as never,
     { record: vi.fn(), existsSince: vi.fn(), listSince: vi.fn(async () => []) } as never,
     queue as never,
     trigger as never,
@@ -54,11 +57,12 @@ function setup({
     {
       projects: { findById: async () => ({ id: 1, automationSettings: cap ? { frequencyCap: cap } : {} }) } as never,
       sendCounts: { countAutomationSends },
+      messageCounts: { countAutomationSends: countTexts },
     },
   );
   const login = (at: string) =>
     service.triggerWorkflow({ workflowId: 10, contactId: 3, projectId: 1, event: { name: "logged_in", payload: { at } } });
-  return { service, runs, steps, queue, requireQuota, recordUsage, trigger, countAutomationSends, login, version };
+  return { service, runs, steps, queue, requireQuota, recordUsage, trigger, countAutomationSends, countTexts, login, version };
 }
 
 describe("restart entry (D4)", () => {
@@ -171,6 +175,24 @@ describe("frequency cap", () => {
     const [projectId, email, since] = countAutomationSends.mock.calls[0] as unknown as [number, string, Date];
     expect([projectId, email]).toEqual([1, "ann@x.io"]);
     expect(Date.now() - since.getTime()).toBeGreaterThanOrEqual(7 * 86_400_000 - 1000);
+  });
+
+  it("counts the SMS the contact got toward the same cap: an email over it is skipped", async () => {
+    const graph = { nodes: [...nodes.filter((n) => n.id !== "wait"), { id: "end", type: "exit", data: {} }], edges: [edge("t", "mail"), edge("mail", "end")] };
+    // One email and one SMS lately, a cap of two.
+    const over = setup({ graph, cap: { emails: 2, days: 7 }, sentRecently: 1, phone: "+14155552671", textsRecently: 1 });
+    await over.login("mon");
+    await over.service.processStep(1, "mail", "https://app.test");
+    expect(over.trigger.sendTriggeredEmail).not.toHaveBeenCalled();
+    expect(over.steps.get("1:mail")).toMatchObject({ status: "SKIPPED", result: { skipped: "frequency_cap" } });
+    expect(over.countTexts.mock.calls[0].slice(0, 2)).toEqual([1, "+14155552671"]);
+
+    // A contact without a phone has no SMS to count.
+    const noPhone = setup({ graph, cap: { emails: 2, days: 7 }, sentRecently: 1, textsRecently: 5 });
+    await noPhone.login("mon");
+    await noPhone.service.processStep(1, "mail", "https://app.test");
+    expect(noPhone.trigger.sendTriggeredEmail).toHaveBeenCalledTimes(1);
+    expect(noPhone.countTexts).not.toHaveBeenCalled();
   });
 
   it("sends under the cap, records the run on the send, and does not cap test runs", async () => {

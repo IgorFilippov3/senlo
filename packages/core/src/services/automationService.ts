@@ -17,8 +17,10 @@ import {
 import { TriggerService } from "./triggerService";
 import { AutomationJobData } from "../queue/types";
 import type {
+  Contact,
   ContactEvent,
   EmailProvider,
+  SmsProviderType,
   ExecutionContext,
   ExecutionExitReason,
   WorkflowExecution,
@@ -204,6 +206,8 @@ const VERSION_CACHE_SIZE = 500;
 export interface AutomationLimits {
   projects?: Pick<IProjectRepository, "findById">;
   sendCounts?: Pick<ITriggeredSendLogRepository, "countAutomationSends">;
+  /** The SMS side of the same count: one cap for every channel. Without it only emails are counted. */
+  messageCounts?: Pick<IMessageLogRepository, "countAutomationSends">;
 }
 
 /**
@@ -803,7 +807,7 @@ export class AutomationService {
       return { kind: "skipped", reason: block.reason };
     }
 
-    if (!execution.isTest && (await this.overFrequencyCap(workflow.projectId, contact.email))) {
+    if (!execution.isTest && (await this.overFrequencyCap(workflow.projectId, contact))) {
       return { kind: "skipped", reason: "frequency_cap" };
     }
 
@@ -821,14 +825,24 @@ export class AutomationService {
     return { kind: "done", result: sendLogId !== null ? { sendLogId } : null };
   }
 
-  /** Whether the project's cap on automation emails per contact is reached for `email`. */
-  private async overFrequencyCap(projectId: number, email: string): Promise<boolean> {
+  /**
+   * Whether the project's cap on automation messages per contact is reached:
+   * emails to the contact's address plus SMS to their number, one count for
+   * both channels. Checked by every step that sends to the contact.
+   */
+  private async overFrequencyCap(projectId: number, contact: Pick<Contact, "email" | "phone">): Promise<boolean> {
     if (!this.limits.projects || !this.limits.sendCounts) return false;
     const project = await this.limits.projects.findById(projectId);
     const cap = project?.automationSettings?.frequencyCap;
     if (!cap || !(cap.emails > 0) || !(cap.days > 0)) return false;
     const since = new Date(Date.now() - cap.days * DAY_MS);
-    return (await this.limits.sendCounts.countAutomationSends(projectId, email, since)) >= cap.emails;
+    const emails = await this.limits.sendCounts.countAutomationSends(projectId, contact.email, since);
+    if (emails >= cap.emails) return true;
+    const texts =
+      contact.phone && this.limits.messageCounts
+        ? await this.limits.messageCounts.countAutomationSends(projectId, contact.phone, since)
+        : 0;
+    return emails + texts >= cap.emails;
   }
 
   /** A Condition step: by rules, or by the user's API. */
@@ -1155,6 +1169,11 @@ export class AutomationService {
     const blocked = await this.sms.suppressions?.find(workflow.projectId, contact.phone);
     if (blocked) return { kind: "skipped", reason: blocked.reason === "INVALID" ? "sms_invalid_number" : "sms_opted_out" };
 
+    // One cap for emails and SMS; a test run is not capped.
+    if (!execution.isTest && (await this.overFrequencyCap(workflow.projectId, contact))) {
+      return { kind: "skipped", reason: "frequency_cap" };
+    }
+
     const project = await this.sms.projects.findById(workflow.projectId);
     const provider = project?.smsProviderId ? await this.sms.providers.findById(project.smsProviderId) : null;
     if (!provider) throw new Error("The workspace has no SMS provider: choose one in its settings");
@@ -1184,6 +1203,18 @@ export class AutomationService {
       return { kind: "done", result: { messageLogId: log.id, ...(log.segments ? { segments: log.segments } : {}) } };
     }
 
+    // The plan's say, after the dedupe: a redelivered job whose SMS already
+    // went out must not be refused for a limit reached since.
+    try {
+      await this.hooks.requireQuota({ type: "sms.send", projectId: workflow.projectId });
+    } catch (error) {
+      await this.sms.messageLogs.record(log.id, {
+        status: "FAILED",
+        error: error instanceof Error ? error.message : "Refused by the plan's limits",
+      });
+      throw error;
+    }
+
     const statusCallback = this.sms.statusCallbackFor?.(provider, ctx.baseUrl, log.id);
     const sent = await this.sms.senderFor(provider).send({
       to: contact.phone,
@@ -1198,6 +1229,14 @@ export class AutomationService {
         providerMessageId: sent.messageId,
         ...(sent.segments ? { segments: sent.segments } : {}),
         ...(sent.raw ? { data: { [key]: sent.raw } } : {}),
+      });
+      // Never throws: a failing meter must not make the queue retry an SMS that went out.
+      await this.hooks.recordUsage({
+        type: "sms.sent",
+        projectId: workflow.projectId,
+        provider: provider.type as SmsProviderType,
+        segments: sent.segments ?? null,
+        ...(execution.isTest ? { test: true } : {}),
       });
       return { kind: "done", result: { messageLogId: log.id, ...(sent.segments ? { segments: sent.segments } : {}) } };
     }

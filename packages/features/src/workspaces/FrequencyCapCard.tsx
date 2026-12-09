@@ -14,9 +14,10 @@ export interface FrequencyCapCardProps {
 }
 
 /**
- * The workspace's frequency cap: at most N automation emails per contact in
- * D days. An email step over it is skipped and the run goes on. Emails sent
- * through the API and test runs are not capped.
+ * The workspace's frequency cap: at most N automation messages per contact
+ * in D days, emails and SMS counted together. A send step over it is skipped
+ * and the run goes on. Emails sent through the API and test runs are not
+ * capped.
  */
 export function FrequencyCapCard({ projectId }: FrequencyCapCardProps) {
   const settings = useAutomationSettings(projectId);
@@ -55,8 +56,9 @@ export function FrequencyCapCard({ projectId }: FrequencyCapCardProps) {
         <div className="space-y-3 text-sm text-zinc-600 w-full">
           <h3 className="text-lg font-medium text-zinc-900">Automation frequency cap</h3>
           <p>
-            Limit how many automation emails one contact gets. An email step over the cap is skipped and the
-            run goes on. Emails sent through the API and test runs are not counted against it.
+            Limit how many automation messages one contact gets, emails and SMS counted together. A send step
+            over the cap is skipped and the run goes on. Emails sent through the API and test runs are not
+            counted against it.
           </p>
           {settings.isLoading ? (
             <div className="h-9 w-80 bg-zinc-100 rounded animate-pulse" />
@@ -67,7 +69,7 @@ export function FrequencyCapCard({ projectId }: FrequencyCapCardProps) {
                   type="checkbox"
                   checked={enabled}
                   onChange={(e) => setEnabled(e.target.checked)}
-                  aria-label="Cap automation emails"
+                  aria-label="Cap automation messages"
                 />
                 At most
               </label>
@@ -78,9 +80,9 @@ export function FrequencyCapCard({ projectId }: FrequencyCapCardProps) {
                 value={emails}
                 disabled={!enabled}
                 onChange={(e) => setEmails(e.target.value)}
-                aria-label="Emails"
+                aria-label="Messages"
               />
-              <span>emails per contact in</span>
+              <span>messages per contact in</span>
               <Input
                 type="number"
                 min={1}

@@ -14,6 +14,8 @@ import type {
   WorkflowVersion,
 } from "../domain";
 import { RetryableStepError } from "../errors";
+import { QuotaExceededError } from "../errors";
+import type { ServiceHooks } from "../hooks";
 import type { Logger } from "../logger";
 import type { IMessageLogRepository, ISmsSender, SendSmsResult } from "../ports";
 import { AutomationService } from "../services/automationService";
@@ -107,7 +109,17 @@ function setup(
     send = vi.fn(async (): Promise<SendSmsResult> => OK),
     withSms = true,
     suppressions = fakeSuppressions(),
+    hooks,
+    cap,
+    emailsRecently = 0,
+    textsRecently = 0,
   }: {
+    /** `requireQuota` / `recordUsage`, when a test looks at them. */
+    hooks?: { requireQuota: unknown; recordUsage: unknown };
+    /** The workspace's frequency cap and what the contact got lately. */
+    cap?: { emails: number; days: number };
+    emailsRecently?: number;
+    textsRecently?: number;
     contact?: Partial<Contact>;
     smsProviderId?: number | null;
     send?: ISmsSender["send"];
@@ -131,6 +143,8 @@ function setup(
   const { repo: executions, runs, steps } = fakeExecutions();
   const messageLogs = fakeMessageLogs();
   const sendTriggeredEmail = vi.fn();
+  const countEmails = vi.fn(async (_projectId: number, _email: string, _since: Date) => emailsRecently);
+  const countTexts = vi.fn(async (_projectId: number, _phone: string, _since: Date) => textsRecently);
   const senderFor = vi.fn((_provider: EmailProvider): ISmsSender => ({ send }));
   const service = new AutomationService(
     {
@@ -147,11 +161,15 @@ function setup(
     { add: vi.fn(async () => ({})) } as never,
     { sendTriggeredEmail } as never,
     quiet(),
+    hooks as unknown as ServiceHooks | undefined,
     undefined,
     undefined,
     undefined,
-    undefined,
-    undefined,
+    {
+      projects: { findById: async () => ({ id: 1, automationSettings: cap ? { frequencyCap: cap } : {} }) } as never,
+      sendCounts: { countAutomationSends: countEmails },
+      messageCounts: { countAutomationSends: countTexts },
+    },
     withSms
       ? {
           projects: { findById: async () => ({ id: 1, smsProviderId }) as never },
@@ -172,7 +190,7 @@ function setup(
           projectId: 1,
           event: { name: "order_shipped", payload: { order_id: "A-7" } },
         });
-  return { service, runs, steps, messageLogs, suppressions, send, senderFor, sendTriggeredEmail, start };
+  return { service, runs, steps, messageLogs, suppressions, send, senderFor, sendTriggeredEmail, countEmails, countTexts, start };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -414,6 +432,88 @@ describe("SMS step: opt-out and blocked numbers", () => {
     await second.start();
     await second.service.processStep(1, "sms", "https://app.test");
     expect(send).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("SMS step: quota, usage and the frequency cap", () => {
+  type Typed = { type: string };
+  const hooksOf = (requireQuota = vi.fn(async (_action: Typed) => {})) => ({
+    requireQuota,
+    recordUsage: vi.fn(async (_event: Typed) => {}),
+  });
+  const ofType = (calls: unknown[][], type: string) => calls.filter(([first]) => (first as Typed).type === type);
+
+  it("asks the plan before the send and records the SMS after it", async () => {
+    const hooks = hooksOf();
+    const { service, start } = setup({ text: "hi" }, { hooks });
+    await start();
+    await service.processStep(1, "sms", "https://app.test");
+    expect(hooks.requireQuota).toHaveBeenCalledWith({ type: "sms.send", projectId: 1 });
+    expect(hooks.recordUsage).toHaveBeenCalledWith({ type: "sms.sent", projectId: 1, provider: "TWILIO", segments: 1 });
+  });
+
+  it("a plan refusal stops the step before anything is sent; the log row says why, and nothing is counted", async () => {
+    const hooks = hooksOf(vi.fn(async (action: Typed) => {
+      if (action.type === "sms.send") throw new QuotaExceededError("The Free plan includes 1,000 messages a month.");
+    }));
+    // `onError: continue` does not turn a plan refusal into a skip.
+    const { service, runs, steps, messageLogs, send, start } = setup({ text: "hi", onError: "continue" }, { hooks });
+    await start();
+    await service.processStep(1, "sms", "https://app.test").catch(() => {});
+    expect(send).not.toHaveBeenCalled();
+    expect(messageLogs.rows[0]).toMatchObject({ status: "FAILED", error: "The Free plan includes 1,000 messages a month." });
+    expect(hooks.recordUsage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "sms.sent" }));
+    expect(runs.get(1)!.currentNodeId).toBe("sms");
+    expect(steps.get("1:sms")?.status).not.toBe("SKIPPED");
+  });
+
+  it("a refused or failed SMS is not counted as sent", async () => {
+    const hooks = hooksOf();
+    const send = vi.fn(async (): Promise<SendSmsResult> => ({ success: false, error: "bad number (21211)", permanent: true }));
+    const { service, start } = setup({ text: "hi" }, { hooks, send });
+    await start();
+    await service.processStep(1, "sms", "https://app.test");
+    expect(hooks.recordUsage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "sms.sent" }));
+  });
+
+  it("a redelivered job neither asks the plan nor counts the SMS again", async () => {
+    const hooks = hooksOf();
+    const { service, runs, steps, start } = setup({ text: "hi" }, { hooks });
+    await start();
+    await service.processStep(1, "sms", "https://app.test");
+    const asked = ofType(hooks.requireQuota.mock.calls, "sms.send").length;
+    runs.set(1, { ...runs.get(1)!, status: "RUNNING", currentNodeId: "sms", completedAt: null });
+    steps.set("1:sms", { ...steps.get("1:sms")!, status: "PENDING", result: null });
+    await service.processStep(1, "sms", "https://app.test");
+    expect(ofType(hooks.requireQuota.mock.calls, "sms.send")).toHaveLength(asked);
+    expect(ofType(hooks.recordUsage.mock.calls, "sms.sent")).toHaveLength(1);
+  });
+
+  it("one frequency cap for both channels: emails and SMS the contact got are counted together", async () => {
+    // Two emails and one SMS in the window, a cap of three: the next message is over it.
+    const over = setup({ text: "hi" }, { cap: { emails: 3, days: 7 }, emailsRecently: 2, textsRecently: 1 });
+    await over.start();
+    await over.service.processStep(1, "sms", "https://app.test");
+    expect(over.send).not.toHaveBeenCalled();
+    expect(over.messageLogs.rows).toEqual([]);
+    expect(over.steps.get("1:sms")).toMatchObject({ status: "SKIPPED", result: { skipped: "frequency_cap" } });
+    expect(over.runs.get(1)).toMatchObject({ status: "RUNNING", currentNodeId: "end" });
+    expect(over.countEmails.mock.calls[0].slice(0, 2)).toEqual([1, "ann@x.io"]);
+    expect(over.countTexts.mock.calls[0].slice(0, 2)).toEqual([1, PHONE]);
+
+    const under = setup({ text: "hi" }, { cap: { emails: 3, days: 7 }, emailsRecently: 1, textsRecently: 1 });
+    await under.start();
+    await under.service.processStep(1, "sms", "https://app.test");
+    expect(under.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("without a cap nothing is counted", async () => {
+    const { service, send, countEmails, countTexts, start } = setup({ text: "hi" }, { emailsRecently: 99, textsRecently: 99 });
+    await start();
+    await service.processStep(1, "sms", "https://app.test");
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(countEmails).not.toHaveBeenCalled();
+    expect(countTexts).not.toHaveBeenCalled();
   });
 });
 

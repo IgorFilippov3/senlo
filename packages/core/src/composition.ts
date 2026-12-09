@@ -213,7 +213,7 @@ export function createServices({
     outbound,
     r.sendLogs,
     r.suppressions,
-    { projects: r.projects, sendCounts: r.sendLogs },
+    { projects: r.projects, sendCounts: r.sendLogs, messageCounts: r.messageLogs },
     r.messageLogs
       ? {
           projects: r.projects,

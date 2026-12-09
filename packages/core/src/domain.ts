@@ -30,8 +30,10 @@ export interface Project {
 /** A project's automation limits (`projects.automation_settings`). */
 export interface ProjectAutomationSettings {
   /**
-   * At most `emails` automation emails per contact in `days` days. An email
-   * step over the cap is skipped (`frequency_cap`) and the run goes on.
+   * At most `emails` automation messages per contact in `days` days, emails
+   * and SMS counted together (the key is from when email was the only
+   * channel). A send step over the cap is skipped (`frequency_cap`) and the
+   * run goes on.
    */
   frequencyCap?: { emails: number; days: number };
 }

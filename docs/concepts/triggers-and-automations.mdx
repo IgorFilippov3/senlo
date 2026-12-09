@@ -98,7 +98,7 @@ A run that is no longer wanted (the invoice got paid, the user left) is ended wi
 
 ### Frequency cap
 
-Under the workspace's **General Settings**, *Automation frequency cap* limits how many automation emails one contact gets: "at most 3 emails per contact in 7 days". An email step over the cap is skipped and the run goes on. Emails sent through [`POST /api/triggered`](../api/triggered.mdx) and test runs are not counted against it.
+Under the workspace's **General Settings**, *Automation frequency cap* limits how many automation messages one contact gets, emails and SMS counted together: "at most 3 messages per contact in 7 days". A send step over the cap is skipped and the run goes on. Emails sent through [`POST /api/triggered`](../api/triggered.mdx) and test runs are not counted against it.
 
 When a step fails because something is briefly unavailable (the Condition or HTTP request URL, or Slack, times out or answers `5xx` or `429`), it is retried a few times with growing pauses. If it still fails, or fails for a lasting reason, the step's **If this step fails** setting decides: **Stop the run** (the default) or **Continue**: a Condition then takes its **No** branch, any other step is skipped and the run goes on. A run whose step is lost on a server restart is picked up again within a few minutes.
 

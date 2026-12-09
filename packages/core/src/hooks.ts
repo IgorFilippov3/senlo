@@ -4,7 +4,7 @@
 
 import type { OwnerScope } from "./access";
 import type { ApiApplication } from "./api-principal";
-import type { EmailProviderType } from "./domain";
+import type { EmailProviderType, SmsProviderType } from "./domain";
 import { QuotaExceededError } from "./errors";
 import { consoleLogger, type Logger } from "./logger";
 
@@ -35,6 +35,16 @@ export type UsageEvent =
        */
       test?: boolean;
     }
+  | {
+      /** An SMS the provider accepted: one message to one contact, however many parts it is billed as. */
+      type: "sms.sent";
+      projectId: number;
+      provider: SmsProviderType;
+      /** Parts the provider billed, when it said; null when not known yet. */
+      segments: number | null;
+      /** Sent by a test run of an automation. */
+      test?: boolean;
+    }
   | { type: "contact.created"; projectId: number; contactId: number }
   | { type: "project.created"; projectId: number; scope: OwnerScope }
   /** A workflow run started for a contact (one execution, however many steps it has). */
@@ -51,6 +61,8 @@ export interface UsageMeter {
  */
 export type QuotaAction =
   | { type: "email.send"; projectId: number }
+  /** An SMS about to be sent by an automation step. */
+  | { type: "sms.send"; projectId: number }
   | { type: "contact.create"; projectId: number }
   | { type: "project.create"; scope: OwnerScope }
   | { type: "automation.start"; projectId: number; workflowId: number };
