@@ -81,6 +81,26 @@ describe("Teams message step card", () => {
   });
 });
 
+describe("Telegram message step card", () => {
+  const summary = (data: Record<string, unknown>) => STEP_META.send_telegram.summary(data, { triggers: [] });
+
+  it("asks for the token, the chat id and the text in turn; never shows the token", () => {
+    expect(summary({ chatId: "-1", text: "hi" })).toEqual({ text: "Set the bot token", incomplete: true });
+    expect(summary({ botTokenSealed: "tok", chatId: " ", text: "hi" })).toEqual({ text: "Set the chat id", incomplete: true });
+    expect(summary({ botTokenSealed: "tok", chatId: "-1", text: "" })).toEqual({ text: "Write the message", incomplete: true });
+    expect(summary({ botTokenSealed: "tok", chatId: "-1", text: "<b>{{contact.email}}</b>\nupgraded" })).toEqual({
+      text: "<b>{{contact.email}}</b> upgraded",
+    });
+    const token = ["1000001", "secretsecret"].join(":");
+    expect(JSON.stringify(summary({ botToken: token, chatId: "-1", text: "hi" }))).not.toContain("secretsecret");
+  });
+
+  it("can be added and inserted", () => {
+    expect(ADDABLE_TYPES).toContain("send_telegram");
+    expect(INSERTABLE_TYPES).toContain("send_telegram");
+  });
+});
+
 describe("Send SMS step card", () => {
   const summary = (data: Record<string, unknown>) => STEP_META.send_sms.summary(data, { triggers: [] });
 

@@ -7,7 +7,7 @@ import type { WorkflowEdge, WorkflowNode, WorkflowVersion } from "../domain";
 import type { Logger } from "../logger";
 import { RetryableStepError } from "../errors";
 import { AutomationService } from "../services/automationService";
-import { exportWebhookSteps, instantiateWorkflowExport } from "../workflow-export";
+import { exportSecretSteps, instantiateWorkflowExport } from "../workflow-export";
 import { validateWorkflowGraph } from "../workflow-graph";
 import {
   TEAMS_FILLED_TEXT_LIMIT,
@@ -285,9 +285,9 @@ describe("Teams steps in an export", () => {
   };
 
   it("lists a Teams step without a URL with its kind", () => {
-    expect(exportWebhookSteps(exp)).toEqual([]);
-    expect(exportWebhookSteps({ nodes: [{ id: "m", type: "send_teams", data: { text: "hi" } }] })).toEqual([
-      { nodeId: "m", label: "Teams message" },
+    expect(exportSecretSteps(exp)).toEqual([]);
+    expect(exportSecretSteps({ nodes: [{ id: "m", type: "send_teams", data: { text: "hi" } }] })).toEqual([
+      { nodeId: "m", label: "Teams message", secretName: "webhook URL" },
     ]);
   });
 

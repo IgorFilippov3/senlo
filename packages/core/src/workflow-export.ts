@@ -18,7 +18,7 @@
  */
 
 import { z } from "zod";
-import { webhookStepOf } from "./workflow-webhook-steps";
+import { secretStepOf, type SecretStepKind } from "./workflow-webhook-steps";
 import type { WorkflowGraphSnapshot, WorkflowSettings } from "./domain";
 
 export const WORKFLOW_EXPORT_FORMAT = "senlo.workflow";
@@ -129,13 +129,14 @@ function exportData(
         .map((h) => ({ name: h.name as string })),
     };
   }
-  if (webhookStepOf(type)) return withoutWebhook(data);
+  const kind = secretStepOf(type);
+  if (kind) return withoutSecret(kind, data);
   return data;
 }
 
-/** A Slack or Discord step without its webhook URL: the URL is a secret and never leaves the instance. */
-function withoutWebhook(data: Record<string, unknown>): Record<string, unknown> {
-  const { webhookUrl: _clear, webhookSealed: _sealed, ...rest } = data;
+/** A chat step without its webhook URL or bot token: the secret never leaves the instance. */
+function withoutSecret(kind: SecretStepKind, data: Record<string, unknown>): Record<string, unknown> {
+  const { [kind.clearField]: _clear, [kind.sealedField]: _sealed, ...rest } = data;
   return rest;
 }
 
@@ -162,32 +163,36 @@ export function exportSecretHeaders(exp: Pick<WorkflowExport, "nodes">): Array<{
 }
 
 /**
- * The webhook steps (Slack, Discord) of an export that come without a
- * webhook URL (an export never carries one; a file written by hand or by an
- * agent may): theirs must be entered after the import. `label` names the
- * kind of step ("Slack message").
+ * The chat steps of an export that come without their secret (a webhook
+ * URL, a bot token): an export never carries one; a file written by hand or
+ * by an agent may. Theirs must be entered after the import. `label` names
+ * the kind of step ("Slack message"), `secretName` what is missing.
  */
-export function exportWebhookSteps(exp: Pick<WorkflowExport, "nodes">): Array<{ nodeId: string; label: string }> {
-  const steps: Array<{ nodeId: string; label: string }> = [];
+export function exportSecretSteps(
+  exp: Pick<WorkflowExport, "nodes">,
+): Array<{ nodeId: string; label: string; secretName: string }> {
+  const steps: Array<{ nodeId: string; label: string; secretName: string }> = [];
   for (const node of exp.nodes) {
-    const kind = webhookStepOf(node.type);
+    const kind = secretStepOf(node.type);
     if (!kind) continue;
-    const url = node.data.webhookUrl;
-    if (typeof url !== "string" || url.trim() === "") steps.push({ nodeId: node.id, label: kind.label });
+    const secret = node.data[kind.clearField];
+    if (typeof secret !== "string" || secret.trim() === "") {
+      steps.push({ nodeId: node.id, label: kind.label, secretName: kind.secretName });
+    }
   }
   return steps;
 }
 
-/** The Slack message steps of an export that come without a webhook URL (see `exportWebhookSteps`). */
+/** The Slack message steps of an export that come without a webhook URL (see `exportSecretSteps`). */
 export function exportSlackSteps(exp: Pick<WorkflowExport, "nodes">): string[] {
-  return exportWebhookSteps({ nodes: exp.nodes.filter((node) => node.type === "send_slack") }).map((s) => s.nodeId);
+  return exportSecretSteps({ nodes: exp.nodes.filter((node) => node.type === "send_slack") }).map((s) => s.nodeId);
 }
 
 /**
  * The export as a builder graph for a new workflow: fresh node and edge ids
  * (from `newId`), references to them rewritten, each email step's
  * `emailRef` replaced by the trigger `emails` maps it to (none leaves the
- * step to choose an email), and header values and sealed Slack and Discord webhook URLs
+ * step to choose an email), and header values and sealed chat secrets (webhook URLs, bot tokens)
  * dropped.
  */
 export function instantiateWorkflowExport(
@@ -215,10 +220,11 @@ export function instantiateWorkflowExport(
           .map((h) => ({ name: h.name as string })),
       };
     }
-    if (webhookStepOf(node.type)) {
-      // A clear URL may come in (an agent got it from the user): the service
-      // seals it on save. A sealed token of another instance is of no use.
-      const { webhookSealed: _sealed, ...rest } = data;
+    const secretKind = secretStepOf(node.type);
+    if (secretKind) {
+      // A clear secret may come in (an agent got it from the user): the
+      // service seals it on save. A sealed token of another instance is of no use.
+      const { [secretKind.sealedField]: _sealed, ...rest } = data;
       data = rest;
     }
     return { id: ids.get(node.id)!, type: node.type, data };

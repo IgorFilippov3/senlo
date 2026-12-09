@@ -7,7 +7,7 @@ import type { WorkflowEdge, WorkflowNode, WorkflowVersion } from "../domain";
 import type { Logger } from "../logger";
 import { RetryableStepError } from "../errors";
 import { AutomationService } from "../services/automationService";
-import { exportWebhookSteps, instantiateWorkflowExport } from "../workflow-export";
+import { exportSecretSteps, instantiateWorkflowExport } from "../workflow-export";
 import { validateWorkflowGraph } from "../workflow-graph";
 import {
   DISCORD_TEXT_LIMIT,
@@ -296,9 +296,9 @@ describe("Discord steps in an export", () => {
   };
 
   it("lists the webhook steps that come without a URL, with their kind", () => {
-    expect(exportWebhookSteps(exp)).toEqual([{ nodeId: "s", label: "Slack message" }]);
-    expect(exportWebhookSteps({ nodes: [{ id: "d", type: "send_discord", data: { text: "hi" } }] })).toEqual([
-      { nodeId: "d", label: "Discord message" },
+    expect(exportSecretSteps(exp)).toEqual([{ nodeId: "s", label: "Slack message", secretName: "webhook URL" }]);
+    expect(exportSecretSteps({ nodes: [{ id: "d", type: "send_discord", data: { text: "hi" } }] })).toEqual([
+      { nodeId: "d", label: "Discord message", secretName: "webhook URL" },
     ]);
   });
 

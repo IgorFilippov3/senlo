@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Clock, Globe, Hourglass, LogOut, Mail, MessageSquare, MessageSquareText, MessagesSquare, Smartphone, Split, UserCog, Zap } from "lucide-react";
+import { Clock, Globe, Hourglass, LogOut, Mail, MessageSquare, MessageSquareText, MessagesSquare, Send, Smartphone, Split, UserCog, Zap } from "lucide-react";
 import type { BuilderTrigger } from "../BuilderContext";
 import { countRules, describeGroup, describeUntil } from "../../conditions/rules";
 
@@ -168,6 +168,22 @@ export const STEP_META: Record<string, StepMeta> = {
     tone: "text-violet-700",
     summary: (data) => webhookMessageSummary(data),
   },
+  send_telegram: {
+    kind: "Telegram message",
+    icon: Send,
+    tone: "text-sky-600",
+    summary: (data) => {
+      if (data.label) return { text: data.label };
+      const hasToken =
+        (typeof data.botTokenSealed === "string" && data.botTokenSealed !== "") ||
+        (typeof data.botToken === "string" && data.botToken.trim() !== "");
+      if (!hasToken) return { text: "Set the bot token", incomplete: true };
+      if (typeof data.chatId !== "string" || data.chatId.trim() === "") return { text: "Set the chat id", incomplete: true };
+      const text = typeof data.text === "string" ? data.text.trim().replace(/\s+/g, " ") : "";
+      if (text === "") return { text: "Write the message", incomplete: true };
+      return { text: text.length > 60 ? `${text.slice(0, 59)}…` : text };
+    },
+  },
   send_sms: {
     kind: "Send SMS",
     icon: Smartphone,
@@ -188,4 +204,4 @@ export const STEP_META: Record<string, StepMeta> = {
 };
 
 /** The order steps appear in the add menus. */
-export const ADDABLE_TYPES = ["action", "delay", "condition", "wait_event", "update_contact", "http_request", "send_slack", "send_discord", "send_teams", "send_sms", "exit"] as const;
+export const ADDABLE_TYPES = ["action", "delay", "condition", "wait_event", "update_contact", "http_request", "send_slack", "send_discord", "send_teams", "send_telegram", "send_sms", "exit"] as const;

@@ -22,7 +22,7 @@ extendZodWithOpenApi(z);
  */
 
 /** Bumped when the guide changes in a way a client may want to notice. */
-export const API_GUIDE_VERSION = 15;
+export const API_GUIDE_VERSION = 16;
 
 export const AUTOMATION_STEP_TYPES: Array<{ type: string; summary: string; data: string }> = [
   {
@@ -77,6 +77,12 @@ export const AUTOMATION_STEP_TYPES: Array<{ type: string; summary: string; data:
     summary:
       "Posts a message to a Microsoft Teams channel of the user's own team through a webhook made in Teams' Workflows app (a team alert, not a message to the contact). The user makes it from the channel's menu: Workflows, the template \"Post to a channel when a webhook request is received\" (not the \"from specific users\" or \"from users in my tenant\" variants, which refuse a plain request), then copies the webhook link; never invent one. A read never returns the URL; a PUT that keeps the step's id keeps its URL, so leave webhookUrl out to keep it. The text is shown in an Adaptive Card: **bold**, _italic_, lists and [links](https://...) work, HTML does not, mentions do not notify. Values filled from merge tags cannot make links.",
     data: '{ webhookUrl: "https://<env>.environment.api.powerplatform.com/powerautomate/automations/direct/...", text: "Markdown with {{merge tags}}, up to 4000 characters" }',
+  },
+  {
+    type: "send_telegram",
+    summary:
+      "Sends a message through the user's own Telegram bot to a group, supergroup or channel of their team (a team alert, not a message to the contact). The user makes the bot with @BotFather, adds it to the chat (as an admin in a channel) and gives you its token and the chat's id (a number like -1001234567890, or @username of a public chat); never invent either. A read never returns the token; a PUT that keeps the step's id keeps it, so leave botToken out to keep it. The text is Telegram HTML: <b>, <i>, <u>, <s>, <a href=\"...\">, <code>, <pre>, <blockquote>; any other < > & must be written &lt; &gt; &amp; or Telegram refuses the message. Values filled from merge tags are escaped. Up to 4096 characters as shown.",
+    data: '{ botToken: "123456789:AA...", chatId: "-1001234567890", text: "Telegram HTML with {{merge tags}}" }',
   },
   {
     type: "send_sms",

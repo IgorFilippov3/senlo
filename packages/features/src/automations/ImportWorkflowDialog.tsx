@@ -8,7 +8,7 @@ import React, { useState } from "react";
 import {
   exportEmailRefs,
   exportSecretHeaders,
-  exportWebhookSteps,
+  exportSecretSteps,
   parseWorkflowExport,
   type Workflow,
   type WorkflowExport,
@@ -105,7 +105,7 @@ export function ImportWorkflowDialog({
 
   const refs = file ? exportEmailRefs(file) : [];
   const headers = file ? exportSecretHeaders(file) : [];
-  const webhookSteps = file ? exportWebhookSteps(file) : [];
+  const secretSteps = file ? exportSecretSteps(file) : [];
 
   return (
     <Dialog
@@ -179,12 +179,12 @@ export function ImportWorkflowDialog({
               </p>
             )}
 
-            {webhookSteps.length > 0 && (
+            {secretSteps.length > 0 && (
               <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md p-2">
-                Webhook URLs are not exported. Enter one in{" "}
-                {webhookSteps.length === 1
-                  ? `the ${webhookSteps[0].label} step`
-                  : `each of the ${webhookSteps.length} steps that post to a chat (${[...new Set(webhookSteps.map((s) => s.label))].join(", ")})`}{" "}
+                Webhook URLs and bot tokens are not exported. Enter{" "}
+                {secretSteps.length === 1
+                  ? `the ${secretSteps[0].secretName} of the ${secretSteps[0].label} step`
+                  : `them in each of the ${secretSteps.length} steps that post to a chat (${[...new Set(secretSteps.map((s) => s.label))].join(", ")})`}{" "}
                 before going live.
               </p>
             )}

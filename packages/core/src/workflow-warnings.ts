@@ -182,6 +182,7 @@ function collect(
       case "send_slack":
       case "send_discord":
       case "send_teams":
+      case "send_telegram":
       case "send_sms":
       case "update_contact":
         tags(JSON.stringify(data), step(n));

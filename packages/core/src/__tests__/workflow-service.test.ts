@@ -1009,3 +1009,50 @@ describe("Teams message webhook URL", () => {
     expect(savedTeams(workflows)).toEqual({ text: "changed", webhookSealed: `sealed:${HOOK}` });
   });
 });
+
+describe("Telegram bot token", () => {
+  // Built from pieces: a whole bot token in a file is what secret scanners look for.
+  const TOKEN = ["1000001", ["fake", "x".repeat(32)].join("_")].join(":");
+  type Saved = [number, Array<{ id: string; type: string; data: Record<string, any> }>];
+  const telegram = (data: Record<string, unknown>) => ({ id: "g", type: "send_telegram", data });
+  const edges = [{ id: "e", source: "t1", target: "g" }];
+  const savedTelegram = (workflows: ReturnType<typeof fakes>["workflows"]) =>
+    (workflows.saveGraph.mock.calls.at(-1) as unknown as Saved)[1].find((n) => n.id === "g")!.data;
+
+  it("seals the token on save and never stores it in clear; the chat id is kept as is", async () => {
+    const { service, workflows } = fakes();
+    await service.saveGraph("alice", 10, {
+      nodes: [trigger, telegram({ botToken: ` ${TOKEN} `, chatId: "-100555", text: "hi" })],
+      edges,
+    });
+    expect(savedTelegram(workflows)).toEqual({ botTokenSealed: `sealed:${TOKEN}`, chatId: "-100555", text: "hi" });
+    expect(JSON.stringify(workflows.saveGraph.mock.calls)).not.toContain("botToken\"");
+  });
+
+  it("refuses something that is not a bot token", async () => {
+    const { service, workflows } = fakes();
+    const e = await service
+      .saveGraph("alice", 10, { nodes: [trigger, telegram({ botToken: "not-a-token", chatId: "-1", text: "hi" })], edges })
+      .catch((x) => x);
+    expect(e).toBeInstanceOf(FormValidationError);
+    expect(e.fieldErrors.g).toEqual(["A Telegram message's bot token must look like 123456789:AA… (the token @BotFather gives)"]);
+    expect(workflows.saveGraph).not.toHaveBeenCalled();
+  });
+
+  it("an export never carries the token; replacing through the API keeps it for a kept step", async () => {
+    const agent = principalFromApiKey({ id: 1, projectId: 1, permissions: ["manage"] }, "mcp/1.0.0");
+    const { service, workflows } = fakes({
+      nodes: [
+        { id: "t", type: "trigger", data: { event: "signed_up" } },
+        { id: "g", type: "send_telegram", data: { botTokenSealed: `sealed:${TOKEN}`, chatId: "-1", text: "hi" } },
+      ],
+      edges: [{ id: "e1", sourceNodeId: "t", targetNodeId: "g", sourceHandle: null }],
+    });
+    const exp = await service.exportWorkflow(agent, 10);
+    expect(exp.nodes.find((n) => n.id === "g")!.data).toEqual({ chatId: "-1", text: "hi" });
+    expect(JSON.stringify(exp)).not.toContain("sealed");
+    exp.nodes.find((n) => n.id === "g")!.data.text = "changed";
+    await service.replaceFromApi(agent, 10, { workflow: exp });
+    expect(savedTelegram(workflows)).toEqual({ chatId: "-1", text: "changed", botTokenSealed: `sealed:${TOKEN}` });
+  });
+});

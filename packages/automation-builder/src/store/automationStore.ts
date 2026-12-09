@@ -52,6 +52,7 @@ function defaultStepData(type: string): Record<string, unknown> {
   if (type === "send_slack") return { text: "" };
   if (type === "send_discord") return { text: "" };
   if (type === "send_teams") return { text: "" };
+  if (type === "send_telegram") return { chatId: "", text: "" };
   if (type === "send_sms") return { text: "" };
   return {};
 }

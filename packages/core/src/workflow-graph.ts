@@ -15,6 +15,7 @@ import { validateHttpStep } from "./workflow-http";
 import { validateSlackStep } from "./workflow-slack";
 import { validateDiscordStep } from "./workflow-discord";
 import { validateTeamsStep } from "./workflow-teams";
+import { validateTelegramStep } from "./workflow-telegram";
 import { validateSmsStep } from "./workflow-sms";
 import { PHONE_FORMAT_HINT, readPhoneField } from "./phone";
 
@@ -54,6 +55,7 @@ const LINEAR_NODE_TYPES = new Set([
   "send_slack",
   "send_discord",
   "send_teams",
+  "send_telegram",
   "send_sms",
 ]);
 
@@ -375,6 +377,10 @@ export function validateWorkflowGraph(
 
     if (node.type === "send_teams" && node.data !== undefined) {
       reasons.push(...validateTeamsStep(node.data));
+    }
+
+    if (node.type === "send_telegram" && node.data !== undefined) {
+      reasons.push(...validateTelegramStep(node.data));
     }
 
     if (node.type === "send_sms" && node.data !== undefined) {

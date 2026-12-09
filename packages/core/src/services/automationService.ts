@@ -69,6 +69,14 @@ import {
   type DiscordStepData,
 } from "../workflow-discord";
 import { TEAMS_TIMEOUT_MS, fillTeamsText, teamsMessageBody, validateTeamsStep, type TeamsStepData } from "../workflow-teams";
+import {
+  TELEGRAM_TIMEOUT_MS,
+  fillTelegramText,
+  telegramChatIdParam,
+  telegramSendMessageUrl,
+  validateTelegramStep,
+  type TelegramStepData,
+} from "../workflow-telegram";
 import { SMS_TEXT_LIMIT, fillSmsText, validateSmsStep, type SmsStepData } from "../workflow-sms";
 
 export type { StepAttempt } from "../workflow-steps";
@@ -174,11 +182,18 @@ export async function readLimitedBody(response: Response): Promise<{ body: unkno
  * What a chat said when it refused a message, for the step's error: Slack
  * answers a word ("no_service", "channel_is_archived"), Discord a JSON
  * error with a `message` ("Unknown Webhook"), a Teams workflow (Power
- * Automate) `{ error: { code, message } }`. Empty for other steps and for
- * an answer too long to be a reason.
+ * Automate) `{ error: { code, message } }`, Telegram `{ description }`
+ * (with the new chat id when a group became a supergroup). Empty for other
+ * steps and for an answer too long to be a reason.
  */
 function chatRefusalReason(label: string, body: unknown): string {
   if (label === "Slack") return typeof body === "string" && body.length <= 80 ? `: ${body}` : "";
+  if (label === "Telegram" && body && typeof body === "object") {
+    const b = body as { description?: unknown; parameters?: { migrate_to_chat_id?: unknown } | null };
+    const description = typeof b.description === "string" && b.description.length <= 160 ? `: ${b.description}` : "";
+    const moved = b.parameters?.migrate_to_chat_id;
+    return typeof moved === "number" ? `${description} (the group is now a supergroup: use chat id ${moved})` : description;
+  }
   if ((label === "Discord" || label === "Teams") && body && typeof body === "object") {
     const b = body as { message?: unknown; error?: { message?: unknown } | null };
     const message = b.message ?? (b.error && typeof b.error === "object" ? b.error.message : undefined);
@@ -195,6 +210,20 @@ function discordMessageIds(output: HttpStepOutput): HttpStepOutput {
   const body = output.body && typeof output.body === "object" ? (output.body as Record<string, unknown>) : {};
   const ids: Record<string, string> = {};
   for (const key of ["id", "channel_id"]) if (typeof body[key] === "string") ids[key] = body[key] as string;
+  return { status: output.status, body: ids };
+}
+
+/**
+ * Telegram's answer to a sent message, cut to its ids: `result` is the whole
+ * message, text included, which the run's output has no need of.
+ */
+function telegramMessageIds(output: HttpStepOutput): HttpStepOutput {
+  const result =
+    output.body && typeof output.body === "object" ? (output.body as { result?: Record<string, unknown> }).result : undefined;
+  const ids: Record<string, number> = {};
+  if (result && typeof result.message_id === "number") ids.message_id = result.message_id;
+  const chat = result?.chat as { id?: unknown } | undefined;
+  if (chat && typeof chat.id === "number") ids.chat_id = chat.id;
   return { status: output.status, body: ids };
 }
 
@@ -795,6 +824,7 @@ export class AutomationService {
       { type: "send_slack", recipient: "outward", run: (ctx) => this.runSlackStep(ctx) },
       { type: "send_discord", recipient: "outward", run: (ctx) => this.runDiscordStep(ctx) },
       { type: "send_teams", recipient: "outward", run: (ctx) => this.runTeamsStep(ctx) },
+      { type: "send_telegram", recipient: "outward", run: (ctx) => this.runTelegramStep(ctx) },
       { type: "send_sms", recipient: "contact", run: (ctx) => this.runSmsStep(ctx) },
       { type: "condition", recipient: "none", run: (ctx) => this.runConditionStep(ctx) },
       { type: "delay", recipient: "none", run: (ctx) => this.runDelayStep(ctx) },
@@ -1252,6 +1282,52 @@ export class AutomationService {
     );
     await this.executionRepo.updateStepExecution(step.id, { result: { response: output } });
     return this.httpOutcome(execution.id, node.id, output, "Teams");
+  }
+
+  /**
+   * A Telegram message step: the Slack step's rules (outwards, the secret
+   * opened only here, retries, `onError`, no second post for a redelivered
+   * job), sent through the user's bot with `parse_mode: "HTML"`. The token is
+   * part of the request's URL, so it is cut out of any error before the
+   * error is kept or shown. Of Telegram's answer (the whole message, text
+   * included) only the ids are kept.
+   */
+  private async runTelegramStep(ctx: StepContext): Promise<StepOutcome> {
+    const { run: execution, node, step } = ctx;
+    const data = node.data as TelegramStepData;
+    const problems = validateTelegramStep(data);
+    if (problems.length > 0) throw new Error(problems[0]);
+
+    const earlier = step.result?.response as HttpStepOutput | undefined;
+    if (earlier && typeof earlier.status === "number") return this.httpOutcome(execution.id, node.id, earlier, "Telegram");
+
+    const token = typeof data.botTokenSealed === "string" ? await this.workflowRepo.openSecret(data.botTokenSealed) : null;
+    if (token === null) throw new Error("Telegram message: the bot token cannot be decrypted; enter it again");
+
+    const contact = await this.contactRepo.findById(execution.contactId);
+    if (!contact) throw new Error("Contact not found");
+    const text = fillTelegramText(data.text!, buildStepData(contact, execution.context));
+    if (text.trim() === "") throw new Error("Telegram message: the text is empty after merge tags are filled");
+
+    let answer: HttpStepOutput;
+    try {
+      answer = await this.requestOutward(
+        telegramSendMessageUrl(token),
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ chat_id: telegramChatIdParam(data.chatId!), text, parse_mode: "HTML" }),
+        },
+        TELEGRAM_TIMEOUT_MS,
+        "Telegram",
+      );
+    } catch (error) {
+      if (error instanceof Error) error.message = error.message.split(token.trim()).join("<bot token>");
+      throw error;
+    }
+    const output = answer.status >= 200 && answer.status < 300 ? telegramMessageIds(answer) : answer;
+    await this.executionRepo.updateStepExecution(step.id, { result: { response: output } });
+    return this.httpOutcome(execution.id, node.id, output, "Telegram");
   }
 
   /**

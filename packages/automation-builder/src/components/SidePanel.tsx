@@ -23,6 +23,7 @@ import { HttpRequestConfig } from "./HttpRequestConfig";
 import { SendSlackConfig } from "./SendSlackConfig";
 import { SendDiscordConfig } from "./SendDiscordConfig";
 import { SendTeamsConfig } from "./SendTeamsConfig";
+import { SendTelegramConfig } from "./SendTelegramConfig";
 import { SendSmsConfig } from "./SendSmsConfig";
 
 interface Trigger {
@@ -129,6 +130,8 @@ export const SidePanel = ({ triggers = [], onDelete }: Props) => {
         return <SendDiscordConfig data={node.data} onChange={(data) => updateNodeData(node.id, data)} />;
       case "send_teams":
         return <SendTeamsConfig data={node.data} onChange={(data) => updateNodeData(node.id, data)} />;
+      case "send_telegram":
+        return <SendTelegramConfig data={node.data} onChange={(data) => updateNodeData(node.id, data)} />;
       case "send_sms":
         return <SendSmsConfig data={node.data} onChange={(data) => updateNodeData(node.id, data)} />;
       case "update_contact":

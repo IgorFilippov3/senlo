@@ -48,6 +48,7 @@ export * from "./workflow-http";
 export * from "./workflow-slack";
 export * from "./workflow-discord";
 export * from "./workflow-teams";
+export * from "./workflow-telegram";
 export * from "./workflow-webhook-steps";
 export * from "./workflow-sms";
 export * from "./workflow-export";

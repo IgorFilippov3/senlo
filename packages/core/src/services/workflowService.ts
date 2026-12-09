@@ -32,7 +32,7 @@ import { validateWorkflowSettings } from "../workflow-settings";
 import { SYSTEM_EVENT_TYPES, isSystemEvent, isValidEventName } from "../workflow-events";
 import { automationEventNames, automationWarnings, type AutomationEmail } from "../workflow-warnings";
 import type { HttpStepHeader } from "../workflow-http";
-import { webhookStepOf } from "../workflow-webhook-steps";
+import { secretStepOf } from "../workflow-webhook-steps";
 import {
   buildWorkflowExport,
   exportEmailRefs,
@@ -128,6 +128,7 @@ export const WORKFLOW_NODE_TYPES = [
   "send_slack",
   "send_discord",
   "send_teams",
+  "send_telegram",
   "send_sms",
   "exit",
 ] as const;
@@ -390,13 +391,14 @@ export class WorkflowService {
     }
 
     const hasSecrets = (n: GraphNode) =>
-      (n.type === "http_request" && n.data.headers !== undefined) || webhookStepOf(n.type) !== null;
+      (n.type === "http_request" && n.data.headers !== undefined) || secretStepOf(n.type) !== null;
     if (graph.nodes.some(hasSecrets)) {
       const stored = new Map((await this.repos.workflows.getNodes(id)).map((n) => [n.id, n]));
       for (const node of graph.nodes) {
-        if (webhookStepOf(node.type)) {
-          const before = stored.get(node.id)?.data?.webhookSealed;
-          node.data = await this.sealWebhook(node.id, node.type, node.data, typeof before === "string" ? before : undefined);
+        const kind = secretStepOf(node.type);
+        if (kind) {
+          const before = stored.get(node.id)?.data?.[kind.sealedField];
+          node.data = await this.sealStepSecret(node.id, node.type, node.data, typeof before === "string" ? before : undefined);
           continue;
         }
         if (node.type !== "http_request" || node.data.headers === undefined) continue;
@@ -425,35 +427,35 @@ export class WorkflowService {
   }
 
   /**
-   * A webhook step's data as stored (Slack, Discord): a `webhookUrl` the
-   * builder or the API sends is checked (only the chat's own webhook hosts)
-   * and sealed into `webhookSealed`; a `webhookSealed` sent back is kept as
-   * is. The clear URL is never stored or sent back. A URL equal to the
-   * stored one keeps its token, as a header value does, so saving the same
-   * graph again is not a change.
+   * A chat step's data as stored (the webhook URL of Slack, Discord, Teams,
+   * the bot token of Telegram): the clear secret the builder or the API
+   * sends is checked and sealed into the sealed field; a sealed value sent
+   * back is kept as is. The clear secret is never stored or sent back. One
+   * equal to the stored one keeps its token, as a header value does, so
+   * saving the same graph again is not a change.
    */
-  private async sealWebhook(
+  private async sealStepSecret(
     nodeId: string,
     type: string,
     data: Record<string, any>,
     stored: string | undefined,
   ): Promise<Record<string, any>> {
-    const kind = webhookStepOf(type)!;
-    const { webhookUrl, ...rest } = data;
-    if (webhookUrl !== undefined && typeof webhookUrl !== "string") {
-      throw new FormValidationError({ [nodeId]: [`A ${kind.label}'s webhook URL must be text`] });
+    const kind = secretStepOf(type)!;
+    const { [kind.clearField]: clear, ...rest } = data;
+    if (clear !== undefined && typeof clear !== "string") {
+      throw new FormValidationError({ [nodeId]: [`A ${kind.label}'s ${kind.secretName} must be text`] });
     }
-    if (rest.webhookSealed !== undefined && typeof rest.webhookSealed !== "string") {
-      throw new FormValidationError({ [nodeId]: [`A ${kind.label}'s stored webhook URL is malformed`] });
+    if (rest[kind.sealedField] !== undefined && typeof rest[kind.sealedField] !== "string") {
+      throw new FormValidationError({ [nodeId]: [`A ${kind.label}'s stored ${kind.secretName} is malformed`] });
     }
-    const url = webhookUrl?.trim() ?? "";
-    // Nothing typed: the stored URL (if the client sent it back) stays.
-    if (url === "") return rest;
-    if (!kind.isWebhookUrl(url)) {
-      throw new FormValidationError({ [nodeId]: [`A ${kind.label}'s webhook URL ${kind.urlRule}`] });
+    const secret = (clear as string | undefined)?.trim() ?? "";
+    // Nothing typed: the stored secret (if the client sent it back) stays.
+    if (secret === "") return rest;
+    if (!kind.isValid(secret)) {
+      throw new FormValidationError({ [nodeId]: [`A ${kind.label}'s ${kind.secretName} ${kind.rule}`] });
     }
-    const same = stored !== undefined && (await this.repos.workflows.openSecret(stored)) === url;
-    return { ...rest, webhookSealed: same ? stored : await this.repos.workflows.sealSecret(url) };
+    const same = stored !== undefined && (await this.repos.workflows.openSecret(stored)) === secret;
+    return { ...rest, [kind.sealedField]: same ? stored : await this.repos.workflows.sealSecret(secret) };
   }
 
   /**
@@ -875,11 +877,13 @@ export class WorkflowService {
     // The export carries header names only: a header of a kept step keeps its secret.
     const storedById = new Map(storedNodes.map((n) => [n.id, n]));
     for (const node of graph.nodes) {
-      // The same for a kept Slack or Discord step's webhook URL, unless the import brings a new one.
-      if (webhookStepOf(node.type)) {
-        const sealed = storedById.get(node.id)?.data?.webhookSealed;
-        const typed = typeof node.data.webhookUrl === "string" && node.data.webhookUrl.trim() !== "";
-        if (typeof sealed === "string" && !typed) node.data = { ...node.data, webhookSealed: sealed };
+      // The same for a kept chat step's webhook URL or bot token, unless the import brings a new one.
+      const secretKind = secretStepOf(node.type);
+      if (secretKind) {
+        const sealed = storedById.get(node.id)?.data?.[secretKind.sealedField];
+        const clear = node.data[secretKind.clearField];
+        const typed = typeof clear === "string" && clear.trim() !== "";
+        if (typeof sealed === "string" && !typed) node.data = { ...node.data, [secretKind.sealedField]: sealed };
         continue;
       }
       if (node.type !== "http_request" || !Array.isArray(node.data.headers)) continue;
