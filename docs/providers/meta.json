@@ -9,6 +9,7 @@
     "cloudflare",
     "groundmail",
     "mailtrap",
-    "smtp"
+    "smtp",
+    "twilio"
   ]
 }

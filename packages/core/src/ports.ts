@@ -328,6 +328,8 @@ export interface ContactRepository {
   findByEmail(projectId: number, email: string): Promise<Contact | null>;
   /** Top-level attribute keys (`meta`) of the project's latest `sample` contacts, sorted. */
   attributeKeys(projectId: number, sample: number): Promise<string[]>;
+  /** Whether any contact of the project has a phone number. Optional: without it nobody warns about SMS steps that reach no one. */
+  anyWithPhone?(projectId: number): Promise<boolean>;
   /** Marks the contact unsubscribed, with the time. */
   unsubscribe(id: number): Promise<void>;
   update(

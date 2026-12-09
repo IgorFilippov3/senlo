@@ -27,6 +27,16 @@ afterEach(async () => {
 });
 
 describe("a contact's phone", () => {
+  it("says whether anyone in the project has one", async () => {
+    expect(await contacts.anyWithPhone(projectId)).toBe(false);
+    await contacts.upsert({ projectId, email: "ann@x.io" });
+    expect(await contacts.anyWithPhone(projectId)).toBe(false);
+    await contacts.upsert({ projectId, email: "bob@x.io", phone: "+14155552671" });
+    expect(await contacts.anyWithPhone(projectId)).toBe(true);
+    // Another project's phones do not count.
+    expect(await contacts.anyWithPhone(projectId + 1000)).toBe(false);
+  });
+
   it("is null until one is given, and comes back with the contact", async () => {
     const plain = await contacts.upsert({ projectId, email: "ann@x.io" });
     expect(plain.phone).toBeNull();

@@ -83,7 +83,10 @@ function fakes(graph: { nodes?: any[]; edges?: any[] } = {}) {
         .slice(0, o.limit),
     ),
   };
-  const contacts = { attributeKeys: vi.fn(async (_projectId: number, _sample: number) => ["company", "plan"]) };
+  const contacts = {
+    attributeKeys: vi.fn(async (_projectId: number, _sample: number) => ["company", "plan"]),
+    anyWithPhone: vi.fn(async (_projectId: number) => true),
+  };
   const templates = { findById: vi.fn(async (_id: number) => null as EmailTemplate | null) };
   return {
     service: new WorkflowService({ workflows, projects, campaigns, contactEvents, contacts, templates }),
@@ -806,6 +809,38 @@ describe("SMS step: the workspace's SMS provider", () => {
         edges: [{ id: "e", source: "t1", target: "s" }],
       }),
     ).resolves.toBeUndefined();
+  });
+
+  it("warns a reader of the draft: no provider, and no contact with a phone", async () => {
+    const agent = principalFromApiKey({ id: 1, projectId: 1, permissions: ["manage"] }, null);
+    const { service, contacts } = fakes(graph);
+    contacts.anyWithPhone.mockResolvedValue(false);
+    const warnings = (await service.savedWarnings(agent, 10)).filter((w) => w.includes("SMS step"));
+    expect(warnings).toHaveLength(2);
+    expect(warnings[0]).toContain("the workspace has no SMS provider");
+    expect(warnings[1]).toContain("no contact in this workspace has a phone number");
+    expect(contacts.anyWithPhone).toHaveBeenCalledWith(1);
+  });
+
+  it("is quiet about both once the workspace has a provider and a phone, and does not look for an automation without SMS", async () => {
+    const agent = principalFromApiKey({ id: 1, projectId: 1, permissions: ["manage"] }, null);
+    const spy = vi.spyOn(projects, "findById").mockResolvedValue({ id: 1, userId: "alice", smsProviderId: 4 } as Project);
+    try {
+      const { service } = fakes(graph);
+      expect((await service.savedWarnings(agent, 10)).filter((w) => w.includes("SMS"))).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+
+    const plain = fakes({
+      nodes: [
+        { id: "t", type: "trigger", data: { event: "trial_started" } },
+        { id: "x", type: "exit", data: {} },
+      ],
+      edges: [{ id: "e", sourceNodeId: "t", targetNodeId: "x", sourceHandle: null }],
+    });
+    await plain.service.savedWarnings(agent, 10);
+    expect(plain.contacts.anyWithPhone).not.toHaveBeenCalled();
   });
 });
 

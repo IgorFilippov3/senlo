@@ -393,6 +393,21 @@ export const ApiAutomationRunSchema = z.object({
       completedAt: isoDate.nullable(),
     }),
   ),
+  messages: z
+    .array(
+      z.object({
+        nodeId: z.string().nullable().describe("The step that sent it."),
+        channel: z.string().describe("sms."),
+        recipient: z.string().describe("The phone number it went to."),
+        status: z
+          .enum(["PENDING", "SENT", "DELIVERED", "FAILED"])
+          .describe("As the provider last reported it: SENT is accepted, DELIVERED and FAILED are final."),
+        error: z.string().nullable().describe("The provider's reason for a FAILED one."),
+        segments: z.number().int().nullable().describe("Messages it was billed as, when the provider said."),
+        sentAt: isoDate,
+      }),
+    )
+    .describe("What the run sent by SMS. A step's result only says the message was handed over; this says what became of it."),
 });
 export type ApiAutomationRun = z.infer<typeof ApiAutomationRunSchema>;
 
@@ -412,7 +427,7 @@ export function toApiAutomation(w: Workflow): ApiAutomation {
 }
 
 export function toApiAutomationRun(detail: WorkflowRunDetail): ApiAutomationRun {
-  const { run, steps, graph } = detail;
+  const { run, steps, graph, messages } = detail;
   const types = new Map((graph?.nodes ?? []).map((n) => [n.id, n.type]));
   return {
     id: run.id,
@@ -433,6 +448,15 @@ export function toApiAutomationRun(detail: WorkflowRunDetail): ApiAutomationRun 
       result: s.result ?? null,
       startedAt: iso(s.startedAt)!,
       completedAt: iso(s.completedAt),
+    })),
+    messages: (messages ?? []).map((m) => ({
+      nodeId: m.nodeId,
+      channel: m.channel,
+      recipient: m.recipient,
+      status: m.status,
+      error: m.error,
+      segments: m.segments,
+      sentAt: iso(m.sentAt)!,
     })),
   };
 }

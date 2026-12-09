@@ -1,0 +1,74 @@
+---
+title: Twilio (SMS)
+description: Connect your Twilio account to send SMS from automations, with delivery statuses.
+---
+
+```text
+Provider type:  Twilio
+Account SID:    AC...
+Auth Token:     from the Twilio Console
+From:           +14155552671, a Messaging Service SID (MG...) or a sender name
+```
+
+Twilio is an SMS provider: it sends the **Send SMS** step of automations, not email. A workspace has one email provider and, separately, one SMS provider. You pay Twilio for the messages on your own account.
+
+## 1. Get a sender in Twilio
+
+What SMS is sent from, one of:
+
+- **A phone number** you bought in Twilio (**Phone Numbers** → **Manage** → **Buy a number**), with the SMS capability.
+- **A Messaging Service** (`MG...`), if you use one for a pool of numbers.
+- **An alphanumeric sender name** (`Acme`): up to 11 characters, letters, digits and spaces, with at least one letter. Not every country accepts one, and recipients cannot reply to it.
+
+Twilio has rules of its own that Senlo cannot check for you:
+
+- Texting US numbers from a US local number needs A2P 10DLC registration; from a toll-free number, toll-free verification.
+- Under **Messaging** → **Settings** → **Geo permissions**, enable every country you text. A country left off refuses the message.
+- A trial account only texts numbers you verified in the Console, and prefixes every message.
+
+## 2. Copy the credentials
+
+On the Console's home page, under **Account Info**: the **Account SID** (`AC...`) and the **Auth Token**.
+
+## 3. Add the provider in Senlo
+
+1. Open **Providers** → **Add Provider** and choose **Twilio**.
+2. **Display Name**: anything, e.g. `Twilio US number`.
+3. Paste the **Account SID** and the **Auth Token**. The token is stored encrypted and never shown again.
+4. **From**: the number in E.164 (`+14155552671`), the Messaging Service SID or the sender name.
+5. Click **Create Provider**. Senlo checks the credentials with Twilio before saving.
+6. In your workspace's **Settings**, select it as the **SMS Provider**.
+
+## Delivery statuses
+
+There is nothing to set up in Twilio. With every message Senlo gives Twilio a status callback URL (`/api/webhooks/twilio` on your instance), and Twilio reports there what became of it. Each request is checked against Twilio's signature with your Auth Token.
+
+| Twilio | In Senlo |
+| --- | --- |
+| `queued`, `accepted`, `sending`, `sent` | `SENT` |
+| `delivered`, `read` | `DELIVERED` |
+| `undelivered`, `failed`, `canceled` | `FAILED`, with Twilio's error code |
+
+A status never goes backwards: a late `sent` does not undo `delivered`.
+
+Self-hosted: Twilio must reach your `APP_URL` from the internet, over the same URL Senlo believes it has (the signature covers the URL). On `localhost` messages are sent, but stay `SENT`.
+
+## Blocked numbers
+
+Twilio's answer decides whether Senlo keeps trying a number:
+
+| Twilio code | Meaning | What Senlo does |
+| --- | --- | --- |
+| `21610`, `30630` | The recipient replied STOP. | Blocks the number in the workspace as opted out. |
+| `21211`, `21614` | Not a valid number, or not a mobile one. | Blocks the number as invalid. |
+| anything else | Unreachable phone, carrier filter, no geo permission... | The message is `FAILED`; the number is not blocked. |
+
+A blocked number skips SMS steps from then on, and the automation goes on. See [SMS](../concepts/sms.mdx#opt-out).
+
+## Testing
+
+1. Give a contact a phone: send an event with `"phone": "+..."` ([Events](../api/events.mdx)).
+2. Build an automation with a **Send SMS** step and use **Test run** for that contact. The SMS is real.
+3. Open the run: the step shows the number and the status as Twilio reports it.
+
+A step skipped with "the contact has no phone number" means the test contact has none.

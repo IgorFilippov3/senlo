@@ -4,14 +4,15 @@ import { exportEmailRefs, instantiateWorkflowExport, parseWorkflowExport } from 
 import { validateWorkflowGraph } from "../workflow-graph";
 import { validateWorkflowSettings } from "../workflow-settings";
 import { WORKFLOW_NODE_TYPES } from "../services/workflowService";
+import { smsSize, validateSmsStep } from "../workflow-sms";
 
 const graphOf = (nodes: Array<{ id: string; type: string; data: Record<string, unknown> }>, edges: Array<{ source: string; target: string; sourceHandle: string | null }>) =>
   validateWorkflowGraph(nodes, edges);
 
 describe("template gallery", () => {
-  it("has the 15 reference flows with unique ids, in known categories, some popular", () => {
-    expect(WORKFLOW_TEMPLATES).toHaveLength(15);
-    expect(new Set(WORKFLOW_TEMPLATES.map((t) => t.id)).size).toBe(15);
+  it("has the 16 reference flows with unique ids, in known categories, some popular", () => {
+    expect(WORKFLOW_TEMPLATES).toHaveLength(16);
+    expect(new Set(WORKFLOW_TEMPLATES.map((t) => t.id)).size).toBe(16);
     const categories = WORKFLOW_TEMPLATE_CATEGORIES.map((c) => c.id);
     for (const t of WORKFLOW_TEMPLATES) expect(categories).toContain(t.category);
     expect(WORKFLOW_TEMPLATES.filter((t) => t.popular).length).toBeGreaterThanOrEqual(3);
@@ -29,6 +30,23 @@ describe("template gallery", () => {
       onError: "continue",
     });
     expect(t.events).toEqual([{ name: "plan_upgraded", role: "trigger", payload: { plan: "pro" } }]);
+  });
+
+  it("one of them shows the SMS step: a text after the email, in one GSM-7 message", () => {
+    const t = findWorkflowTemplate("order-shipped-sms")!;
+    const step = t.workflow.nodes.find((n) => n.type === "send_sms")!;
+    expect(step.data).toEqual({
+      label: "Text the tracking link",
+      text: "Your order {{event.order_id}} has shipped. Track it: {{event.tracking_url}}",
+      // A contact without a phone, or a refused number, must not fail the run.
+      onError: "continue",
+    });
+    expect(validateSmsStep(step.data)).toEqual([]);
+    expect(smsSize(String(step.data.text))).toMatchObject({ encoding: "GSM-7", segments: 1 });
+    // Every field the text reads is in the event the template says the app sends.
+    expect(Object.keys(t.events[0].payload ?? {}).sort()).toEqual(["order_id", "tracking_url"]);
+    // The email comes first: the text is the extra.
+    expect(t.workflow.nodes.map((n) => n.type)).toEqual(["trigger", "action", "send_sms"]);
   });
 
   for (const template of WORKFLOW_TEMPLATES) {

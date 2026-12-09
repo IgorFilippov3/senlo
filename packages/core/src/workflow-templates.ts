@@ -79,6 +79,8 @@ const rules = (id: string, conditions: ConditionGroup, label?: string) =>
   node(id, "condition", { mode: "rules", conditions, ...(label ? { label } : {}) });
 /** A message to the team's Slack. A broken webhook must not hold back the customer's emails. */
 const slack = (id: string, label: string, text: string) => node(id, "send_slack", { label, text, onError: "continue" });
+/** A text to the contact. A failed or skipped SMS (no phone, opted out) must not hold back the rest. */
+const sms = (id: string, label: string, text: string) => node(id, "send_sms", { label, text, onError: "continue" });
 const end = (id: string) => node(id, "exit");
 
 const template = (
@@ -259,6 +261,26 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
     },
     nodes: [trigger("usage_threshold_reached"), email("m1", "You've used 80% of your plan"), wait("d1", 3, "days"), email("m2", "More room with the next plan")],
     edges: chain("t", "m1", "d1", "m2"),
+  }),
+  template({
+    id: "order-shipped-sms",
+    name: "Order shipped: email and a text",
+    summary: "Tell a customer their order is on its way by email, and by SMS when you have their number.",
+    category: "ecommerce",
+    events: [
+      {
+        name: "order_shipped",
+        role: "trigger",
+        payload: { order_id: "1042", tracking_url: "https://track.example.com/1042" },
+      },
+    ],
+    settings: { kind: "transactional" },
+    nodes: [
+      trigger("order_shipped"),
+      email("m1", "Your order is on its way"),
+      sms("s1", "Text the tracking link", "Your order {{event.order_id}} has shipped. Track it: {{event.tracking_url}}"),
+    ],
+    edges: chain("t", "m1", "s1"),
   }),
   template({
     id: "review-request",

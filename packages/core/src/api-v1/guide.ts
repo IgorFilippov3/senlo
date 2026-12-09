@@ -22,7 +22,7 @@ extendZodWithOpenApi(z);
  */
 
 /** Bumped when the guide changes in a way a client may want to notice. */
-export const API_GUIDE_VERSION = 12;
+export const API_GUIDE_VERSION = 13;
 
 export const AUTOMATION_STEP_TYPES: Array<{ type: string; summary: string; data: string }> = [
   {
@@ -69,7 +69,7 @@ export const AUTOMATION_STEP_TYPES: Array<{ type: string; summary: string; data:
   {
     type: "send_sms",
     summary:
-      "Sends an SMS to the contact's phone through the workspace's SMS provider (Twilio), which the user adds in the app; you cannot add one through the API, and going live is refused without it. A contact with no phone skips the step: the phone comes from the `phone` field of the events the user's code sends. A contact who opted out of SMS (`smsOptedOut: true` in an event, or a STOP reply the provider reported) skips it too; an email unsubscribe does not stop SMS, and an SMS opt-out does not stop email. Plain text, no formatting. Keep it short: 160 characters is one message, and one character outside the GSM alphabet (Cyrillic, an emoji, a curly quote) makes that 70. A test run sends a real SMS.",
+      "Sends an SMS to the contact's phone through the workspace's SMS provider (Twilio), which the user adds in the app; you cannot add one through the API, and going live is refused without it. A contact with no phone skips the step: the phone comes from the `phone` field of the events the user's code sends. A contact who opted out of SMS (`smsOptedOut: true` in an event, or a STOP reply the provider reported) skips it too; an email unsubscribe does not stop SMS, and an SMS opt-out does not stop email. Plain text, no formatting. Keep it short: 160 characters is one message, and one character outside the GSM alphabet (Cyrillic, an emoji, a curly quote) makes that 70. A test run sends a real SMS, and the run's `messages` then say what became of it (SENT, DELIVERED, FAILED with the provider's reason); a step skipped with `no_phone` means the test contact has no phone.",
     data: '{ text: "Plain text with {{merge tags}}, up to 1600 characters" }',
   },
   {

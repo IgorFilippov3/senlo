@@ -143,7 +143,7 @@ export interface WorkflowServiceRepositories {
   projects: Pick<IProjectRepository, "findById">;
   campaigns: Pick<ICampaignRepository, "findById" | "findByProject">;
   contactEvents: Pick<IContactEventRepository, "recentNames" | "payloadKeys" | "eventStats">;
-  contacts: Pick<ContactRepository, "attributeKeys">;
+  contacts: Pick<ContactRepository, "attributeKeys" | "anyWithPhone">;
   /** The templates email steps send: read for the API's warnings. */
   templates: Pick<IEmailTemplateRepository, "findById">;
 }
@@ -733,11 +733,23 @@ export class WorkflowService {
       emails.set(node.id, { triggerId, triggerName: trigger.name, templates });
     }
 
+    // Looked up only for an automation that texts: most do not.
+    let sms: { hasProvider: boolean; contactsHavePhones: boolean } | undefined;
+    if (snapshot.nodes.some((n) => n.type === "send_sms")) {
+      const project = await this.repos.projects.findById(projectId);
+      sms = {
+        hasProvider: !!project?.smsProviderId,
+        // A repository that cannot say counts as "has some": no warning on a guess.
+        contactsHavePhones: (await this.repos.contacts.anyWithPhone?.(projectId)) ?? true,
+      };
+    }
+
     return automationWarnings({
       graph: snapshot,
       settings,
       seenEvents,
       emails,
+      sms,
       label,
     });
   }

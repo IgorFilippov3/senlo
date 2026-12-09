@@ -179,6 +179,11 @@ export function TemplatePreviewDialog({
                 The Slack step needs an incoming webhook URL of your Slack: paste it in the editor before going live.
               </p>
             )}
+            {template.workflow.nodes.some((n) => n.type === "send_sms") && (
+              <p className="text-gray-500">
+                The SMS step needs an SMS provider in this workspace (Twilio) and the contact's phone, sent as "phone" with your events. A contact without one skips the step.
+              </p>
+            )}
           </div>
           <h4 className="text-sm font-semibold text-gray-900 pt-2">Your app sends</h4>
           <ul className="space-y-2">

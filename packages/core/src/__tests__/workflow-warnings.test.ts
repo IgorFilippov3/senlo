@@ -153,3 +153,60 @@ describe("automationWarnings: where fields are read", () => {
     expect(warnings).toEqual([expect.stringContaining("(they carry no fields)")]);
   });
 });
+
+describe("automationWarnings: SMS steps", () => {
+  const graph = (text: string) => ({
+    nodes: [
+      { id: "t", type: "trigger", data: { eventType: "contact_added" } },
+      { id: "s", type: "send_sms", data: { text } },
+    ],
+    edges: [{ id: "e", sourceNodeId: "t", targetNodeId: "s", sourceHandle: null }],
+  });
+  const of = (text: string, sms?: { hasProvider: boolean; contactsHavePhones: boolean }) =>
+    automationWarnings({ graph: graph(text), settings: {}, seenEvents: new Map(), emails: new Map(), sms }).filter((w) =>
+      w.includes("SMS"),
+    );
+
+  it("is quiet for a short GSM-7 text in a workspace that can send it", () => {
+    expect(of("Your code is 1234", { hasProvider: true, contactsHavePhones: true })).toEqual([]);
+  });
+
+  it("says when the workspace has no SMS provider, and that the API cannot add one", () => {
+    const [w, ...rest] = of("Hi", { hasProvider: false, contactsHavePhones: true });
+    expect(rest).toEqual([]);
+    expect(w).toContain("the workspace has no SMS provider");
+    expect(w).toContain("it cannot be added through the API");
+  });
+
+  it("says when no contact has a phone, and where the phone comes from", () => {
+    const [w, ...rest] = of("Hi", { hasProvider: true, contactsHavePhones: false });
+    expect(rest).toEqual([]);
+    expect(w).toContain("no contact in this workspace has a phone number");
+    expect(w).toContain('the "phone" field of the events');
+  });
+
+  it("does not guess about the workspace when the caller did not look", () => {
+    expect(of("Hi")).toEqual([]);
+  });
+
+  it("counts a long GSM-7 text in messages", () => {
+    const [w] = of("a".repeat(161), { hasProvider: true, contactsHavePhones: true });
+    expect(w).toContain('The SMS of step "s" is 161 characters as written');
+    expect(w).toContain("billed as 2 messages");
+  });
+
+  it("names the characters that make a text Unicode, and the smaller message", () => {
+    const [short] = of("Привет", { hasProvider: true, contactsHavePhones: true });
+    expect(short).toContain("is sent as Unicode because of");
+    expect(short).toContain("holds 70 characters, not 160");
+    expect(short).not.toContain("messages before its merge tags");
+
+    const [long] = of("я".repeat(71));
+    expect(long).toContain("holds 67 characters, not 153");
+    expect(long).toContain("this text is 2 messages before its merge tags are filled");
+  });
+
+  it("says nothing about a step with no text: validation does", () => {
+    expect(of("", { hasProvider: true, contactsHavePhones: true })).toEqual([]);
+  });
+});

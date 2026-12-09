@@ -1,0 +1,51 @@
+---
+title: SMS
+description: How Senlo sends SMS from automations, what it costs in messages, and how opt-out works.
+---
+
+```text
+Send SMS step:  Your order {{event.order_id}} has shipped. Track it: {{event.tracking_url}}
+```
+
+Senlo sends SMS from one place: the **Send SMS** step of an [automation](./triggers-and-automations.mdx#automations). There is no SMS template and no "send one SMS" API call: the text lives in the step.
+
+## What you need
+
+1. **An SMS provider.** Connect your own [Twilio](../providers/twilio.mdx) account and select it as the workspace's **SMS Provider**. An automation with an SMS step cannot go live without one.
+2. **Phone numbers.** A contact is identified by its email; `phone` is one more field of it. Your app sends it with its events, in E.164 (`+14155552671`). See [Phone numbers](../api/events.mdx#phone-numbers).
+
+A contact with no phone skips the step, and the run goes on.
+
+## The text
+
+Up to 1,600 characters, with [merge tags](./merge-tags.mdx): `{{contact.*}}`, `{{event.*}}`, `{{steps.<id>.*}}`. A tag with no value is left empty.
+
+SMS is billed by your provider in parts, and the editor counts them as you type:
+
+| The text has | One message holds | A longer one is cut into parts of |
+| --- | --- | --- |
+| Only GSM-7 characters (Latin letters, digits, common punctuation) | 160 characters | 153 |
+| Anything else: Cyrillic, an emoji, a curly quote (’) or a long dash | 70 characters | 67 |
+
+One character outside GSM-7 switches the whole message to the smaller size. The count is an estimate until the merge tags are filled: a long name makes a longer message.
+
+## What happens at the step
+
+| Outcome | When |
+| --- | --- |
+| Sent | Twilio accepted it. The run shows the number and the status, which later becomes `DELIVERED` or `FAILED` ([delivery statuses](../providers/twilio.mdx#delivery-statuses)). |
+| Skipped | The contact has no phone, opted out of SMS, the number is blocked, or the contact is over the workspace's [frequency cap](./triggers-and-automations.mdx). The run goes on. |
+| Failed | Twilio refused it for another reason, or was unreachable after retries. **If this step fails** decides: stop the run, or continue. |
+
+Emails and SMS of automations count together against the frequency cap. A run is retried without sending the same SMS twice.
+
+## Opt-out
+
+SMS and email are opted out of separately: an email unsubscribe does not stop SMS, and the other way round.
+
+- **From your app.** Send `"smsOptedOut": true` with any event when a user turns texts off in your product, and `false` to turn them back on. This is the way that works in every country.
+- **From the provider.** When a recipient replies STOP, Twilio refuses the next message to them; Senlo sees the refusal and blocks the number in the workspace. This depends on the reply reaching Twilio: it does for US and Canadian numbers, and often does not elsewhere or with a sender name.
+
+Senlo adds no opt-out text or link to an SMS. If the law where your recipients live requires one ("Reply STOP to opt out"), write it in the step's text.
+
+Details and the unblocking rule: [SMS opt-out](../api/events.mdx#sms-opt-out).

@@ -10,7 +10,15 @@ import {
 import { MAX_API_ISSUES, apiIssues, formatIssuePath, parseApiInput } from "../api-issues";
 import { PermissionRequiredError, ValidationError } from "../errors";
 import { API_V1_OPERATIONS, apiV1OpenApiDocument } from "../api-v1/openapi";
-import { ApiErrorSchema, ApiEventSchema, ApiMeSchema, toApiEvent } from "../api-v1/schemas";
+import {
+  ApiAutomationRunSchema,
+  ApiErrorSchema,
+  ApiEventSchema,
+  ApiMeSchema,
+  toApiAutomationRun,
+  toApiEvent,
+} from "../api-v1/schemas";
+import type { WorkflowRunDetail } from "../domain";
 
 describe("ApiPrincipal", () => {
   it("carries the key's own permissions", () => {
@@ -188,5 +196,58 @@ describe("API v1 OpenAPI document", () => {
     expect(
       ApiErrorSchema.safeParse({ error: { code: "NOT_FOUND", message: "x", requestId: "req_1" } }).success,
     ).toBe(true);
+  });
+});
+
+describe("API v1: a run's messages", () => {
+  const detail = (messages?: WorkflowRunDetail["messages"]) =>
+    ({
+      run: {
+        id: 5,
+        workflowId: 10,
+        status: "COMPLETED",
+        exitReason: null,
+        isTest: true,
+        contactEmail: "alice@x.io",
+        currentNodeId: null,
+        startedAt: new Date("2026-12-09T10:00:00Z"),
+        completedAt: new Date("2026-12-09T10:00:05Z"),
+      },
+      steps: [],
+      graph: null,
+      messages,
+    }) as unknown as WorkflowRunDetail;
+
+  it("gives each SMS with its status as it is now, and nothing internal", () => {
+    const run = toApiAutomationRun(
+      detail([
+        {
+          id: 7,
+          nodeId: "s1",
+          channel: "sms",
+          recipient: "+14155552671",
+          status: "FAILED",
+          error: "30003: unreachable",
+          segments: 2,
+          sentAt: new Date("2026-12-09T10:00:01Z"),
+        },
+      ]),
+    );
+    expect(run.messages).toEqual([
+      {
+        nodeId: "s1",
+        channel: "sms",
+        recipient: "+14155552671",
+        status: "FAILED",
+        error: "30003: unreachable",
+        segments: 2,
+        sentAt: "2026-12-09T10:00:01.000Z",
+      },
+    ]);
+    expect(ApiAutomationRunSchema.safeParse(run).success).toBe(true);
+  });
+
+  it("is an empty list for a run that sent none", () => {
+    expect(toApiAutomationRun(detail()).messages).toEqual([]);
   });
 });

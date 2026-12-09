@@ -15,6 +15,8 @@
  * - A wait or history check on the goal's own event: the goal already ends
  *   the run at any step.
  * - What `templateDesignWarnings` finds in the templates the emails send.
+ * - An SMS step in a workspace with no SMS provider, or where no contact
+ *   has a phone number; an SMS text that is sent as several messages.
  *
  * Names and fields are compared with the event log, which keeps only the
  * workspace's log retention, so "never" means "not in that window".
@@ -24,6 +26,7 @@ import type { WorkflowGraphSnapshot, WorkflowSettings } from "./domain";
 import { isConditionGroup, type ConditionGroup, type ConditionRule } from "./workflow-conditions";
 import { isSystemEvent } from "./workflow-events";
 import { templateDesignWarnings } from "./template-warnings";
+import { smsSize } from "./workflow-sms";
 
 type Node = WorkflowGraphSnapshot["nodes"][number];
 
@@ -44,6 +47,16 @@ export interface AutomationWarningInput {
   seenEvents: ReadonlyMap<string, readonly string[]>;
   /** Email steps by node id. */
   emails: ReadonlyMap<string, AutomationEmail>;
+  /**
+   * What the workspace has for SMS steps; absent when the caller did not
+   * look (then only the texts themselves are checked).
+   */
+  sms?: {
+    /** The workspace has an SMS provider chosen. */
+    hasProvider: boolean;
+    /** At least one contact of the workspace has a phone number. */
+    contactsHavePhones: boolean;
+  };
   /** The id a warning names a step by: the one the caller sent. Default: the node's id. */
   label?: (nodeId: string) => string;
 }
@@ -242,6 +255,34 @@ export function automationWarnings(input: AutomationWarningInput): string[] {
         `"${field}" is read from the event "${event}" (${list(where)}), but its recent events never carried it (${
           carried.length ? `they carry: ${[...carried].sort().join(", ")}` : "they carry no fields"
         }). Check the field name with the user; if it is right, the code must send it in the event's payload.`,
+      );
+    }
+  }
+
+  const smsSteps = (input.graph.nodes as Node[]).filter((n) => n.type === "send_sms");
+  if (smsSteps.length > 0 && input.sms) {
+    if (!input.sms.hasProvider) {
+      warnings.push(
+        "This automation has an SMS step, but the workspace has no SMS provider: it cannot go live, and a test run fails at that step. The user adds one in the app (Providers → Add Provider → Twilio) and chooses it in the workspace's settings; it cannot be added through the API.",
+      );
+    }
+    if (!input.sms.contactsHavePhones) {
+      warnings.push(
+        'This automation has an SMS step, but no contact in this workspace has a phone number, so the step would be skipped for everyone. The phone comes from the user\'s code: the "phone" field of the events it sends (E.164, such as +14155552671). Tell the user, and give them the code that sends it.',
+      );
+    }
+  }
+  for (const n of smsSteps) {
+    const text = stringOf(n.data?.text);
+    if (!text) continue;
+    const size = smsSize(text);
+    if (size.encoding === "UCS-2") {
+      warnings.push(
+        `The SMS of step "${label(n.id)}" is sent as Unicode because of ${size.nonGsm.join(" ")}: a message then holds ${size.perSegment} characters, not ${size.perSegment === 70 ? 160 : 153}${size.segments > 1 ? `, and this text is ${size.segments} messages before its merge tags are filled` : ""}. If the language does not need those characters, replace them (straight quotes, a plain hyphen) to keep it to one.`,
+      );
+    } else if (size.segments > 1) {
+      warnings.push(
+        `The SMS of step "${label(n.id)}" is ${size.units} characters as written: it is sent and billed as ${size.segments} messages (one holds 160), more once its merge tags are filled. Shorten it if one message is enough.`,
       );
     }
   }

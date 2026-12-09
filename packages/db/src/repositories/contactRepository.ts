@@ -1,4 +1,4 @@
-import { eq, desc, and, sql, inArray } from "drizzle-orm";
+import { eq, desc, and, sql, inArray, isNotNull } from "drizzle-orm";
 import { contacts } from "../schema";
 import type { Contact } from "@senlo/core";
 import { BaseRepository } from "./baseRepository";
@@ -230,6 +230,16 @@ export class ContactRepository extends BaseRepository<
       .returning();
 
     return row ? this.mapToEntity(row) : null;
+  }
+
+  /** Whether any contact of the project has a phone number: can an SMS step reach anyone. */
+  async anyWithPhone(projectId: number): Promise<boolean> {
+    const [row] = await this.db
+      .select({ id: contacts.id })
+      .from(contacts)
+      .where(and(eq(contacts.projectId, projectId), isNotNull(contacts.phone)))
+      .limit(1);
+    return !!row;
   }
 
   async attributeKeys(projectId: number, sample: number): Promise<string[]> {

@@ -713,6 +713,44 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/InternalError"
+  /api/webhooks/twilio:
+    post:
+      operationId: twilio-webhook
+      summary: Twilio SMS status callback
+      description: |
+        Nothing to configure in Twilio: Senlo gives Twilio this URL as the
+        `StatusCallback` of every SMS it sends. Twilio posts the message's
+        status here; Senlo checks the `X-Twilio-Signature` header with the
+        provider's Auth Token and moves the message to `SENT`, `DELIVERED` or
+        `FAILED`. A refusal that means the recipient opted out (30630) blocks
+        the number in the workspace.
+      tags: [Provider webhooks]
+      security: []
+      parameters:
+        - name: m
+          in: query
+          required: true
+          description: Id of the message in Senlo; set by Senlo in the callback URL.
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        description: Twilio's form-encoded status callback (`MessageSid`, `MessageStatus`, `ErrorCode`...).
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+      responses:
+        "200":
+          $ref: "#/components/responses/WebhookAccepted"
+        "400":
+          $ref: "#/components/responses/WebhookInvalidPayload"
+        "401":
+          $ref: "#/components/responses/WebhookUnauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
 components:
   securitySchemes:
     bearerAuth:

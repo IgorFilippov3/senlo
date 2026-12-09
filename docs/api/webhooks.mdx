@@ -30,6 +30,8 @@ Step-by-step per provider: [Resend](../providers/resend.mdx), [Postmark](../prov
 
 A provider with no webhook secret saved refuses every event with `401`: an unauthenticated endpoint would let anyone fill your suppression list.
 
+[Twilio](../providers/twilio.mdx) (SMS) needs no setup: Senlo gives Twilio the callback URL (`/api/webhooks/twilio`) with each message and checks Twilio's signature with the provider's Auth Token.
+
 [Cloudflare Email](../providers/cloudflare.mdx) has no delivery webhook: Senlo records only the permanent bounces Cloudflare reports when the email is sent.
 
 ## Events Senlo uses
