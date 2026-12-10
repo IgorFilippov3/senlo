@@ -51,9 +51,6 @@ const baseMetadata: Metadata = {
     address: false,
     telephone: false,
   },
-  alternates: {
-    canonical: "/",
-  },
   openGraph: {
     type: "website",
     locale: "en_US",
@@ -78,17 +75,10 @@ const baseMetadata: Metadata = {
       "A modern, self-hosted alternative to Postmark and Resend. Open-source email trigger infrastructure with a visual MJML editor.",
     images: ["/core/logo-preview.png"],
   },
-  robots: {
-    index: true,
-    follow: true,
-    googleBot: {
-      index: true,
-      follow: true,
-      "max-video-preview": -1,
-      "max-image-preview": "large",
-      "max-snippet": -1,
-    },
-  },
+  // A self-hosted instance is a private tool, not a site: its pages should not
+  // compete in search with senlo.io or with each other. A meta tag, not a
+  // robots.txt Disallow, so crawlers can read it and drop pages already indexed.
+  robots: { index: false, follow: false },
 };
 
 export function generateMetadata(): Metadata {
