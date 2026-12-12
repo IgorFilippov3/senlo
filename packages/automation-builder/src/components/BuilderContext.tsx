@@ -34,6 +34,8 @@ interface BuilderContextValue {
   readOnly?: boolean;
   /** Counts by node id for a read-only canvas. */
   nodeStats?: Record<string, WorkflowNodeStats>;
+  /** Each A/B test step's winner (by node id); a missing or null one is still splitting. */
+  abWinners?: Record<string, string | null>;
 }
 
 const BuilderContext = createContext<BuilderContextValue>({

@@ -14,6 +14,9 @@ import type {
   WorkflowRunDetail,
   WorkflowRunSummary,
   WorkflowSentMessage,
+  WorkflowAbTestReport,
+  WorkflowAbTestState,
+  WorkflowAbVariantResult,
 } from "../domain";
 import { NotFoundError, NotPublishableError, RecipientNotAllowedError, ValidationError } from "../errors";
 import { auditActor, isApiCaller, type Caller } from "../caller";
@@ -27,6 +30,7 @@ import type {
 import { parseInput } from "../validation";
 import type { TestSandbox } from "../ports";
 import { MESSAGE_STEP_CHANNELS, validateWorkflowGraph } from "../workflow-graph";
+import { abVariants } from "../workflow-ab";
 import { validateWorkflowSettings } from "../workflow-settings";
 import { channelSetupReasons } from "../sending-setup";
 import { isValidEventName } from "../workflow-events";
@@ -91,6 +95,13 @@ export const SentLogSchema = z.object({
   limit: z.coerce.number().int().min(1).max(SENT_PAGE_LIMIT).default(50),
   /** The previous page's `nextCursor`. */
   cursor: z.string().trim().min(1).optional(),
+});
+
+export const SelectAbWinnerSchema = z.object({
+  /** The A/B test step. */
+  nodeId: z.string().trim().min(1),
+  /** The winning variant, or null to go back to splitting. */
+  winner: z.string().trim().min(1).nullable(),
 });
 
 /** `<sentAt ISO>~<channel>~<id>`: where the next page of a send log starts. */
@@ -362,6 +373,56 @@ export class AutomationRunsService {
       });
     }
     return { cancelled };
+  }
+
+  /**
+   * The automation's A/B tests: every A/B test step of the draft, with its
+   * state (started, winner) and each variant's results over the whole test.
+   * A variant with no sends yet has zeros.
+   */
+  async abTests(caller: Caller, workflowId: number): Promise<WorkflowAbTestReport[]> {
+    await this.requireWorkflow(caller, workflowId, "read");
+    const nodes = (await this.repos.workflows.getNodes(workflowId)).filter((n) => n.type === "ab_test");
+    if (nodes.length === 0) return [];
+    const [states, results] = await Promise.all([
+      this.repos.executions.listAbTests(workflowId),
+      this.repos.executions.getAbVariantResults(workflowId),
+    ]);
+    return nodes.map((node) => ({
+      nodeId: node.id,
+      state: states.find((s) => s.nodeId === node.id) ?? null,
+      variants: abVariants(node.data).map((variant): WorkflowAbVariantResult => {
+        const found = results.find((r) => r.nodeId === node.id && r.id === variant.id);
+        if (found) {
+          const { nodeId: _nodeId, ...result } = found;
+          return result;
+        }
+        return { id: variant.id, entered: 0, converted: 0, sent: 0, delivered: 0, uniqueOpened: 0, uniqueClicked: 0, unsubscribed: 0 };
+      }),
+    }));
+  }
+
+  /**
+   * Picks the A/B test's winner (null puts the test back to splitting):
+   * every contact who reaches the step from now on gets it. Kept outside the
+   * graph, so nothing is published; runs past the step keep their variant.
+   */
+  async selectAbWinner(caller: Caller, workflowId: number, rawInput: unknown): Promise<WorkflowAbTestState> {
+    const workflow = await this.requireWorkflow(caller, workflowId, "write");
+    const input = parseInput(SelectAbWinnerSchema, rawInput ?? {});
+    const node = (await this.repos.workflows.getNodes(workflowId)).find((n) => n.id === input.nodeId && n.type === "ab_test");
+    if (!node) throw new NotFoundError("A/B test");
+    if (input.winner !== null && !abVariants(node.data).some((v) => v.id === input.winner)) {
+      throw new ValidationError("Unknown variant", { fieldErrors: { winner: [`The A/B test has no variant ${input.winner}`] } });
+    }
+    const state = await this.repos.executions.setAbTestWinner(workflowId, node.id, input.winner);
+    await this.hooks.audit({
+      actor: auditActor(caller),
+      action: input.winner ? "workflow.ab_winner_selected" : "workflow.ab_winner_cleared",
+      target: { type: "workflow", id: workflow.id, projectId: workflow.projectId },
+      details: { nodeId: node.id, winner: input.winner },
+    });
+    return state;
   }
 
   /**

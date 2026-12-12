@@ -92,6 +92,25 @@ function smsChoice(req: Pick<EventRequest, "smsOptedOut">): { smsOptedOut?: bool
   return { smsOptedOut: req.smsOptedOut, smsOptedOutAt: req.smsOptedOut ? new Date() : null };
 }
 
+/**
+ * Why an event started nothing, when automations would have run on it:
+ * they are drafts or paused. The event is still stored; the request
+ * succeeds, so an app does not fail because someone paused an automation.
+ */
+export function idleAutomationsWarning(
+  eventName: string,
+  automations: ReadonlyArray<{ name: string; status: string }>,
+): string {
+  const state = (status: string) => (status === "PAUSED" ? "paused" : "a draft");
+  if (automations.length === 1) {
+    const [a] = automations;
+    const fix = a.status === "PAUSED" ? "Resume it" : "Go live";
+    return `No live automation starts on "${eventName}": "${a.name}" is ${state(a.status)}. ${fix} to run it on this event.`;
+  }
+  const list = automations.map((a) => `"${a.name}" (${a.status === "PAUSED" ? "paused" : "draft"})`).join(", ");
+  return `No live automation starts on "${eventName}": ${list}. Go live to run them on this event.`;
+}
+
 function metaOf(contact: Contact): Meta {
   return (contact.meta as Meta | null | undefined) ?? {};
 }
@@ -141,7 +160,8 @@ export class EventIngestionService {
       }
     }
 
-    const { contact, duplicate } = await this.apply(projectId, event, phone);
+    const { contact, duplicate, warning: automationWarning } = await this.apply(projectId, event, phone);
+    if (automationWarning) warnings.push(automationWarning);
     // The user's app says the contact wants SMS again: a block left by an
     // earlier STOP is lifted. If the provider still refuses the number, the
     // next send blocks it again. A number blocked as invalid stays blocked.
@@ -156,7 +176,7 @@ export class EventIngestionService {
     projectId: number,
     req: EventRequest,
     phone: string | null | undefined,
-  ): Promise<{ contact: Contact; duplicate: boolean }> {
+  ): Promise<{ contact: Contact; duplicate: boolean; warning?: string }> {
     const payload = req.payload ?? {};
 
     switch (req.event) {
@@ -244,14 +264,15 @@ export class EventIngestionService {
     contact: Contact,
     req: EventRequest,
     payload: Record<string, unknown>,
-  ): Promise<{ contact: Contact; duplicate: boolean }> {
-    const { duplicate } = await this.automation.handleEvent({
+  ): Promise<{ contact: Contact; duplicate: boolean; warning?: string }> {
+    const { duplicate, idleAutomations } = await this.automation.handleEvent({
       projectId,
       contactId: contact.id,
       name: req.event,
       payload,
       idempotencyKey: req.idempotencyKey,
     });
-    return { contact, duplicate };
+    const warning = idleAutomations?.length ? idleAutomationsWarning(req.event, idleAutomations) : undefined;
+    return { contact, duplicate, ...(warning ? { warning } : {}) };
   }
 }

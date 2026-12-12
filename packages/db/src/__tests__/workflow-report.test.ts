@@ -265,3 +265,81 @@ describe("automation step counters", () => {
     expect(stats).toMatchObject({ nodeId: "s1", channel: "sms", sent: 1, delivered: 1, failed: 1 });
   });
 });
+
+describe("A/B tests", () => {
+  it("keeps a test's start and winner outside the graph", async () => {
+    const { workflowId } = await seed();
+    expect(await executions.getAbTest(workflowId, "ab")).toBeNull();
+    await executions.startAbTest(workflowId, "ab");
+    const started = await executions.getAbTest(workflowId, "ab");
+    expect(started).toMatchObject({ workflowId, nodeId: "ab", winner: null, winnerAt: null });
+    // A second start keeps the first.
+    await executions.startAbTest(workflowId, "ab");
+    expect((await executions.getAbTest(workflowId, "ab"))!.startedAt.getTime()).toBe(started!.startedAt.getTime());
+
+    const won = await executions.setAbTestWinner(workflowId, "ab", "B");
+    expect(won).toMatchObject({ winner: "B" });
+    expect(won.winnerAt).toBeInstanceOf(Date);
+    expect((await executions.setAbTestWinner(workflowId, "ab", null)).winner).toBeNull();
+    // A winner for a test no run has reached yet starts its record.
+    expect((await executions.setAbTestWinner(workflowId, "other", "A")).winner).toBe("A");
+    expect((await executions.listAbTests(workflowId)).map((t) => t.nodeId).sort()).toEqual(["ab", "other"]);
+  });
+
+  it("counts each variant: runs, goals, deliveries and opens, never a test run's", async () => {
+    const { campaignId, workflowId, ann, bob, run } = await seed();
+    const logs = new TriggeredSendLogRepository(db);
+    const campaigns = new CampaignRepository(db);
+    const a = await run(ann.id);
+    const b = await run(bob.id);
+    const test = await run(ann.id, true);
+
+    const send = async (runId: number, variant: string, email: string) => {
+      const row = await executions.claimStep(runId, "ab");
+      await executions.updateStepExecution(row.id, { status: "COMPLETED", completedAt: new Date(), result: { variant } });
+      const { log } = await logs.createOnce(
+        { campaignId, email, status: "DELIVERED", workflowExecutionId: runId, nodeId: "ab", variant },
+        `wf-${runId}-ab`,
+      );
+      return log;
+    };
+    const logA = await send(a.id, "A", "ann@x.io");
+    await send(b.id, "B", "bob@x.io");
+    await send(test.id, "B", "ann@x.io");
+    await campaigns.logEvent({ campaignId, email: "ann@x.io", type: "OPEN", sendLogId: logA.id });
+    await executions.finish(a.id, { status: "COMPLETED", exitReason: "goal" });
+
+    const results = await executions.getAbVariantResults(workflowId);
+    const byId = Object.fromEntries(results.map((r) => [r.id, r]));
+    expect(byId.A).toMatchObject({ nodeId: "ab", entered: 1, converted: 1, sent: 1, delivered: 1, uniqueOpened: 1 });
+    expect(byId.B).toMatchObject({ nodeId: "ab", entered: 1, converted: 0, sent: 1, delivered: 1, uniqueOpened: 0 });
+
+    // The step's totals add the variants up.
+    const [step] = await executions.getMessageStats(workflowId, today());
+    expect(step).toMatchObject({ nodeId: "ab", sent: 2, delivered: 2, uniqueOpened: 1 });
+  });
+});
+
+describe("automations that would start on an event", () => {
+  it("finds drafts and paused ones by their saved trigger, never a live one or another project's", async () => {
+    const { projectId } = await seedCampaign(db);
+    const other = await seedCampaign(db);
+    const add = async (project: number, name: string, status: "DRAFT" | "PAUSED" | "ACTIVE", event: string) => {
+      const [w] = await db.insert(schema.workflows).values({ projectId: project, name, status }).returning();
+      await db.insert(schema.workflowNodes).values({ id: `t-${w.id}`, workflowId: w.id, type: "trigger", data: { event } });
+      await db.insert(schema.workflowNodes).values({ id: `m-${w.id}`, workflowId: w.id, type: "action", data: { event } });
+      return w;
+    };
+    const draft = await add(projectId, "Draft", "DRAFT", "test-ab");
+    const paused = await add(projectId, "Paused", "PAUSED", "test-ab");
+    await add(projectId, "Live", "ACTIVE", "test-ab");
+    await add(projectId, "Other event", "DRAFT", "signed_up");
+    await add(other.projectId, "Elsewhere", "DRAFT", "test-ab");
+
+    const idle = await new WorkflowRepository(db).findIdleByTrigger(projectId, "test-ab");
+    expect(idle).toEqual([
+      { id: draft.id, name: "Draft", status: "DRAFT" },
+      { id: paused.id, name: "Paused", status: "PAUSED" },
+    ]);
+  });
+});

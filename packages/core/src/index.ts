@@ -51,6 +51,7 @@ export * from "./workflow-teams";
 export * from "./workflow-telegram";
 export * from "./workflow-webhook-steps";
 export * from "./workflow-sms";
+export * from "./workflow-ab";
 export * from "./workflow-export";
 export * from "./workflow-templates";
 export * from "./workflow-steps";

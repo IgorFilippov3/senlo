@@ -338,6 +338,51 @@ describe("AutomationRunsService reports", () => {
   });
 });
 
+describe("AutomationRunsService A/B tests", () => {
+  const draft = {
+    nodes: [
+      { id: "t", workflowId: 10, type: "trigger", data: { event: "signed_up" } },
+      {
+        id: "ab",
+        workflowId: 10,
+        type: "ab_test",
+        data: { variants: [{ id: "A", weight: 50, triggerId: "5" }, { id: "B", weight: 50, triggerId: "6" }] },
+      },
+    ],
+    edges: [] as never[],
+  };
+
+  it("lists the draft's A/B tests with their state and every variant's results", async () => {
+    const { service } = setup(draft as never);
+    const executions = (service as unknown as { repos: { executions: Record<string, unknown> } }).repos.executions;
+    executions.getAbVariantResults = vi.fn(async () => [
+      { nodeId: "ab", id: "A", entered: 10, converted: 2, sent: 10, delivered: 9, uniqueOpened: 4, uniqueClicked: 1, unsubscribed: 0 },
+    ]);
+    const [test] = await service.abTests("alice", 10);
+    expect(test.nodeId).toBe("ab");
+    expect(test.state).toBeNull();
+    expect(test.variants).toEqual([
+      { id: "A", entered: 10, converted: 2, sent: 10, delivered: 9, uniqueOpened: 4, uniqueClicked: 1, unsubscribed: 0 },
+      { id: "B", entered: 0, converted: 0, sent: 0, delivered: 0, uniqueOpened: 0, uniqueClicked: 0, unsubscribed: 0 },
+    ]);
+    expect(await setup().service.abTests("alice", 10)).toEqual([]);
+    await expect(service.abTests("alice", 20)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("picks a winner without publishing, and clears it", async () => {
+    const { service, hooks } = setup(draft as never);
+    const state = await service.selectAbWinner("alice", 10, { nodeId: "ab", winner: "B" });
+    expect(state).toMatchObject({ workflowId: 10, nodeId: "ab", winner: "B" });
+    expect((await service.abTests("alice", 10))[0].state?.winner).toBe("B");
+    expect(hooks.audit).toHaveBeenCalledWith(expect.objectContaining({ action: "workflow.ab_winner_selected" }));
+    expect((await service.selectAbWinner("alice", 10, { nodeId: "ab", winner: null })).winner).toBeNull();
+
+    await expect(service.selectAbWinner("alice", 10, { nodeId: "ab", winner: "C" })).rejects.toBeInstanceOf(ValidationError);
+    await expect(service.selectAbWinner("alice", 10, { nodeId: "t", winner: "A" })).rejects.toBeInstanceOf(NotFoundError);
+    await expect(service.selectAbWinner("alice", 20, { nodeId: "ab", winner: "A" })).rejects.toBeInstanceOf(NotFoundError);
+  });
+});
+
 describe("AutomationRunsService with the host's sandbox (no provider)", () => {
   const draft = { nodes: [{ id: "t", workflowId: 10, type: "trigger", data: { event: "signed_up" } }], edges: [] as never[] };
   const sandbox = { recipients: vi.fn(async () => ["Ann@x.io"]), send: vi.fn() } as unknown as TestSandbox;

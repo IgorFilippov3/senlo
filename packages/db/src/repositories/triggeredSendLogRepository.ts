@@ -47,6 +47,7 @@ export class TriggeredSendLogRepository extends BaseRepository<
       data: row.data as Record<string, any> | null,
       workflowExecutionId: row.workflowExecutionId,
       nodeId: row.nodeId,
+      variant: row.variant,
       sentAt: row.sentAt,
     };
   }
@@ -100,6 +101,7 @@ export class TriggeredSendLogRepository extends BaseRepository<
           data: data.data,
           workflowExecutionId: data.workflowExecutionId ?? null,
           nodeId: data.nodeId ?? null,
+          variant: data.variant ?? null,
           sentAt: new Date(),
         })
         .returning();
@@ -125,6 +127,7 @@ export class TriggeredSendLogRepository extends BaseRepository<
           data: data.data,
           workflowExecutionId: data.workflowExecutionId ?? null,
           nodeId: data.nodeId ?? null,
+          variant: data.variant ?? null,
           dedupeKey,
           sentAt: new Date(),
         })

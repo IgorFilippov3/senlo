@@ -28,6 +28,8 @@ export interface WorkflowStatTarget {
   executionId: number;
   nodeId: string;
   channel: "email" | "sms";
+  /** The A/B test variant; empty for a step that is not an A/B test. */
+  variant?: string;
 }
 
 const COUNTERS: WorkflowStatKey[] = [
@@ -64,11 +66,11 @@ export function countersForMessage(status: string): CampaignStatDelta {
 
 /** The message's run and step, when it has both (an automation step's send). */
 export function statTarget(
-  row: { workflowExecutionId?: number | null; nodeId?: string | null },
+  row: { workflowExecutionId?: number | null; nodeId?: string | null; variant?: string | null },
   channel: WorkflowStatTarget["channel"],
 ): WorkflowStatTarget | null {
   return row.workflowExecutionId && row.nodeId
-    ? { executionId: row.workflowExecutionId, nodeId: row.nodeId, channel }
+    ? { executionId: row.workflowExecutionId, nodeId: row.nodeId, channel, variant: row.variant ?? "" }
     : null;
 }
 
@@ -87,17 +89,17 @@ export async function addWorkflowStats(
 
   await tx.execute(sql`
     INSERT INTO ${workflowDailyStats} (
-      workflow_id, node_id, day, project_id, channel,
+      workflow_id, node_id, variant, day, project_id, channel,
       sent, delivered, bounced, complained, failed, suppressed,
       opened, clicked, unique_opened, unique_clicked, unsubscribed
     )
-    SELECT e.workflow_id, ${target.nodeId}::text, ${day}::date, w.project_id, ${target.channel}::text,
+    SELECT e.workflow_id, ${target.nodeId}::text, ${target.variant ?? ""}::text, ${day}::date, w.project_id, ${target.channel}::text,
       ${v("sent")}, ${v("delivered")}, ${v("bounced")}, ${v("complained")}, ${v("failed")}, ${v("suppressed")},
       ${v("opened")}, ${v("clicked")}, ${v("uniqueOpened")}, ${v("uniqueClicked")}, ${v("unsubscribed")}
     FROM workflow_executions e
     JOIN workflows w ON w.id = e.workflow_id
     WHERE e.id = ${target.executionId} AND e.is_test = false
-    ON CONFLICT (workflow_id, node_id, day) DO UPDATE SET
+    ON CONFLICT (workflow_id, node_id, variant, day) DO UPDATE SET
       sent = ${workflowDailyStats}.sent + excluded.sent,
       delivered = ${workflowDailyStats}.delivered + excluded.delivered,
       bounced = ${workflowDailyStats}.bounced + excluded.bounced,
@@ -121,8 +123,8 @@ export async function markWorkflowDailyUnique(
   email: string,
 ): Promise<boolean> {
   const result = await tx.execute(sql`
-    INSERT INTO ${workflowDailyUniques} (workflow_id, node_id, day, kind, email)
-    SELECT e.workflow_id, ${target.nodeId}::text, ${day}::date, ${kind}::text, ${email}::text
+    INSERT INTO ${workflowDailyUniques} (workflow_id, node_id, variant, day, kind, email)
+    SELECT e.workflow_id, ${target.nodeId}::text, ${target.variant ?? ""}::text, ${day}::date, ${kind}::text, ${email}::text
     FROM workflow_executions e
     WHERE e.id = ${target.executionId} AND e.is_test = false
     ON CONFLICT DO NOTHING

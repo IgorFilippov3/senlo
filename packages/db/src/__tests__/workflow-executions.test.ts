@@ -200,12 +200,36 @@ describe("db:upgrade-automations --before-push", () => {
     await db.insert(schema.workflowStepExecutions).values({ executionId: newer.id, nodeId: "a", status: "FAILED" });
     await db.insert(schema.workflowStepExecutions).values({ executionId: newer.id, nodeId: "a", status: "COMPLETED" });
 
-    expect(await prepareAutomationsForPush(db)).toEqual({ duplicateRunsCancelled: 1, duplicateStepsDeleted: 1 });
+    expect(await prepareAutomationsForPush(db)).toEqual({ duplicateRunsCancelled: 1, duplicateStepsDeleted: 1, variantColumnsAdded: 0 });
 
     expect(await executions.findById(older.id)).toMatchObject({ status: "CANCELLED" });
     expect(await executions.findById(newer.id)).toMatchObject({ status: "RUNNING" });
     expect(await executions.getStepExecutions(newer.id)).toEqual([expect.objectContaining({ status: "COMPLETED" })]);
-    expect(await prepareAutomationsForPush(db)).toEqual({ duplicateRunsCancelled: 0, duplicateStepsDeleted: 0 });
+    expect(await prepareAutomationsForPush(db)).toEqual({ duplicateRunsCancelled: 0, duplicateStepsDeleted: 0, variantColumnsAdded: 0 });
+  });
+
+  it("adds the A/B variant column to the step counters before the push, keeping their rows", async () => {
+    // A database from before A/B tests: the counter tables without `variant`.
+    for (const table of ["workflow_daily_stats", "workflow_daily_uniques"]) {
+      await db.execute(sql.raw(`ALTER TABLE "${table}" DROP CONSTRAINT IF EXISTS "${table}_pkey"`));
+      const pk = await db.execute(sql.raw(
+        `SELECT conname FROM pg_constraint WHERE conrelid = '"${table}"'::regclass AND contype = 'p'`,
+      ));
+      for (const row of pk.rows as Array<{ conname: string }>) {
+        await db.execute(sql.raw(`ALTER TABLE "${table}" DROP CONSTRAINT "${row.conname}"`));
+      }
+      await db.execute(sql.raw(`ALTER TABLE "${table}" DROP COLUMN "variant"`));
+    }
+    const ids = await seedWorkflow();
+    await db.execute(sql`
+      INSERT INTO workflow_daily_stats (workflow_id, node_id, day, project_id, channel, sent)
+      VALUES (${ids.workflowId}, 'm1', CURRENT_DATE, ${ids.projectId}, 'email', 3)
+    `);
+
+    expect(await prepareAutomationsForPush(db)).toMatchObject({ variantColumnsAdded: 2 });
+    const rows = await db.execute(sql`SELECT variant, sent FROM workflow_daily_stats`);
+    expect(rows.rows).toEqual([{ variant: "", sent: 3 }]);
+    expect(await prepareAutomationsForPush(db)).toMatchObject({ variantColumnsAdded: 0 });
   });
 });
 

@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Clock, Globe, Hourglass, LogOut, Mail, MessageSquare, MessageSquareText, MessagesSquare, Send, Smartphone, Split, UserCog, Zap } from "lucide-react";
+import { Clock, FlaskConical, Globe, Hourglass, LogOut, Mail, MessageSquare, MessageSquareText, MessagesSquare, Send, Smartphone, Split, UserCog, Zap } from "lucide-react";
 import type { BuilderTrigger } from "../BuilderContext";
 import { countRules, describeGroup, describeUntil } from "../../conditions/rules";
 
@@ -100,6 +100,18 @@ export const STEP_META: Record<string, StepMeta> = {
       if (id === undefined || id === null || id === "") return { text: "Choose an email", incomplete: true };
       const trigger = triggers.find((t) => String(t.id) === String(id));
       return { text: trigger?.name ?? `Email #${id}` };
+    },
+  },
+  ab_test: {
+    kind: "A/B test",
+    icon: FlaskConical,
+    tone: "text-violet-600",
+    summary: (data) => {
+      if (data.label) return { text: data.label };
+      const variants = Array.isArray(data.variants) ? data.variants : [];
+      const missing = variants.some((v: Data) => !v?.triggerId && !v?.emailRef);
+      if (variants.length < 2 || missing) return { text: "Choose an email for every variant", incomplete: true };
+      return { text: `${variants.length} variants` };
     },
   },
   delay: {
@@ -204,4 +216,4 @@ export const STEP_META: Record<string, StepMeta> = {
 };
 
 /** The order steps appear in the add menus. */
-export const ADDABLE_TYPES = ["action", "delay", "condition", "wait_event", "update_contact", "http_request", "send_slack", "send_discord", "send_teams", "send_telegram", "send_sms", "exit"] as const;
+export const ADDABLE_TYPES = ["action", "ab_test", "delay", "condition", "wait_event", "update_contact", "http_request", "send_slack", "send_discord", "send_teams", "send_telegram", "send_sms", "exit"] as const;

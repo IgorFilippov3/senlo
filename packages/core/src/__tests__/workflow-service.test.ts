@@ -68,6 +68,7 @@ function fakes(graph: { nodes?: any[]; edges?: any[] } = {}) {
     sealSecret: vi.fn(async (value: string) => `sealed:${value}`),
     openSecret: vi.fn(async (token: string) => (token.startsWith("sealed:") ? token.slice(7) : null)),
     findActiveByTrigger: async () => [],
+    findIdleByTrigger: async () => [],
   };
   const versions: WorkflowVersion[] = [];
   const contactEvents = {
@@ -203,6 +204,20 @@ describe("WorkflowService", () => {
     const e = await service.saveGraph("alice", 10, { nodes: [trigger, action], edges: [] }).catch((x) => x);
     expect(e).toBeInstanceOf(FormValidationError);
     expect(e.fieldErrors).toEqual({ a1: ["Trigger not found in this workspace"] });
+    expect(workflows.saveGraph).not.toHaveBeenCalled();
+  });
+
+  it("refuses an A/B test whose variant points at another project's trigger", async () => {
+    const { service, workflows } = fakes();
+    const ab = {
+      id: "ab1",
+      type: "ab_test",
+      data: { variants: [{ id: "A", weight: 50, triggerId: "100" }, { id: "B", weight: 50, triggerId: "200" }] },
+      position: { x: 0, y: 0 },
+    };
+    const e = await service.saveGraph("alice", 10, { nodes: [trigger, ab], edges: [] }).catch((x) => x);
+    expect(e).toBeInstanceOf(FormValidationError);
+    expect(e.fieldErrors).toEqual({ ab1: ["Trigger not found in this workspace"] });
     expect(workflows.saveGraph).not.toHaveBeenCalled();
   });
 

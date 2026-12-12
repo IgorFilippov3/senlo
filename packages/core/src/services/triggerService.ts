@@ -38,6 +38,8 @@ export interface TriggeredEmailOptions {
   workflowExecutionId?: number;
   /** The step of that run sending it, recorded on the send log (per-step statistics). Not part of the public API. */
   workflowNodeId?: string;
+  /** The A/B test variant the step sent (`A`…`D`), recorded on the send log. Not part of the public API. */
+  workflowVariant?: string;
   /**
    * A test run's send: with no provider in the workspace it goes through
    * the host's sandbox, if there is one. Not part of the public API.
@@ -180,6 +182,7 @@ export class TriggerService {
       data: data,
       workflowExecutionId: options.workflowExecutionId ?? null,
       nodeId: options.workflowNodeId ?? null,
+      variant: options.workflowVariant ?? null,
     };
     let log: TriggeredSendLog;
     let fresh = true;

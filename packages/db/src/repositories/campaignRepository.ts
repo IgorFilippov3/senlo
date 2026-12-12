@@ -211,7 +211,11 @@ export class CampaignRepository
     campaignId: number,
   ) {
     const [log] = await tx
-      .select({ workflowExecutionId: triggeredSendLogs.workflowExecutionId, nodeId: triggeredSendLogs.nodeId })
+      .select({
+        workflowExecutionId: triggeredSendLogs.workflowExecutionId,
+        nodeId: triggeredSendLogs.nodeId,
+        variant: triggeredSendLogs.variant,
+      })
       .from(triggeredSendLogs)
       .where(and(eq(triggeredSendLogs.id, sendLogId), eq(triggeredSendLogs.campaignId, campaignId)));
     return log ? statTarget(log, "email") : null;

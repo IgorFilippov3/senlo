@@ -271,6 +271,28 @@ export class WorkflowRepository
     return row ? mapVersion(row) : null;
   }
 
+  async findIdleByTrigger(
+    projectId: number,
+    eventName: string,
+  ): Promise<Array<Pick<Workflow, "id" | "name" | "status">>> {
+    const nodes = schema.workflowNodes;
+    const rows = await this.db
+      .selectDistinct({ id: this.table.id, name: this.table.name, status: this.table.status })
+      .from(this.table)
+      .innerJoin(nodes, eq(nodes.workflowId, this.table.id))
+      .where(
+        and(
+          eq(this.table.projectId, projectId),
+          sql`${this.table.status} IN ('DRAFT', 'PAUSED')`,
+          eq(nodes.type, "trigger"),
+          sql`${nodes.data} ->> 'event' = ${eventName}`,
+        ),
+      )
+      .orderBy(this.table.id)
+      .limit(5);
+    return rows.map((r) => ({ ...r, status: r.status as Workflow["status"] }));
+  }
+
   async findActiveByTrigger(projectId: number, eventName: string): Promise<Workflow[]> {
     const rows = await this.db
       .select()

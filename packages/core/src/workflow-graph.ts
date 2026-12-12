@@ -17,6 +17,7 @@ import { validateDiscordStep } from "./workflow-discord";
 import { validateTeamsStep } from "./workflow-teams";
 import { validateTelegramStep } from "./workflow-telegram";
 import { validateSmsStep } from "./workflow-sms";
+import { validateAbTestStep } from "./workflow-ab";
 import { PHONE_FORMAT_HINT, readPhoneField } from "./phone";
 
 export type GraphNodeRef = {
@@ -59,12 +60,18 @@ const LINEAR_NODE_TYPES = new Set([
   "send_sms",
 ]);
 
+/** Steps that send the contact an email: a Send email step and an A/B test. */
+export function isEmailStepType(type: string | null | undefined): boolean {
+  return type === "action" || type === "ab_test";
+}
+
 /**
  * Steps that send a message, by the channel they send on: what an
  * automation's report counts as sent.
  */
 export const MESSAGE_STEP_CHANNELS: Readonly<Record<string, string>> = {
   action: "email",
+  ab_test: "email",
   send_sms: "sms",
   send_slack: "slack",
   send_discord: "discord",
@@ -344,7 +351,7 @@ export function validateWorkflowGraph(
       if (data.mode === "rules") {
         reasons.push(
           ...validateConditionGroup(data.conditions, "condition", {
-            emailNodeIds: nodes.filter((n) => n.type === "action").map((n) => n.id),
+            emailNodeIds: nodes.filter((n) => isEmailStepType(n.type)).map((n) => n.id),
             stepNodeIds: nodes.map((n) => n.id),
           }),
         );
@@ -374,6 +381,10 @@ export function validateWorkflowGraph(
       if (triggerId === undefined || triggerId === null || triggerId === "") {
         reasons.push("Choose the email for every Send email step.");
       }
+    }
+
+    if (node.type === "ab_test" && node.data !== undefined) {
+      reasons.push(...validateAbTestStep(node.data));
     }
 
     if (node.type === "http_request" && node.data !== undefined) {

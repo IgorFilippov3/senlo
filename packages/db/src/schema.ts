@@ -495,6 +495,8 @@ export const triggeredSendLogs = pgTable(
     workflowExecutionId: integer("workflow_execution_id"),
     /** The step of that run that sent it, for the step's statistics. */
     nodeId: text("node_id"),
+    /** The A/B test variant it is (`A`…`D`), for an A/B test step's send. */
+    variant: text("variant"),
     sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => ({
@@ -658,6 +660,8 @@ export const workflowDailyStats = pgTable(
       .notNull()
       .references(() => workflows.id, { onDelete: "cascade" }),
     nodeId: text("node_id").notNull(),
+    /** The A/B test variant (`A`…`D`); empty for a step that is not an A/B test. */
+    variant: text("variant").notNull().default(""),
     /** UTC calendar day: of the send for delivery counters, of the open or click for those. */
     day: date("day", { mode: "string" }).notNull(),
     projectId: integer("project_id")
@@ -678,7 +682,7 @@ export const workflowDailyStats = pgTable(
     unsubscribed: integer("unsubscribed").notNull().default(0),
   },
   (t) => ({
-    pk: primaryKey({ columns: [t.workflowId, t.nodeId, t.day] }),
+    pk: primaryKey({ columns: [t.workflowId, t.nodeId, t.variant, t.day] }),
     workflowDayIdx: index("workflow_daily_stats_workflow_day_idx").on(t.workflowId, t.day),
   }),
 );
@@ -691,12 +695,34 @@ export const workflowDailyUniques = pgTable(
       .notNull()
       .references(() => workflows.id, { onDelete: "cascade" }),
     nodeId: text("node_id").notNull(),
+    variant: text("variant").notNull().default(""),
     day: date("day", { mode: "string" }).notNull(),
     kind: text("kind").notNull(),
     email: text("email").notNull(),
   },
   (t) => ({
-    pk: primaryKey({ columns: [t.workflowId, t.nodeId, t.day, t.kind, t.email] }),
+    pk: primaryKey({ columns: [t.workflowId, t.nodeId, t.variant, t.day, t.kind, t.email] }),
+  }),
+);
+
+/**
+ * An A/B test step's state, outside the graph: choosing a winner publishes
+ * no version. Started by the first real run that reaches the step.
+ */
+export const workflowAbTests = pgTable(
+  "workflow_ab_tests",
+  {
+    workflowId: integer("workflow_id")
+      .notNull()
+      .references(() => workflows.id, { onDelete: "cascade" }),
+    nodeId: text("node_id").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    /** The variant every contact gets from now on; null while the test splits. */
+    winner: text("winner"),
+    winnerAt: timestamp("winner_at", { withTimezone: true }),
+  },
+  (t) => ({
+    pk: primaryKey({ columns: [t.workflowId, t.nodeId] }),
   }),
 );
 

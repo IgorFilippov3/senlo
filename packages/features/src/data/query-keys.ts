@@ -49,6 +49,7 @@ export const queryKeys = {
     report: (id: number, days: number, interval: string, channel: string | null) =>
       [...queryKeys.workflows.all, "report", id, days, interval, channel] as const,
     sent: (id: number, filter: Record<string, unknown>) => [...queryKeys.workflows.all, "sent", id, filter] as const,
+    abTests: (id: number) => [...queryKeys.workflows.all, "abTests", id] as const,
     eventNames: (projectId: number) => [...queryKeys.workflows.all, "eventNames", projectId] as const,
     fieldSuggestions: (projectId: number, eventName: string | null) =>
       [...queryKeys.workflows.all, "fieldSuggestions", projectId, eventName] as const,

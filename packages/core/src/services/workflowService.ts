@@ -28,6 +28,7 @@ import type {
 } from "../ports";
 import { parseInput } from "../validation";
 import { validateWorkflowGraph } from "../workflow-graph";
+import { abVariantTriggerId, abVariants } from "../workflow-ab";
 import { validateWorkflowSettings } from "../workflow-settings";
 import { SYSTEM_EVENT_TYPES, isSystemEvent, isValidEventName } from "../workflow-events";
 import { automationEventNames, automationWarnings, type AutomationEmail } from "../workflow-warnings";
@@ -131,6 +132,7 @@ export const WORKFLOW_NODE_TYPES = [
   "send_teams",
   "send_telegram",
   "send_sms",
+  "ab_test",
   "exit",
 ] as const;
 
@@ -382,12 +384,19 @@ export class WorkflowService {
     }
 
     for (const node of graph.nodes) {
-      if (node.type !== "action") continue;
-      const campaignId = actionCampaignId(node);
-      if (campaignId === null) continue;
-      const campaign = await this.repos.campaigns.findById(campaignId);
-      if (!campaign || campaign.projectId !== workflow.projectId) {
-        throw new FormValidationError({ [node.id]: ["Trigger not found in this workspace"] });
+      // A Send email step's trigger, and every A/B test variant's: each must be this workspace's.
+      const campaignIds =
+        node.type === "action"
+          ? [actionCampaignId(node)]
+          : node.type === "ab_test"
+            ? abVariants(node.data).map(abVariantTriggerId)
+            : [];
+      for (const campaignId of campaignIds) {
+        if (campaignId === null) continue;
+        const campaign = await this.repos.campaigns.findById(campaignId);
+        if (!campaign || campaign.projectId !== workflow.projectId) {
+          throw new FormValidationError({ [node.id]: ["Trigger not found in this workspace"] });
+        }
       }
     }
 

@@ -19,6 +19,19 @@ export const END_WIDTH = 96;
 export const END_HEIGHT = 36;
 export const PLACEHOLDER_SIZE = 28;
 
+/** An A/B test step: a header over one card per variant, side by side. */
+export const AB_CARD_WIDTH = 240;
+export const AB_CARD_HEIGHT = 76;
+export const AB_CARD_GAP = 12;
+export const AB_PADDING = 12;
+export const AB_HEADER_HEIGHT = 40;
+
+/** An A/B test step's width for `variants` cards (at least two). */
+export function abTestWidth(variants: number): number {
+  const n = Math.max(2, variants);
+  return AB_PADDING * 2 + n * AB_CARD_WIDTH + (n - 1) * AB_CARD_GAP;
+}
+
 const COLUMN_GAP = 48;
 const ROOT_GAP = 120;
 /** Between a step and the next one: room for the edge's insert button. */
@@ -67,7 +80,14 @@ function slotsOf(node: Node): Slot[] {
 
 function sizeOf(node: Node, hasStats: boolean): { width: number; height: number } {
   if (node.type === "exit") return { width: END_WIDTH, height: END_HEIGHT };
-  return { width: STEP_WIDTH, height: STEP_HEIGHT + (hasStats ? STATS_HEIGHT : 0) };
+  const stats = hasStats ? STATS_HEIGHT : 0;
+  if (node.type === "ab_test") {
+    const variants = Array.isArray((node.data as { variants?: unknown })?.variants)
+      ? ((node.data as { variants: unknown[] }).variants.length)
+      : 2;
+    return { width: abTestWidth(variants), height: AB_HEADER_HEIGHT + AB_CARD_HEIGHT + AB_PADDING + stats };
+  }
+  return { width: STEP_WIDTH, height: STEP_HEIGHT + stats };
 }
 
 function edgeForSlot(node: Node, slot: Slot, outgoing: Edge[]): Edge | undefined {
@@ -132,7 +152,8 @@ export function layoutWorkflow(
   const columnWidth = (item: Item): number => {
     const cached = widths.get(item);
     if (cached !== undefined) return cached;
-    let width = STEP_WIDTH;
+    // A wide step (an A/B test) widens its column.
+    let width = item.kind === "step" ? Math.max(STEP_WIDTH, item.width) : STEP_WIDTH;
     if (item.kind === "step") {
       const children = item.slots.flatMap((s) => (s.child ? [s.child] : []));
       if (children.length > 0) {

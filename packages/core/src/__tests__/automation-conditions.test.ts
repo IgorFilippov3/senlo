@@ -26,6 +26,7 @@ function setup(
     findById: async () => workflow,
     getVersion: async () => version,
     findActiveByTrigger: async (_p: number, name: string) => (name === workflow.triggerEvent ? [workflow] : []),
+    findIdleByTrigger: async () => [],
   };
   const contact = { id: 3, email: "a@b.co", name: "Ann", locale: "en", unsubscribed: false, meta };
   const contactEvents = {

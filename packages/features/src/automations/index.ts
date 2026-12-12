@@ -9,3 +9,4 @@ export * from "./ImportWorkflowDialog";
 export * from "./TemplateGallery";
 export * from "./WorkflowReportTabs";
 export * from "./workflowTabs";
+export * from "./AbTestsTab";

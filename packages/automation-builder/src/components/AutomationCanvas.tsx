@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Background,
   BackgroundVariant,
@@ -6,9 +6,9 @@ import {
   ReactFlow,
   ReactFlowProvider,
   applyNodeChanges,
-  useNodesInitialized,
-  useReactFlow,
+  getViewportForBounds,
   type Node,
+  type Viewport,
   type NodeChange,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
@@ -37,6 +37,8 @@ interface Props {
   fieldSuggestions?: BuilderFieldSuggestions;
   /** Days the workspace keeps its event history; shown next to history rules. */
   historyRetentionDays?: number | null;
+  /** Each A/B test step's winner, by node id (from the A/B tests tab). */
+  abWinners?: Record<string, string | null>;
 }
 
 const NO_FIELDS: BuilderFieldSuggestions = { contact: [], event: [] };
@@ -53,6 +55,7 @@ export const AutomationCanvas = ({
   eventNames = [],
   fieldSuggestions = NO_FIELDS,
   historyRetentionDays,
+  abWinners,
 }: Props) => {
   const { nodes, edges, nodeStats, selectedNodeId, setSelectedNodeId, setNodeStats, validationError, setValidationError } =
     useAutomationStore();
@@ -81,16 +84,53 @@ export const AutomationCanvas = ({
     [],
   );
 
-  // Fit once per loaded workflow (the store outlives the page).
-  const { fitView } = useReactFlow();
-  const initialized = useNodesInitialized();
-  const fittedFor = useRef<string | null>(null);
+  // Where the flow opens: fitted to the canvas, computed before the first
+  // paint from the layout (steps have fixed sizes) and the canvas's size.
+  // A fitView after mount waited for React Flow to measure the steps, so the
+  // flow showed at the default viewport (top left) first and then jumped.
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const update = () => {
+      if (el.clientWidth > 0 && el.clientHeight > 0) setSize({ width: el.clientWidth, height: el.clientHeight });
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  // Once per loaded workflow (the store outlives the page): the flow is
+  // mounted again for another workflow, keyed by its first step.
   const firstId = nodes[0]?.id ?? null;
-  useEffect(() => {
-    if (!initialized || !firstId || fittedFor.current === firstId) return;
-    fittedFor.current = firstId;
-    fitView({ padding: 0.2, maxZoom: 1, minZoom: 0.5 });
-  }, [initialized, firstId, fitView]);
+  const viewports = useRef(new Map<string, Viewport>());
+  let initialViewport: Viewport | null = null;
+  if (firstId && size && layout.nodes.length > 0) {
+    initialViewport = viewports.current.get(firstId) ?? null;
+    if (!initialViewport) {
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const n of layout.nodes) {
+        minX = Math.min(minX, n.position.x);
+        minY = Math.min(minY, n.position.y);
+        maxX = Math.max(maxX, n.position.x + (n.width ?? 0));
+        maxY = Math.max(maxY, n.position.y + (n.height ?? 0));
+      }
+      initialViewport = getViewportForBounds(
+        { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
+        size.width,
+        size.height,
+        0.5,
+        1,
+        0.2,
+      );
+      viewports.current.set(firstId, initialViewport);
+    }
+  }
 
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (event.key !== "Delete" && event.key !== "Backspace") return;
@@ -104,11 +144,15 @@ export const AutomationCanvas = ({
   const closeError = () => setValidationError(null);
 
   return (
-    <BuilderProvider value={{ triggers, eventNames, fieldSuggestions, historyRetentionDays }}>
+    <BuilderProvider value={{ triggers, eventNames, fieldSuggestions, historyRetentionDays, abWinners }}>
       <div className="flex h-full w-full overflow-hidden bg-zinc-50" onKeyDown={onKeyDown}>
-        <div className="relative flex-1">
+        <div ref={containerRef} className="relative flex-1">
+          {/* Mounted once the opening viewport is known: never drawn in the wrong place first. */}
+          {(initialViewport || !firstId) && (
           <ReactFlow
-            nodes={flowNodes}
+            key={firstId ?? "empty"}
+            defaultViewport={initialViewport ?? undefined}
+            nodes={flowNodes.length > 0 || !firstId ? flowNodes : layout.nodes}
             edges={layout.edges}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
@@ -132,6 +176,7 @@ export const AutomationCanvas = ({
             <Background variant={BackgroundVariant.Dots} gap={22} size={2} color="#c9c0ae" />
             <Controls position="bottom-left" showInteractive={false} className="sl-flow-controls" />
           </ReactFlow>
+          )}
         </div>
         <SidePanel triggers={triggers} onDelete={setDeletingId} />
 

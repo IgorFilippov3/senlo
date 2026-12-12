@@ -11,7 +11,7 @@ import {
   applyNodeChanges,
 } from "@xyflow/react";
 import { nanoid } from "nanoid";
-import type { WorkflowNodeStats } from "@senlo/core";
+import { AB_VARIANT_IDS, type WorkflowNodeStats } from "@senlo/core";
 import {
   validateAddChild,
   validateWorkflowConnection,
@@ -42,6 +42,8 @@ export interface AutomationState {
   addChildNode: (parentId: string, type: string, sourceHandle?: string | null) => void;
   /** Puts a new step in the middle of an existing edge. */
   insertNode: (edgeId: string, type: string) => void;
+  /** Changes a step's type and replaces its data, in place (a Send email step into an A/B test and back). */
+  convertNode: (id: string, type: string, data: Record<string, unknown>) => void;
 }
 
 /** What a new step starts with: a Condition calls an API until rules are set (the panel switches it). */
@@ -54,6 +56,9 @@ function defaultStepData(type: string): Record<string, unknown> {
   if (type === "send_teams") return { text: "" };
   if (type === "send_telegram") return { chatId: "", text: "" };
   if (type === "send_sms") return { text: "" };
+  if (type === "ab_test") {
+    return { variants: AB_VARIANT_IDS.slice(0, 2).map((id) => ({ id, weight: 50 })) };
+  }
   return {};
 }
 
@@ -184,6 +189,9 @@ export const useAutomationStore = create<AutomationState>((set, get) => ({
       edges,
       selectedNodeId: selected && nodes.some((n) => n.id === selected) ? selected : null,
     });
+  },
+  convertNode: (id, type, data) => {
+    set({ nodes: get().nodes.map((node) => (node.id === id ? { ...node, type, data } : node)) });
   },
   setSelectedNodeId: (id) => set({ selectedNodeId: id }),
   updateNodeData: (id, data) => {

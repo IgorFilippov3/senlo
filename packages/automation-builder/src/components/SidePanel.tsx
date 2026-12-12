@@ -25,6 +25,9 @@ import { SendDiscordConfig } from "./SendDiscordConfig";
 import { SendTeamsConfig } from "./SendTeamsConfig";
 import { SendTelegramConfig } from "./SendTelegramConfig";
 import { SendSmsConfig } from "./SendSmsConfig";
+import { AbTestConfig } from "./AbTestConfig";
+import { useBuilderContext } from "./BuilderContext";
+import { abTestToEmail, emailToAbTest } from "../store/graphOps";
 
 interface Trigger {
   id: number;
@@ -38,8 +41,9 @@ interface Props {
 }
 
 export const SidePanel = ({ triggers = [], onDelete }: Props) => {
-  const { selectedNodeId, nodes, updateNodeData, setSelectedNodeId } =
+  const { selectedNodeId, nodes, updateNodeData, setSelectedNodeId, convertNode } =
     useAutomationStore();
+  const { abWinners } = useBuilderContext();
 
   const node = nodes.find((n) => n.id === selectedNodeId);
 
@@ -112,7 +116,24 @@ export const SidePanel = ({ triggers = [], onDelete }: Props) => {
               value={node.data.onError}
               onChange={(onError) => updateNodeData(node.id, { onError })}
             />
+            <Button
+              variant="outline"
+              className="w-full"
+              onClick={() => convertNode(node.id, "ab_test", emailToAbTest(node.data))}
+            >
+              Turn into A/B test
+            </Button>
           </div>
+        );
+      case "ab_test":
+        return (
+          <AbTestConfig
+            data={node.data}
+            triggers={triggers}
+            winner={abWinners?.[node.id] ?? null}
+            onChange={(data) => updateNodeData(node.id, data)}
+            onEndTest={() => convertNode(node.id, "action", abTestToEmail(node.data, abWinners?.[node.id] ?? null))}
+          />
         );
       case "delay":
         return <DelayConfig data={node.data} onChange={(data) => updateNodeData(node.id, data)} />;

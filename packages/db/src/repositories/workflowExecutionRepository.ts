@@ -19,6 +19,8 @@ import {
   WorkflowSentFilter,
   WorkflowSentMessage,
   WorkflowMessageStats,
+  WorkflowAbTestState,
+  WorkflowAbVariantResult,
 } from "@senlo/core";
 
 /** How a run ends early, before the end of its branch: what a step's "exited" counts. */
@@ -606,6 +608,91 @@ export class WorkflowExecutionRepository implements IWorkflowExecutionRepository
       uniqueClicked: Number(r.uniqueClicked),
       unsubscribed: Number(r.unsubscribed),
     }));
+  }
+
+  async getAbTest(workflowId: number, nodeId: string): Promise<WorkflowAbTestState | null> {
+    const t = schema.workflowAbTests;
+    const [row] = await this.db
+      .select()
+      .from(t)
+      .where(and(eq(t.workflowId, workflowId), eq(t.nodeId, nodeId)));
+    return row ?? null;
+  }
+
+  async listAbTests(workflowId: number): Promise<WorkflowAbTestState[]> {
+    const t = schema.workflowAbTests;
+    return this.db.select().from(t).where(eq(t.workflowId, workflowId));
+  }
+
+  async startAbTest(workflowId: number, nodeId: string): Promise<void> {
+    await this.db.insert(schema.workflowAbTests).values({ workflowId, nodeId }).onConflictDoNothing();
+  }
+
+  async setAbTestWinner(workflowId: number, nodeId: string, winner: string | null): Promise<WorkflowAbTestState> {
+    const t = schema.workflowAbTests;
+    const winnerAt = winner ? new Date() : null;
+    const [row] = await this.db
+      .insert(t)
+      .values({ workflowId, nodeId, winner, winnerAt })
+      .onConflictDoUpdate({ target: [t.workflowId, t.nodeId], set: { winner, winnerAt } })
+      .returning();
+    return row;
+  }
+
+  async getAbVariantResults(workflowId: number): Promise<Array<WorkflowAbVariantResult & { nodeId: string }>> {
+    // Runs per variant from the step rows (they are never deleted), goals
+    // from their runs; delivery and engagement from the daily counters.
+    const runs = await this.db.execute(sql`
+      SELECT s.node_id, s.result ->> 'variant' AS variant,
+        count(*)::int AS entered,
+        count(*) FILTER (WHERE e.exit_reason = 'goal')::int AS converted
+      FROM workflow_step_executions s
+      JOIN workflow_executions e ON e.id = s.execution_id
+      WHERE e.workflow_id = ${workflowId} AND e.is_test = false
+        AND s.status = 'COMPLETED' AND s.result ->> 'variant' IS NOT NULL
+      GROUP BY 1, 2
+    `);
+    const d = schema.workflowDailyStats;
+    const sum = (column: AnyPgColumn) => sql<number>`coalesce(sum(${column}), 0)::int`;
+    const counters = await this.db
+      .select({
+        nodeId: d.nodeId,
+        variant: d.variant,
+        sent: sum(d.sent),
+        delivered: sum(d.delivered),
+        uniqueOpened: sum(d.uniqueOpened),
+        uniqueClicked: sum(d.uniqueClicked),
+        unsubscribed: sum(d.unsubscribed),
+      })
+      .from(d)
+      .where(and(eq(d.workflowId, workflowId), sql`${d.variant} <> ''`))
+      .groupBy(d.nodeId, d.variant);
+
+    const results = new Map<string, WorkflowAbVariantResult & { nodeId: string }>();
+    const entry = (nodeId: string, id: string) => {
+      const key = `${nodeId}:${id}`;
+      let result = results.get(key);
+      if (!result) {
+        result = { nodeId, id, entered: 0, converted: 0, sent: 0, delivered: 0, uniqueOpened: 0, uniqueClicked: 0, unsubscribed: 0 };
+        results.set(key, result);
+      }
+      return result;
+    };
+    for (const row of runs.rows as Array<Record<string, unknown>>) {
+      const result = entry(String(row.node_id), String(row.variant));
+      result.entered = Number(row.entered);
+      result.converted = Number(row.converted);
+    }
+    for (const row of counters) {
+      Object.assign(entry(row.nodeId, row.variant), {
+        sent: Number(row.sent),
+        delivered: Number(row.delivered),
+        uniqueOpened: Number(row.uniqueOpened),
+        uniqueClicked: Number(row.uniqueClicked),
+        unsubscribed: Number(row.unsubscribed),
+      });
+    }
+    return [...results.values()];
   }
 
   async listSentMessages(workflowId: number, filter: WorkflowSentFilter): Promise<WorkflowSentMessage[]> {

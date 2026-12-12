@@ -121,6 +121,18 @@ function exportData(
     const name = Number.isInteger(id) && id > 0 ? triggerName(id) : null;
     return name ? { ...rest, emailRef: name } : rest;
   }
+  if (type === "ab_test" && Array.isArray(data.variants)) {
+    // Each variant names its email by the trigger's name, like a Send email step.
+    return {
+      ...data,
+      variants: (data.variants as Array<Record<string, unknown>>).map((variant) => {
+        const { triggerId, ...rest } = variant ?? {};
+        const id = Number(triggerId);
+        const name = Number.isInteger(id) && id > 0 ? triggerName(id) : null;
+        return name ? { ...rest, emailRef: name } : rest;
+      }),
+    };
+  }
   if (type === "http_request" && Array.isArray(data.headers)) {
     return {
       ...data,
@@ -144,8 +156,15 @@ function withoutSecret(kind: SecretStepKind, data: Record<string, unknown>): Rec
 export function exportEmailRefs(exp: Pick<WorkflowExport, "nodes">): string[] {
   const refs: string[] = [];
   for (const node of exp.nodes) {
-    const ref = node.type === "action" ? node.data.emailRef : undefined;
-    if (typeof ref === "string" && ref !== "" && !refs.includes(ref)) refs.push(ref);
+    const nodeRefs =
+      node.type === "action"
+        ? [node.data.emailRef]
+        : node.type === "ab_test" && Array.isArray(node.data.variants)
+          ? (node.data.variants as Array<{ emailRef?: unknown }>).map((v) => v?.emailRef)
+          : [];
+    for (const ref of nodeRefs) {
+      if (typeof ref === "string" && ref !== "" && !refs.includes(ref)) refs.push(ref);
+    }
   }
   return refs;
 }
@@ -211,6 +230,16 @@ export function instantiateWorkflowExport(
       const { emailRef, triggerId: _ignored, ...rest } = data;
       const triggerId = typeof emailRef === "string" ? emails.get(emailRef) ?? null : null;
       data = triggerId !== null ? { ...rest, triggerId: String(triggerId) } : rest;
+    }
+    if (node.type === "ab_test" && Array.isArray(data.variants)) {
+      data = {
+        ...data,
+        variants: (data.variants as Array<Record<string, unknown>>).map((variant) => {
+          const { emailRef, triggerId: _ignored, ...rest } = variant ?? {};
+          const triggerId = typeof emailRef === "string" ? emails.get(emailRef) ?? null : null;
+          return triggerId !== null ? { ...rest, triggerId: String(triggerId) } : rest;
+        }),
+      };
     }
     if (node.type === "http_request" && Array.isArray(data.headers)) {
       data = {

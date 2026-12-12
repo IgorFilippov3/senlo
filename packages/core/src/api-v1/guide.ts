@@ -36,6 +36,12 @@ export const AUTOMATION_STEP_TYPES: Array<{ type: string; summary: string; data:
     data: '{ triggerId: "17", label?: "Welcome" } — in an export, { emailRef: "<trigger name>" } instead of triggerId.',
   },
   {
+    type: "ab_test",
+    summary:
+      "An A/B test of an email: 2 to 4 variants (ids A, B, C, D in order), each its own trigger's email and optional subject, with weights that add up to 100. A contact always gets the same variant (picked from the contact and the step by weight). The user picks the winner in the app (A/B tests tab); from then on every contact gets it. Results per variant are in the app; test runs are not counted. Use it instead of a Send email step when the user wants to compare emails or subjects.",
+    data: '{ variants: [{ id: "A", weight: 50, triggerId: "17", subject?: "Welcome!", label?: "Control" }, { id: "B", weight: 50, triggerId: "18", subject?: "Your first project" }] } — in an export, emailRef: "<trigger name>" instead of triggerId in each variant.',
+  },
+  {
     type: "delay",
     summary: "Waits for a time, or until a date.",
     data: '{ duration: 3, unit: "minutes" | "hours" | "days" }, or { mode: "until", until: { source: "event" | "contact", path: "trial_ends_at", offset?: { duration, unit, direction: "before" | "after" } } }',

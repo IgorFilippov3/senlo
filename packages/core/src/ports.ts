@@ -569,6 +569,12 @@ export interface IWorkflowRepository {
   openSecret(token: string): Promise<string | null>;
   /** ACTIVE workflows of the project whose active version's trigger listens for `eventName`. */
   findActiveByTrigger(projectId: number, eventName: string): Promise<Workflow[]>;
+  /**
+   * Automations of the project that would start on `eventName` but are not
+   * live: drafts and paused ones whose saved trigger listens for it. For the
+   * events API to say why nothing started. At most 5, oldest first.
+   */
+  findIdleByTrigger(projectId: number, eventName: string): Promise<Array<Pick<Workflow, "id" | "name" | "status">>>;
 }
 
 /** A new run: always RUNNING, at its trigger step. */
@@ -714,6 +720,20 @@ export interface IWorkflowExecutionRepository {
     workflowId: number,
     sinceDay: string,
   ): Promise<Array<import("./domain").WorkflowMessageStats & { nodeId: string }>>;
+  /** The A/B test step's state; null until the test starts. */
+  getAbTest(workflowId: number, nodeId: string): Promise<import("./domain").WorkflowAbTestState | null>;
+  /** The workflow's A/B test states, every step's. */
+  listAbTests(workflowId: number): Promise<import("./domain").WorkflowAbTestState[]>;
+  /** Starts the step's test now, once: a second call keeps the first start. */
+  startAbTest(workflowId: number, nodeId: string): Promise<void>;
+  /** Sets (or clears, with null) the step's winner; starts the test record if there is none. */
+  setAbTestWinner(workflowId: number, nodeId: string, winner: string | null): Promise<import("./domain").WorkflowAbTestState>;
+  /**
+   * Each A/B variant's results over the whole test, for every step of the
+   * workflow: runs per variant and goals (from the step rows), delivery and
+   * engagement (from the daily counters). Test runs left out.
+   */
+  getAbVariantResults(workflowId: number): Promise<Array<import("./domain").WorkflowAbVariantResult & { nodeId: string }>>;
   /** What the workflow's real runs sent (email and SMS logs), newest first; see `WorkflowSentFilter`. */
   listSentMessages(workflowId: number, filter: WorkflowSentFilter): Promise<import("./domain").WorkflowSentMessage[]>;
   /** The workflow's runs, newest first, with the contact's email. */

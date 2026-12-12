@@ -27,6 +27,7 @@ async function main() {
     const fixed = await prepareAutomationsForPush(db);
     if (fixed.duplicateRunsCancelled > 0) console.log(`automations: cancelled ${fixed.duplicateRunsCancelled} duplicate running run(s)`);
     if (fixed.duplicateStepsDeleted > 0) console.log(`automations: deleted ${fixed.duplicateStepsDeleted} duplicate step row(s)`);
+    if (fixed.variantColumnsAdded) console.log(`automations: added the A/B variant column to ${fixed.variantColumnsAdded} counter table(s)`);
     process.exit(0);
   }
   const result = await upgradeAutomations(db, { log: (message) => console.log(message) });

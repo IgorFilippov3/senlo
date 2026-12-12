@@ -26,6 +26,7 @@ import type {
   WorkflowExecution,
   WorkflowNodeStats,
   WorkflowRunStats,
+  Workflow,
   WorkflowVersion,
 } from "../domain";
 import { buildStepData } from "../workflow-step-data";
@@ -78,6 +79,7 @@ import {
   type TelegramStepData,
 } from "../workflow-telegram";
 import { SMS_TEXT_LIMIT, fillSmsText, validateSmsStep, type SmsStepData } from "../workflow-sms";
+import { abVariantTriggerId, abVariants, pickAbVariant } from "../workflow-ab";
 
 export type { StepAttempt } from "../workflow-steps";
 
@@ -528,7 +530,12 @@ export class AutomationService {
     name: string;
     payload?: Record<string, unknown>;
     idempotencyKey?: string | null;
-  }): Promise<{ event: ContactEvent | null; duplicate: boolean }> {
+  }): Promise<{
+    event: ContactEvent | null;
+    duplicate: boolean;
+    /** No live automation listens for the event, but these drafts or paused ones would (the events API warns). */
+    idleAutomations?: Array<Pick<Workflow, "id" | "name" | "status">>;
+  }> {
     const { projectId, contactId, name } = options;
     const payload = options.payload ?? {};
 
@@ -545,8 +552,10 @@ export class AutomationService {
     const contact = lazyContact(() => this.contactSnapshot(contactId));
     await this.completeGoals(contactId, { name, payload }, contact);
     await this.resumeWaiting(contactId, { name, payload, eventId: event.id }, contact);
-    await this.dispatchTriggers(projectId, contactId, { name, payload }, contact);
-    return { event, duplicate: false };
+    const listening = await this.dispatchTriggers(projectId, contactId, { name, payload }, contact);
+    if (listening > 0) return { event, duplicate: false };
+    const idleAutomations = await this.workflowRepo.findIdleByTrigger(projectId, name);
+    return { event, duplicate: false, ...(idleAutomations.length > 0 ? { idleAutomations } : {}) };
   }
 
   /**
@@ -561,7 +570,7 @@ export class AutomationService {
     contactId: number,
     event: WorkflowEvent,
     contact: LazyContact,
-  ): Promise<void> {
+  ): Promise<number> {
     const workflows = await this.workflowRepo.findActiveByTrigger(projectId, event.name);
     for (const workflow of workflows) {
       if (!workflow.activeVersionId) continue;
@@ -573,6 +582,8 @@ export class AutomationService {
         await this.triggerWorkflow({ workflowId: workflow.id, contactId, projectId, event });
       }
     }
+    // Live automations that listen for the event, whether their filters took this one or not.
+    return workflows.length;
   }
 
   /**
@@ -820,6 +831,7 @@ export class AutomationService {
   private builtinHandlers(): StepHandler[] {
     return [
       { type: "action", recipient: "contact", run: (ctx) => this.runEmailStep(ctx) },
+      { type: "ab_test", recipient: "contact", run: (ctx) => this.runAbTestStep(ctx) },
       { type: "http_request", recipient: "outward", run: (ctx) => this.runHttpStep(ctx) },
       { type: "send_slack", recipient: "outward", run: (ctx) => this.runSlackStep(ctx) },
       { type: "send_discord", recipient: "outward", run: (ctx) => this.runDiscordStep(ctx) },
@@ -852,9 +864,38 @@ export class AutomationService {
    * on; a test run is not capped.
    */
   private async runEmailStep(ctx: StepContext): Promise<StepOutcome> {
-    const { run: execution, node, version } = ctx;
-    const campaignId = node.data.triggerId;
+    const campaignId = ctx.node.data.triggerId;
     if (!campaignId) throw new Error("No trigger chosen for the email step (triggerId)");
+    return this.sendStepEmailTo(ctx, { campaignId: Number(campaignId) });
+  }
+
+  /**
+   * An A/B test step: the contact's variant (the winner once one is
+   * chosen, else by bucket and weight), sent like a Send email step with
+   * the variant's email and subject. The variant goes on the step's result
+   * and the send log, for the test's results. The first real run to reach
+   * the step starts the test.
+   */
+  private async runAbTestStep(ctx: StepContext): Promise<StepOutcome> {
+    const { run: execution, node } = ctx;
+    const variants = abVariants(node.data);
+    const state = await this.executionRepo.getAbTest(execution.workflowId, node.id);
+    if (!execution.isTest && !state) await this.executionRepo.startAbTest(execution.workflowId, node.id);
+    const variant = pickAbVariant(variants, execution.contactId, node.id, state?.winner ?? null);
+    if (!variant) throw new Error("The A/B test has no variants");
+    const campaignId = abVariantTriggerId(variant);
+    if (campaignId === null) throw new Error(`No email chosen for variant ${variant.id} of the A/B test`);
+    const subject = typeof variant.subject === "string" && variant.subject.trim() !== "" ? variant.subject : undefined;
+    return this.sendStepEmailTo(ctx, { campaignId, subject, variant: variant.id });
+  }
+
+  /** Sends a step's email to the run's contact: blocks, the frequency cap, and the send itself. */
+  private async sendStepEmailTo(
+    ctx: StepContext,
+    email: { campaignId: number; subject?: string; variant?: string },
+  ): Promise<StepOutcome> {
+    const { run: execution, node, version } = ctx;
+    const variant = email.variant ? { variant: email.variant } : {};
 
     const workflow = await this.workflowRepo.findById(execution.workflowId);
     if (!workflow) throw new Error("Workflow not found");
@@ -882,7 +923,8 @@ export class AutomationService {
 
     // The key makes a redelivered send reuse the first one's log and job.
     const sendLogId = await this.sendStepEmail({
-      campaignId: Number(campaignId),
+      campaignId: email.campaignId,
+      ...(email.subject !== undefined ? { subject: email.subject } : {}),
       projectId: workflow.projectId,
       to: contact.email,
       data: buildStepData(contact, execution.context),
@@ -890,9 +932,11 @@ export class AutomationService {
       locale: contact.locale || undefined,
       workflowExecutionId: execution.id,
       workflowNodeId: node.id,
+      ...(email.variant ? { workflowVariant: email.variant } : {}),
       ...(execution.isTest ? { test: true } : {}),
     });
-    return { kind: "done", result: sendLogId !== null ? { sendLogId } : null };
+    if (sendLogId === null) return { kind: "done", result: email.variant ? variant : null };
+    return { kind: "done", result: { sendLogId, ...variant } };
   }
 
   /**

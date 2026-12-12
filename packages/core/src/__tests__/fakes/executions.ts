@@ -24,6 +24,7 @@ const summary = (r: WorkflowExecution): WorkflowRunSummary => ({
 export function fakeExecutions({ lifecycleVersions = [] as number[] } = {}) {
   const runs = new Map<number, WorkflowExecution>();
   const steps = new Map<string, WorkflowStepExecution>();
+  const abTests = new Map<string, import("../../domain").WorkflowAbTestState>();
   let stepIds = 0;
 
   const complete = (step?: CompleteStep) => {
@@ -216,6 +217,20 @@ export function fakeExecutions({ lifecycleVersions = [] as number[] } = {}) {
     getReportSeries: async () => [],
     listSentMessages: async () => [],
     getMessageStats: async () => [],
+    getAbTest: async (workflowId: number, nodeId: string) => abTests.get(`${workflowId}:${nodeId}`) ?? null,
+    listAbTests: async (workflowId: number) => [...abTests.values()].filter((t) => t.workflowId === workflowId),
+    startAbTest: async (workflowId: number, nodeId: string) => {
+      const key = `${workflowId}:${nodeId}`;
+      if (!abTests.has(key)) abTests.set(key, { workflowId, nodeId, startedAt: new Date(), winner: null, winnerAt: null });
+    },
+    setAbTestWinner: async (workflowId: number, nodeId: string, winner: string | null) => {
+      const key = `${workflowId}:${nodeId}`;
+      const current = abTests.get(key) ?? { workflowId, nodeId, startedAt: new Date(), winner: null, winnerAt: null };
+      const next = { ...current, winner, winnerAt: winner ? new Date() : null };
+      abTests.set(key, next);
+      return next;
+    },
+    getAbVariantResults: async () => [],
   } satisfies IWorkflowExecutionRepository;
 
   /** A run put in place by hand, as an old row or another process would leave it. */
@@ -231,5 +246,5 @@ export function fakeExecutions({ lifecycleVersions = [] as number[] } = {}) {
       ...run,
     });
 
-  return { repo, runs, steps, seed };
+  return { repo, runs, steps, seed, abTests };
 }

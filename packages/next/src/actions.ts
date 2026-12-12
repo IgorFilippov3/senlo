@@ -237,6 +237,12 @@ const handlers: HandlerTable<SenloServerActions> = {
   "workflows.sent": read((s, userId, workflowId: number, filter: unknown) =>
     s.automationRuns.sentMessages(userId, workflowId, filter),
   ),
+  "workflows.abTests": read((s, userId, workflowId: number) => s.automationRuns.abTests(userId, workflowId)),
+  // The A/B tests tab refetches through its query; the editor keeps its canvas.
+  "workflows.selectAbWinner": write(
+    (s, userId, workflowId: number, input: unknown) => s.automationRuns.selectAbWinner(userId, workflowId, input),
+    false,
+  ),
 
   "editor.save": {
     refresh: true,

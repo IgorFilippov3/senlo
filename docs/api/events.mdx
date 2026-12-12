@@ -86,6 +86,20 @@ Events are kept as long as the workspace keeps its delivery log (see data retent
 
 `data` is the contact after the event. `projectId` is the workspace id.
 
+## When no automation starts
+
+An event that no live automation listens for is still stored and still updates the contact, so the request succeeds. When the automations that would run on it are drafts or paused, the answer says which, so a first test does not fail silently:
+
+```json
+{
+  "success": true,
+  "data": { "id": 31, "email": "ada@example.com" },
+  "warnings": ["No live automation starts on \"trial_started\": \"Onboarding\" is a draft. Go live to run it on this event."]
+}
+```
+
+It is a warning and not an error on purpose: pausing an automation in Senlo must not make your app's requests fail.
+
 ## Phone numbers
 
 A contact is identified by its email; `phone` is one more field of it. It is stored in E.164, so send it with a `+` and the country code. A number without them is not guessed.

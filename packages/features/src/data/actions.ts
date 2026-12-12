@@ -24,6 +24,8 @@ import type {
   WorkflowReport,
   WorkflowReportPeriod,
   WorkflowSentMessage,
+  WorkflowAbTestReport,
+  WorkflowAbTestState,
   WorkflowRunSummary,
   WorkflowExport,
   WorkflowSettings,
@@ -155,6 +157,13 @@ export interface SenloActions {
       workflowId: number,
       filter: SentFilter,
     ): Promise<ActionResult<{ items: WorkflowSentMessage[]; nextCursor: string | null }>>;
+    /** The automation's A/B test steps with their state and each variant's results. */
+    abTests(workflowId: number): Promise<ActionResult<WorkflowAbTestReport[]>>;
+    /** Picks an A/B test's winner (null: back to splitting); nothing is published. */
+    selectAbWinner(
+      workflowId: number,
+      input: { nodeId: string; winner: string | null },
+    ): Promise<ActionResult<WorkflowAbTestState>>;
     /** Cancels a run in progress. */
     cancelRun(runId: number): Promise<ActionResult<{ cancelled: boolean }>>;
     /** Starts a test run of the saved draft for a contact, with a sample event payload. */

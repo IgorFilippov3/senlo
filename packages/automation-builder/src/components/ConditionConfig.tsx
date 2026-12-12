@@ -1,3 +1,4 @@
+import { isEmailStepType } from "@senlo/core";
 import React from "react";
 import type { ConditionGroup } from "@senlo/core";
 import {
@@ -93,10 +94,11 @@ function useEmailSteps(nodeId: string): EmailStepOption[] {
     }
   }
   return nodes
-    .filter((n) => n.type === "action" && before.has(n.id))
+    .filter((n) => isEmailStepType(n.type) && before.has(n.id))
     .map((n) => {
       const data = n.data as Record<string, unknown>;
       const trigger = triggers.find((t) => String(t.id) === String(data.triggerId));
-      return { id: n.id, label: (data.label as string) || trigger?.name || "Email" };
+      const fallback = n.type === "ab_test" ? "A/B test email" : "Email";
+      return { id: n.id, label: (data.label as string) || trigger?.name || fallback };
     });
 }

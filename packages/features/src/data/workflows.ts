@@ -97,6 +97,28 @@ export function useWorkflowSent(workflowId: number, filter: SentFilter) {
   });
 }
 
+/** The automation's A/B tests and their results; refreshes while the automation is live. */
+export function useWorkflowAbTests(workflowId: number, options?: { refetchInterval?: number }) {
+  const actions = useSenloActions();
+  return useQuery({
+    queryKey: queryKeys.workflows.abTests(workflowId),
+    queryFn: async () => unwrap(await actions.workflows.abTests(workflowId)),
+    enabled: !!workflowId,
+    refetchInterval: options?.refetchInterval,
+  });
+}
+
+/** Picks an A/B test's winner (or clears it); the tests refetch. */
+export function useSelectAbWinner(workflowId: number) {
+  const actions = useSenloActions();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { nodeId: string; winner: string | null }) =>
+      unwrap(await actions.workflows.selectAbWinner(workflowId, input)),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.workflows.abTests(workflowId) }),
+  });
+}
+
 /** Event names the project has sent: suggestions for a custom event trigger. */
 export function useRecentEventNames(projectId: number) {
   const actions = useSenloActions();

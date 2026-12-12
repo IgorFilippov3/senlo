@@ -46,6 +46,7 @@ function setup(flows: Flow[], { meta = {} as Record<string, unknown> } = {}) {
       findById: async (id: number) => workflows.get(id) ?? null,
       getVersion: async (id: number) => versions.get(id) ?? null,
       findActiveByTrigger: async (_p: number, name: string) => [...workflows.values()].filter((w) => w.triggerEvent === name),
+      findIdleByTrigger: async () => [],
     } as never,
     executions,
     { findById: async () => ({ id: 3, email: "a@b.co", name: null, locale: null, meta }) } as never,

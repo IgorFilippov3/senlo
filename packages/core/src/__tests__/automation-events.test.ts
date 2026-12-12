@@ -36,6 +36,13 @@ function setup(defs: ReturnType<typeof workflow>[], { duplicate = false } = {}) 
       defs.map((d) => d.workflow).filter((w) => w.projectId === projectId && w.status === "ACTIVE" && w.triggerEvent === name),
     ),
     getVersion: vi.fn(async (id: number) => defs.find((d) => d.version.id === id)?.version ?? null),
+    // Drafts and paused ones whose trigger listens for the event (the stored trigger: the version's here).
+    findIdleByTrigger: vi.fn(async (projectId: number, name: string) =>
+      defs
+        .filter((d) => d.workflow.projectId === projectId && d.workflow.status !== "ACTIVE")
+        .filter((d) => d.version.graph.nodes.some((n) => n.type === "trigger" && n.data.event === name))
+        .map((d) => ({ id: d.workflow.id, name: d.workflow.name, status: d.workflow.status })),
+    ),
   };
   const contactEvents = {
     existsSince: vi.fn(async () => false),
@@ -111,6 +118,22 @@ describe("AutomationService.handleEvent", () => {
     await service.handleEvent({ projectId: 1, contactId: 10, name: "x" });
     expect(workflows.findActiveByTrigger).toHaveBeenCalledWith(1, "x");
     expect(workflows.getVersion).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the drafts and paused automations that would have started, only when no live one listens", async () => {
+    const draft = workflow(2, "DRAFT", { event: "x" });
+    const { service, workflows } = setup([draft, workflow(3, "PAUSED", { event: "x" })]);
+    const result = await service.handleEvent({ projectId: 1, contactId: 9, name: "x" });
+    expect(result.idleAutomations?.map((a) => [a.id, a.status])).toEqual([
+      [2, "DRAFT"],
+      [3, "PAUSED"],
+    ]);
+
+    const live = setup([workflow(1, "ACTIVE", { event: "x" }), workflow(2, "DRAFT", { event: "x" })]);
+    expect((await live.service.handleEvent({ projectId: 1, contactId: 9, name: "x" })).idleAutomations).toBeUndefined();
+    expect(live.workflows.findIdleByTrigger).not.toHaveBeenCalled();
+    expect((await service.handleEvent({ projectId: 1, contactId: 9, name: "other" })).idleAutomations).toBeUndefined();
+    expect(workflows.findIdleByTrigger).toHaveBeenCalledWith(1, "other");
   });
 
   it("passes the event to the run it starts", async () => {

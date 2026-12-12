@@ -7,11 +7,12 @@
 import React, { useCallback, useEffect, useState } from "react";
 import type { Workflow, WorkflowEdge, WorkflowNode, WorkflowReportPeriod, WorkflowSettings } from "@senlo/core";
 import { MESSAGE_STEP_CHANNELS, validateWorkflowGraph } from "@senlo/core";
-import { AutomationBuilder, WorkflowSettingsForm, useAutomationStore } from "@senlo/automation-builder";
+import { AutomationBuilder, WorkflowSettingsForm, abTestToEmail, useAutomationStore } from "@senlo/automation-builder";
 import { Button, Dialog } from "@senlo/ui";
 import { WorkflowEditorShell } from "../automations/WorkflowEditorShell";
 import { TestRunDialog } from "../automations/RunsPanel";
 import { MessagesTab, OverviewTab, RunsTab, SentTab } from "../automations/WorkflowReportTabs";
+import { AbTestsTab } from "../automations/AbTestsTab";
 import {
   WORKFLOW_TABS,
   WORKFLOW_TAB_LABELS,
@@ -30,6 +31,7 @@ import {
   useSaveWorkflowSettings,
   useExportWorkflow,
   useStartTestRun,
+  useWorkflowAbTests,
   useWorkflowReport,
   useWorkflowRunStats,
   useSetWorkflowStatus,
@@ -92,7 +94,8 @@ export function WorkflowEditorScreen({
   initialTab,
 }: WorkflowEditorScreenProps) {
   const { back, paths } = useSenloNavigation();
-  const { nodes, edges, setNodes, setEdges, setSelectedNodeId } = useAutomationStore();
+  const { nodes, edges, setNodes, setEdges, setSelectedNodeId, convertNode } = useAutomationStore();
+  const [notice, setNotice] = useState<string | null>(null);
   const [status, setStatus] = useState(workflow.status);
   const [goLiveErrors, setGoLiveErrors] = useState<string[] | null>(null);
   const [errorsTitle, setErrorsTitle] = useState<string | undefined>(undefined);
@@ -170,6 +173,11 @@ export function WorkflowEditorScreen({
     refetchInterval: status === "ACTIVE" ? 10000 : undefined,
   });
 
+  // Winners of the A/B tests, for the canvas's cards; only an automation with a test asks.
+  const hasAbTest = nodes.some((n) => n.type === "ab_test");
+  const abTests = useWorkflowAbTests(hasAbTest ? workflow.id : 0, { refetchInterval: status === "ACTIVE" ? 30000 : undefined });
+  const abWinners = Object.fromEntries((abTests.data ?? []).map((t) => [t.nodeId, t.state?.winner ?? null]));
+
   const [settings, setSettings] = useState<WorkflowSettings>(workflow.settings ?? {});
   const [settingsDraft, setSettingsDraft] = useState<WorkflowSettings | null>(null);
   const [settingsErrors, setSettingsErrors] = useState<string[] | null>(null);
@@ -219,6 +227,17 @@ export function WorkflowEditorScreen({
       setTestErrors(error instanceof WorkflowNotReadyError ? error.reasons : [(error as Error).message]);
     }
   };
+
+  // The store outlives the page: leaving it empties the canvas, so the next
+  // automation opened never shows this one's graph before its own.
+  useEffect(
+    () => () => {
+      setNodes([]);
+      setEdges([]);
+      setSelectedNodeId(null);
+    },
+    [setNodes, setEdges, setSelectedNodeId],
+  );
 
   useEffect(() => {
     setNodes(
@@ -361,6 +380,14 @@ export function WorkflowEditorScreen({
       tabs={tabBar}
       framed={tab === "workflow"}
     >
+      {tab === "workflow" && notice && (
+        <div className="absolute left-1/2 top-3 z-20 -translate-x-1/2 flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900 shadow-sm">
+          {notice}
+          <button type="button" className="text-amber-700 underline underline-offset-2" onClick={() => setNotice(null)}>
+            Dismiss
+          </button>
+        </div>
+      )}
       {tab === "workflow" && (
         <AutomationBuilder
           triggers={triggers}
@@ -368,6 +395,32 @@ export function WorkflowEditorScreen({
           eventNames={eventNames}
           fieldSuggestions={fieldSuggestions}
           historyRetentionDays={retention?.days}
+          abWinners={abWinners}
+        />
+      )}
+      {tab === "ab-tests" && (
+        <AbTestsTab
+          workflowId={workflow.id}
+          status={status}
+          steps={nodes}
+          triggers={triggers}
+          hasGoal={!!settings.goal}
+          onOpenStep={(nodeId) => {
+            setSelectedNodeId(nodeId);
+            setTab("workflow");
+          }}
+          onEndTest={(nodeId, winner) => {
+            const node = nodes.find((n) => n.id === nodeId);
+            if (!node) return;
+            convertNode(nodeId, "action", abTestToEmail(node.data as Record<string, unknown>, winner));
+            setSelectedNodeId(nodeId);
+            setNotice(
+              status === "ACTIVE"
+                ? `The A/B test is now a Send email step with variant ${winner ?? "A"}. Save to publish it.`
+                : `The A/B test is now a Send email step with variant ${winner ?? "A"}. Save to keep it.`,
+            );
+            setTab("workflow");
+          }}
         />
       )}
       {tab === "overview" && (

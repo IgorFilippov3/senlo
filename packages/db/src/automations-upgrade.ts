@@ -130,6 +130,24 @@ export interface AutomationsPrePushResult {
   duplicateRunsCancelled: number;
   /** Extra step rows of one step in one run, deleted (the newest stays). */
   duplicateStepsDeleted: number;
+  /** Step counter tables given their `variant` column ahead of the push (A/B tests). */
+  variantColumnsAdded?: number;
+}
+
+/**
+ * Adds `variant` to the step counter tables before `db:push` when they
+ * exist without it. The push cannot: the column is part of their new
+ * primary key, and drizzle-kit rebuilds the key before it adds the column
+ * ("column variant does not exist"). Existing rows get '' (not an A/B test).
+ */
+async function addVariantColumns(db: Db): Promise<number> {
+  let added = 0;
+  for (const table of ["workflow_daily_stats", "workflow_daily_uniques"]) {
+    if (!(await tableExists(db, table)) || (await columnExists(db, table, "variant"))) continue;
+    await db.execute(sql.raw(`ALTER TABLE "${table}" ADD COLUMN "variant" text NOT NULL DEFAULT ''`));
+    added++;
+  }
+  return added;
 }
 
 /**
@@ -143,8 +161,9 @@ export interface AutomationsPrePushResult {
  * - One step row per step and run (a redelivered job could add a second).
  */
 export async function prepareAutomationsForPush(db: Db): Promise<AutomationsPrePushResult> {
+  const variantColumnsAdded = await addVariantColumns(db);
   if (!(await tableExists(db, "workflow_executions"))) {
-    return { duplicateRunsCancelled: 0, duplicateStepsDeleted: 0 };
+    return { duplicateRunsCancelled: 0, duplicateStepsDeleted: 0, variantColumnsAdded };
   }
   // Test runs (phase 5) may run beside a real one; before the column exists there are none.
   const real = (await columnExists(db, "workflow_executions", "is_test")) ? sql`AND is_test = false` : sql``;
@@ -170,7 +189,11 @@ export async function prepareAutomationsForPush(db: Db): Promise<AutomationsPreP
           AND s.id < newer.id
       `)
     : null;
-  return { duplicateRunsCancelled: affected(runs), duplicateStepsDeleted: steps ? affected(steps) : 0 };
+  return {
+    duplicateRunsCancelled: affected(runs),
+    duplicateStepsDeleted: steps ? affected(steps) : 0,
+    variantColumnsAdded,
+  };
 }
 
 async function columnExists(db: Db, table: string, column: string): Promise<boolean> {

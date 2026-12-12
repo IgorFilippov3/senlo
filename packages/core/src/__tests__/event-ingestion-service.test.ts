@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { EventIngestionService } from "../services/eventIngestionService";
+import { EventIngestionService, idleAutomationsWarning } from "../services/eventIngestionService";
 import { FormValidationError, NotFoundError } from "../errors";
 import type { Contact, ContactEvent } from "../domain";
 
@@ -54,6 +54,29 @@ describe("EventIngestionService.ingest", () => {
       expect(e, event).toBeInstanceOf(FormValidationError);
       expect(e.fieldErrors.event, event).toBeDefined();
     }
+  });
+
+  it("succeeds with a warning when the automations on the event are drafts or paused", async () => {
+    const { service, automation } = fakes([contact({ id: 7 })]);
+    automation.handleEvent.mockResolvedValueOnce({
+      event: null,
+      duplicate: false,
+      idleAutomations: [{ id: 2, name: "Onboarding", status: "DRAFT" }],
+    } as never);
+    const result = await service.ingest(1, { event: "test-ab", email: "bob@x.co" });
+    expect(result.warnings).toEqual([
+      'No live automation starts on "test-ab": "Onboarding" is a draft. Go live to run it on this event.',
+    ]);
+    expect((await service.ingest(1, { event: "test-ab", email: "bob@x.co" })).warnings).toEqual([]);
+  });
+
+  it("words the warning for one paused automation and for several", () => {
+    expect(idleAutomationsWarning("x", [{ name: "W", status: "PAUSED" }])).toBe(
+      'No live automation starts on "x": "W" is paused. Resume it to run it on this event.',
+    );
+    expect(idleAutomationsWarning("x", [{ name: "A", status: "DRAFT" }, { name: "B", status: "PAUSED" }])).toBe(
+      'No live automation starts on "x": "A" (draft), "B" (paused). Go live to run them on this event.',
+    );
   });
 
   it("refuses a payload over 32 KB", async () => {

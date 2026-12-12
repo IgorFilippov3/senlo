@@ -116,7 +116,7 @@ export interface WorkflowPageProps {
 }
 
 /** The tabs of an automation's page (`WORKFLOW_TABS` in `@senlo/features`), checked here on the server. */
-const WORKFLOW_PAGE_TABS = ["overview", "workflow", "messages", "runs", "sent"] as const;
+const WORKFLOW_PAGE_TABS = ["overview", "workflow", "messages", "ab-tests", "runs", "sent"] as const;
 
 /**
  * An automation's page: the workflow, its saved graph, the address its test

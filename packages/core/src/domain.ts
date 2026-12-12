@@ -400,6 +400,42 @@ export interface WorkflowReport {
   messages: Omit<WorkflowMessageStats, "channel">;
 }
 
+/**
+ * An A/B test step's state, kept outside the graph so choosing a winner
+ * publishes nothing: when the first real run reached it, and the winner.
+ */
+export interface WorkflowAbTestState {
+  workflowId: number;
+  nodeId: string;
+  startedAt: Date;
+  /** The variant every contact gets from now on (`A`…`D`); null while the test runs. */
+  winner: string | null;
+  winnerAt: Date | null;
+}
+
+/** One variant's results, over the whole test. */
+export interface WorkflowAbVariantResult {
+  id: string;
+  /** Runs the step sent this variant to (its step completed). */
+  entered: number;
+  /** Of those, runs that reached the automation's goal. */
+  converted: number;
+  /** From the step's daily counters for this variant. */
+  sent: number;
+  delivered: number;
+  uniqueOpened: number;
+  uniqueClicked: number;
+  unsubscribed: number;
+}
+
+/** An A/B test as its tab shows it: the step, its state and each variant's results. */
+export interface WorkflowAbTestReport {
+  nodeId: string;
+  /** Null until the first real run reaches the step. */
+  state: WorkflowAbTestState | null;
+  variants: WorkflowAbVariantResult[];
+}
+
 /** A message an automation sent, as its send log lists it. */
 export interface WorkflowSentMessage {
   channel: "email" | "sms";
@@ -507,6 +543,8 @@ export interface TriggeredSendLog {
   workflowExecutionId?: number | null;
   /** The step of that run that sent it. */
   nodeId?: string | null;
+  /** The A/B test variant it is (`A`…`D`), for an A/B test step's send. */
+  variant?: string | null;
   sentAt: Date;
 }
 
