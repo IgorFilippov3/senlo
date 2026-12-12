@@ -3,7 +3,7 @@
 import React from "react";
 import type { Workflow } from "@senlo/core";
 import { Button, Card, Badge, EmptyState } from "@senlo/ui";
-import { GitBranch, Play, Pause, Trash2 } from "lucide-react";
+import { ArrowRight, GitBranch, Trash2 } from "lucide-react";
 import { LoadingState } from "../shared/Loading";
 
 export interface WorkflowListProps {
@@ -11,10 +11,9 @@ export interface WorkflowListProps {
   isLoading?: boolean;
   /** Id of a workflow with a change in flight; its card is dimmed. */
   busyId?: number | null;
-  onToggleStatus: (workflow: Workflow) => void;
   onDelete: (workflow: Workflow) => void;
-  /** Wraps the "Edit Flow" button in a link to the editor. */
-  renderEditLink: (workflow: Workflow, children: React.ReactNode) => React.ReactNode;
+  /** A link to the automation's page around `children`; the whole card opens it. */
+  renderLink: (workflow: Workflow, children: React.ReactNode, className?: string) => React.ReactNode;
   /** Shown in the empty state, e.g. a link to the create page. */
   emptyAction?: React.ReactNode;
 }
@@ -23,9 +22,8 @@ export function WorkflowList({
   workflows,
   isLoading,
   busyId,
-  onToggleStatus,
   onDelete,
-  renderEditLink,
+  renderLink,
   emptyAction,
 }: WorkflowListProps) {
   if (isLoading) {
@@ -52,10 +50,10 @@ export function WorkflowList({
         return (
           <Card
             key={workflow.id}
-            className="p-6 flex flex-col justify-between border-gray-200 shadow-sm hover:shadow-md transition-all rounded-xl relative overflow-hidden"
+            className="group p-6 flex flex-col justify-between border-gray-200 shadow-sm hover:shadow-md hover:border-gray-300 transition-all rounded-xl relative overflow-hidden"
           >
             {isBusy && (
-              <div className="absolute inset-0 bg-white/50 z-10 flex items-center justify-center backdrop-blur-[1px]" />
+              <div className="absolute inset-0 bg-white/50 z-20 flex items-center justify-center backdrop-blur-[1px]" />
             )}
             <div>
               <div className="flex justify-between items-start mb-4">
@@ -74,33 +72,21 @@ export function WorkflowList({
                 {workflow.description || "No description provided."}
               </p>
             </div>
-            <div className="flex gap-2 mt-auto pt-5 border-t border-gray-50">
-              <div className="flex-1">
-                {renderEditLink(
-                  workflow,
-                  <Button variant="outline" className="w-full font-semibold">
-                    Edit Flow
-                  </Button>,
-                )}
-              </div>
+            {/* The card is one link to the automation; only Delete sits above it. */}
+            {renderLink(
+              workflow,
+              <span className="sr-only">Open {workflow.name}</span>,
+              "absolute inset-0 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2",
+            )}
+            <div className="flex items-center gap-2 mt-auto pt-5 border-t border-gray-50">
+              <span className="flex-1 flex items-center gap-1.5 text-sm font-semibold text-gray-900">
+                Open
+                <ArrowRight size={16} className="transition-transform group-hover:translate-x-0.5" />
+              </span>
               <Button
                 variant="ghost"
                 size="icon"
-                className="hover:bg-gray-100"
-                onClick={() => onToggleStatus(workflow)}
-                disabled={isBusy}
-                title={isActive ? "Pause" : "Go live"}
-              >
-                {isActive ? (
-                  <Pause size={18} className="text-gray-600" />
-                ) : (
-                  <Play size={18} className="text-gray-600" />
-                )}
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="text-gray-400 hover:bg-red-50 hover:text-red-600"
+                className="relative z-10 text-gray-400 hover:bg-red-50 hover:text-red-600"
                 onClick={() => onDelete(workflow)}
                 disabled={isBusy}
                 title="Delete"

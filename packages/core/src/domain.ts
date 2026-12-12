@@ -113,6 +113,8 @@ export interface CampaignEvent {
   type: CampaignEventType;
   linkUrl?: string | null;
   metadata?: Record<string, unknown> | null;
+  /** The send it is about (from the tracking token); null for events of mail sent before the token carried it. */
+  sendLogId?: number | null;
   occurredAt: Date;
 }
 
@@ -318,6 +320,30 @@ export interface WorkflowNodeStats {
   failed: number;
   /** The step did not apply (a blocked contact's email) or failed with `onError: continue`. */
   skipped: number;
+  /** Runs that ended early while at this step: the goal reached, cancelled, unsubscribed or suppressed. */
+  exited?: number;
+  /** What became of the messages a sending step sent (email and SMS), when the report has it. */
+  messages?: WorkflowMessageStats;
+}
+
+/**
+ * Delivery and engagement of the messages one step sent, from the daily
+ * counters (they outlive the delivery log). Opens and clicks are email only;
+ * unique ones are unique per address and day.
+ */
+export interface WorkflowMessageStats {
+  channel: "email" | "sms";
+  sent: number;
+  delivered: number;
+  bounced: number;
+  complained: number;
+  failed: number;
+  opened: number;
+  clicked: number;
+  uniqueOpened: number;
+  uniqueClicked: number;
+  /** Unsubscribed through this step's email (its link or the one-click header). */
+  unsubscribed: number;
 }
 
 /** A workflow's runs by outcome. Conversion = `goal / started`. */
@@ -330,6 +356,65 @@ export interface WorkflowRunStats {
   goal: number;
   failed: number;
   cancelled: number;
+}
+
+/** What an automation report covers: the last `days` days, in hourly or daily UTC buckets. */
+export interface WorkflowReportPeriod {
+  days: number;
+  interval: "hour" | "day";
+  /**
+   * Only the messages of steps on this channel (`MESSAGE_STEP_CHANNELS`
+   * values: email, sms, slack...): what Sent, the delivery counters and
+   * the chart's sent, opened and clicked count. Runs are counted whatever it is.
+   */
+  channel?: string | null;
+}
+
+/** One bucket of an automation's chart; `timestamp` is the bucket's start (ISO, UTC). */
+export interface WorkflowReportPoint {
+  timestamp: string;
+  /** Runs started in the bucket. */
+  entered: number;
+  /** Messages its steps sent (email, SMS, team alerts): message steps completed in the bucket. */
+  sent: number;
+  /** Runs that reached the goal in the bucket. */
+  converted: number;
+  /** Unique email opens and clicks in the bucket (a daily chart only: hourly buckets have none). */
+  opened: number;
+  clicked: number;
+}
+
+/**
+ * An automation's numbers over a period, without test runs: its runs by
+ * outcome (runs started in the period), its steps (steps started in the
+ * period; `active` is every step waiting now) and the chart.
+ */
+export interface WorkflowReport {
+  period: WorkflowReportPeriod;
+  runs: WorkflowRunStats;
+  nodes: WorkflowNodeStats[];
+  series: WorkflowReportPoint[];
+  /** Messages sent in the period (the sum of `series[].sent`). */
+  sent: number;
+  /** Delivery and engagement of email and SMS steps over the period's days (UTC), all steps together. */
+  messages: Omit<WorkflowMessageStats, "channel">;
+}
+
+/** A message an automation sent, as its send log lists it. */
+export interface WorkflowSentMessage {
+  channel: "email" | "sms";
+  /** The log row's id in its channel's log. */
+  id: number;
+  runId: number;
+  /** The step that sent it. */
+  nodeId: string | null;
+  contactId: number | null;
+  /** The address or phone number it went to. */
+  recipient: string;
+  /** As the provider last reported it (email: SUCCESS, DELIVERED, BOUNCED...; SMS: SENT, DELIVERED...). */
+  status: string;
+  error: string | null;
+  sentAt: Date;
 }
 
 export type EmailProviderType =
@@ -420,6 +505,8 @@ export interface TriggeredSendLog {
   data?: Record<string, any> | null;
   /** The automation run that sent it; null for API and campaign sends. */
   workflowExecutionId?: number | null;
+  /** The step of that run that sent it. */
+  nodeId?: string | null;
   sentAt: Date;
 }
 

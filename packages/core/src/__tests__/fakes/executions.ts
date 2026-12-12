@@ -199,7 +199,23 @@ export function fakeExecutions({ lifecycleVersions = [] as number[] } = {}) {
         .map((r) => r.startedAt.getTime());
       return starts.length > 0 ? new Date(Math.max(...starts)) : null;
     }),
-    getRunStats: async () => ({ started: 0, running: 0, completed: 0, goal: 0, failed: 0, cancelled: 0 }),
+    getRunStats: async (workflowId: number, since?: Date) => {
+      const stats = { started: 0, running: 0, completed: 0, goal: 0, failed: 0, cancelled: 0 };
+      for (const run of runs.values()) {
+        if (run.workflowId !== workflowId || run.isTest) continue;
+        if (since && run.startedAt < since) continue;
+        stats.started++;
+        if (run.status === "RUNNING") stats.running++;
+        else if (run.status === "FAILED") stats.failed++;
+        else if (run.status === "CANCELLED") stats.cancelled++;
+        else if (run.exitReason === "goal") stats.goal++;
+        else stats.completed++;
+      }
+      return stats;
+    },
+    getReportSeries: async () => [],
+    listSentMessages: async () => [],
+    getMessageStats: async () => [],
   } satisfies IWorkflowExecutionRepository;
 
   /** A run put in place by hand, as an old row or another process would leave it. */

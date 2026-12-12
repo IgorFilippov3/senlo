@@ -6,7 +6,7 @@ import { z } from "zod";
 import { API_PERMISSIONS } from "../api-principal";
 import { emailDesignDocumentSchema } from "../emailDesign";
 import type { EmailTemplate } from "../emailTemplate";
-import type { Campaign, Workflow, WorkflowRunDetail } from "../domain";
+import type { Campaign, Workflow, WorkflowReport, WorkflowRunDetail } from "../domain";
 import type { ProjectEventSummary } from "../services/workflowService";
 
 /**
@@ -411,6 +411,70 @@ export const ApiAutomationRunSchema = z.object({
 });
 export type ApiAutomationRun = z.infer<typeof ApiAutomationRunSchema>;
 
+const ApiMessageStatsSchema = z.object({
+  sent: z.number().int().describe("Accepted by the provider."),
+  delivered: z.number().int(),
+  bounced: z.number().int(),
+  complained: z.number().int().describe("Reported as spam."),
+  failed: z.number().int().describe("Refused or failed at the send."),
+  opened: z.number().int(),
+  clicked: z.number().int(),
+  uniqueOpened: z.number().int().describe("Opens counted once per address and day."),
+  uniqueClicked: z.number().int().describe("Clicks counted once per address and day."),
+  unsubscribed: z.number().int().describe("Unsubscribed through the email's link or the one-click header."),
+});
+
+export const ApiAutomationStatsSchema = z.object({
+  automationId: z.number().int(),
+  days: z.number().int().describe("The period: the last this many days."),
+  interval: z.enum(["hour", "day"]).describe("The chart's buckets (UTC). An hourly chart longer than 7 days is daily."),
+  channel: z.string().nullable().describe("The channel sent, messages and the chart were narrowed to; null for all."),
+  runs: z
+    .object({
+      started: z.number().int().describe("Runs that started in the period."),
+      running: z.number().int(),
+      completed: z.number().int().describe("Ended at the end of a branch or at an Exit step."),
+      goal: z.number().int().describe("Ended by the goal event (converted)."),
+      failed: z.number().int(),
+      cancelled: z.number().int(),
+    })
+    .describe("Runs that started in the period, by outcome. Test runs are left out."),
+  sent: z.number().int().describe("Messages the automation sent in the period (email, SMS and team alerts)."),
+  messages: ApiMessageStatsSchema.describe(
+    "What became of the email and SMS the automation sent, over the period's days (UTC), all steps together.",
+  ),
+  steps: z
+    .array(
+      z.object({
+        nodeId: z.string(),
+        total: z.number().int(),
+        active: z.number().int().describe("Waiting at this step now (whenever they got there)."),
+        completed: z.number().int(),
+        skipped: z.number().int().describe("Did not apply: a blocked address, the frequency cap, or a failure with onError continue."),
+        failed: z.number().int(),
+        exited: z
+          .number()
+          .int()
+          .describe("Runs that ended early while at this step: goal reached, cancelled, unsubscribed or suppressed."),
+        messages: ApiMessageStatsSchema.extend({ channel: z.enum(["email", "sms"]) })
+          .nullable()
+          .describe("An email or SMS step: what became of its messages over the period's days. Null for other steps."),
+      }),
+    )
+    .describe("Each step's passes that started in the period, by status. Match nodeId with the automation's export."),
+  series: z.array(
+    z.object({
+      timestamp: isoDate.describe("The bucket's start."),
+      entered: z.number().int(),
+      sent: z.number().int(),
+      converted: z.number().int(),
+      opened: z.number().int().describe("Unique email opens; 0 in hourly buckets."),
+      clicked: z.number().int().describe("Unique email clicks; 0 in hourly buckets."),
+    }),
+  ),
+});
+export type ApiAutomationStats = z.infer<typeof ApiAutomationStatsSchema>;
+
 const iso = (d: Date | string | null | undefined) => (d ? new Date(d).toISOString() : null);
 
 export function toApiAutomation(w: Workflow): ApiAutomation {
@@ -423,6 +487,29 @@ export function toApiAutomation(w: Workflow): ApiAutomation {
     activeVersionId: w.activeVersionId ?? null,
     createdAt: iso(w.createdAt)!,
     updatedAt: iso(w.updatedAt)!,
+  };
+}
+
+export function toApiAutomationStats(automationId: number, report: WorkflowReport): ApiAutomationStats {
+  return {
+    automationId,
+    days: report.period.days,
+    interval: report.period.interval,
+    channel: report.period.channel ?? null,
+    runs: report.runs,
+    sent: report.sent,
+    messages: report.messages,
+    steps: report.nodes.map((n) => ({
+      nodeId: n.nodeId,
+      total: n.total,
+      active: n.active,
+      completed: n.completed,
+      skipped: n.skipped,
+      failed: n.failed,
+      exited: n.exited ?? 0,
+      messages: n.messages ?? null,
+    })),
+    series: report.series,
   };
 }
 

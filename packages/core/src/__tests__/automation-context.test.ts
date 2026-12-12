@@ -73,6 +73,8 @@ describe("run context", () => {
       locale: "de",
       dedupeKey: `wf-${run!.id}-mail`,
       workflowExecutionId: run!.id,
+      // The step, so the send counts in its statistics.
+      workflowNodeId: "mail",
     });
   });
 

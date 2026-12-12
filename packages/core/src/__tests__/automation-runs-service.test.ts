@@ -221,6 +221,123 @@ describe("AutomationRunsService through API v1", () => {
   });
 });
 
+describe("AutomationRunsService reports", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+
+  it("counts the runs that started in the period, without test runs, and passes the message step types", async () => {
+    const { service, seed } = setup();
+    const executions = (service as unknown as { repos: { executions: Record<string, unknown> } }).repos.executions;
+    const getReportSeries = vi.fn(async () => [
+      { timestamp: "2026-12-10T00:00:00.000Z", entered: 2, sent: 3, converted: 1 },
+      { timestamp: "2026-12-11T00:00:00.000Z", entered: 0, sent: 1, converted: 0 },
+    ]);
+    const getNodeStats = vi.fn(async () => []);
+    executions.getReportSeries = getReportSeries;
+    executions.getNodeStats = getNodeStats;
+    const stats = (sent: number, opened: number) => ({
+      sent,
+      delivered: sent,
+      bounced: 0,
+      complained: 0,
+      failed: 0,
+      opened,
+      clicked: 0,
+      uniqueOpened: opened,
+      uniqueClicked: 0,
+      unsubscribed: 0,
+    });
+    const getMessageStats = vi.fn(async () => [
+      { nodeId: "m1", channel: "email" as const, ...stats(3, 2) },
+      { nodeId: "s1", channel: "sms" as const, ...stats(1, 0) },
+    ]);
+    executions.getMessageStats = getMessageStats;
+    getNodeStats.mockResolvedValueOnce([
+      { nodeId: "m1", total: 3, active: 0, completed: 3, failed: 0, skipped: 0 },
+      { nodeId: "d1", total: 2, active: 2, completed: 0, failed: 0, skipped: 0 },
+    ] as never);
+    seed({ id: 1, workflowId: 10, status: "COMPLETED", exitReason: "goal" });
+    seed({ id: 2, workflowId: 10 });
+    seed({ id: 3, workflowId: 10, isTest: true });
+    seed({ id: 4, workflowId: 10, status: "FAILED", startedAt: new Date(Date.now() - 40 * DAY) });
+
+    const report = await service.report("alice", 10, {});
+    expect(report.period).toEqual({ days: 30, interval: "day" });
+    expect(report.runs).toEqual({ started: 2, running: 1, completed: 0, goal: 1, failed: 0, cancelled: 0 });
+    expect(report.sent).toBe(4);
+    expect(report.messages).toMatchObject({ sent: 4, delivered: 4, uniqueOpened: 2 });
+    expect(report.nodes).toEqual([
+      { nodeId: "m1", total: 3, active: 0, completed: 3, failed: 0, skipped: 0, messages: { channel: "email", ...stats(3, 2) } },
+      { nodeId: "d1", total: 2, active: 2, completed: 0, failed: 0, skipped: 0 },
+      // Counters without a pass in the period (an open of an older email).
+      { nodeId: "s1", total: 0, active: 0, completed: 0, failed: 0, skipped: 0, messages: { channel: "sms", ...stats(1, 0) } },
+    ]);
+    expect((getMessageStats.mock.calls[0] as unknown as [number, string])[1]).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const [, since] = getNodeStats.mock.calls[0] as unknown as [number, Date];
+    expect(Date.now() - since.getTime()).toBeGreaterThanOrEqual(30 * DAY - 1000);
+    const [, period, types] = getReportSeries.mock.calls[0] as unknown as [number, unknown, string[]];
+    expect(period).toEqual({ days: 30, interval: "day" });
+    expect(types).toEqual(expect.arrayContaining(["action", "send_sms", "send_slack"]));
+    expect(types).not.toContain("delay");
+
+    expect((await service.report("alice", 10, { days: 90 })).runs.started).toBe(3);
+
+    // One channel: its step types only, opens and clicks only for email, totals of that channel.
+    const sms = await service.report("alice", 10, { channel: "sms" });
+    expect(sms.period).toEqual({ days: 30, interval: "day", channel: "sms" });
+    expect(sms.messages).toMatchObject({ sent: 1, uniqueOpened: 0 });
+    expect(sms.nodes.find((n) => n.nodeId === "m1")?.messages?.sent).toBe(3);
+    const [, , smsTypes, smsOptions] = getReportSeries.mock.calls.at(-1) as unknown as [number, unknown, string[], { engagement: boolean }];
+    expect(smsTypes).toEqual(["send_sms"]);
+    expect(smsOptions).toEqual({ engagement: false });
+    await expect(service.report("alice", 10, { channel: "fax" })).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it("charts by the hour only up to a week, checks the period and the project", async () => {
+    const { service } = setup();
+    expect((await service.report("alice", 10, { days: 1, interval: "hour" })).period).toEqual({ days: 1, interval: "hour" });
+    expect((await service.report("alice", 10, { days: 30, interval: "hour" })).period).toEqual({ days: 30, interval: "day" });
+    await expect(service.report("alice", 10, { days: 0 })).rejects.toBeInstanceOf(ValidationError);
+    await expect(service.report("alice", 10, { days: 400 })).rejects.toBeInstanceOf(ValidationError);
+    await expect(service.report("alice", 20, {})).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("pages the send log with a cursor after its last message", async () => {
+    const { service } = setup();
+    const executions = (service as unknown as { repos: { executions: Record<string, unknown> } }).repos.executions;
+    const sentAt = new Date("2026-12-11T10:00:00.000Z");
+    const message = (id: number) => ({
+      channel: "email" as const,
+      id,
+      runId: 1,
+      nodeId: "m1",
+      contactId: 3,
+      recipient: "ann@x.io",
+      status: "DELIVERED",
+      error: null,
+      sentAt,
+    });
+    const listSentMessages = vi.fn(async (_id: number, filter: { limit: number }) =>
+      filter.limit === 2 ? [message(9), message(8)] : [message(7)],
+    );
+    executions.listSentMessages = listSentMessages;
+
+    const first = await service.sentMessages("alice", 10, { limit: 2, channel: "email" });
+    expect(first.nextCursor).toBe("2026-12-11T10:00:00.000Z~email~8");
+    expect(listSentMessages).toHaveBeenLastCalledWith(10, { channel: "email", limit: 2, after: undefined });
+
+    const second = await service.sentMessages("alice", 10, { cursor: first.nextCursor });
+    expect(second).toMatchObject({ items: [{ id: 7 }], nextCursor: null });
+    expect(listSentMessages).toHaveBeenLastCalledWith(10, {
+      channel: undefined,
+      limit: 50,
+      after: { sentAt, channel: "email", id: 8 },
+    });
+
+    await expect(service.sentMessages("alice", 10, { cursor: "nonsense" })).rejects.toBeInstanceOf(ValidationError);
+    await expect(service.sentMessages("alice", 20, {})).rejects.toBeInstanceOf(NotFoundError);
+  });
+});
+
 describe("AutomationRunsService with the host's sandbox (no provider)", () => {
   const draft = { nodes: [{ id: "t", workflowId: 10, type: "trigger", data: { event: "signed_up" } }], edges: [] as never[] };
   const sandbox = { recipients: vi.fn(async () => ["Ann@x.io"]), send: vi.fn() } as unknown as TestSandbox;

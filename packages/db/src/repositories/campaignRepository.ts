@@ -1,5 +1,6 @@
 import { eq, desc, and, ilike, lt, sql } from "drizzle-orm";
-import { campaigns, campaignEvents, campaignDailyStats } from "../schema";
+import { campaigns, campaignEvents, campaignDailyStats, triggeredSendLogs } from "../schema";
+import { addWorkflowStats, markWorkflowDailyUnique, statTarget } from "../workflow-stats";
 import {
   addCampaignStats,
   lockCampaignStats,
@@ -77,6 +78,7 @@ export class CampaignRepository
       type: row.type,
       linkUrl: row.linkUrl,
       metadata: row.metadata as Record<string, any> | null,
+      sendLogId: row.sendLogId,
       occurredAt: row.occurredAt,
     };
   }
@@ -202,20 +204,39 @@ export class CampaignRepository
    * @param data - Event data including campaignId, email, and type
    * @returns The created event
    */
+  /** The automation step that sent this campaign's log row; null for another send, or a log already deleted. */
+  private async stepOfSend(
+    tx: Pick<NodePgDatabase<typeof schema>, "select">,
+    sendLogId: number,
+    campaignId: number,
+  ) {
+    const [log] = await tx
+      .select({ workflowExecutionId: triggeredSendLogs.workflowExecutionId, nodeId: triggeredSendLogs.nodeId })
+      .from(triggeredSendLogs)
+      .where(and(eq(triggeredSendLogs.id, sendLogId), eq(triggeredSendLogs.campaignId, campaignId)));
+    return log ? statTarget(log, "email") : null;
+  }
+
   async logEvent(
     data: Omit<CampaignEventInsert, "id" | "occurredAt">,
   ): Promise<CampaignEvent> {
     const kind = data.type;
     if (kind !== "OPEN" && kind !== "CLICK") {
-      const [row] = await this.db
-        .insert(campaignEvents)
-        .values({
-          ...data,
-          occurredAt: new Date(),
-        })
-        .returning();
-
-      return this.mapEvent(row);
+      return this.db.transaction(async (tx) => {
+        const [row] = await tx
+          .insert(campaignEvents)
+          .values({
+            ...data,
+            occurredAt: new Date(),
+          })
+          .returning();
+        // An unsubscribe from an automation step's email counts for that step.
+        if (kind === "UNSUBSCRIBE" && row.sendLogId) {
+          const target = await this.stepOfSend(tx, row.sendLogId, row.campaignId);
+          if (target) await addWorkflowStats(tx, target, utcDay(row.occurredAt), { unsubscribed: 1 });
+        }
+        return this.mapEvent(row);
+      });
     }
 
     return this.db.transaction(async (tx) => {
@@ -238,6 +259,24 @@ export class CampaignRepository
           ? { opened: 1, uniqueOpened: first ? 1 : 0 }
           : { clicked: 1, uniqueClicked: first ? 1 : 0 },
       );
+
+      // An automation step's email: the step counts it too. The log must be
+      // this campaign's; it may be gone already (retention), then only the
+      // campaign counts.
+      if (row.sendLogId) {
+        const target = await this.stepOfSend(tx, row.sendLogId, row.campaignId);
+        if (target) {
+          const firstForStep = await markWorkflowDailyUnique(tx, target, day, kind, row.email);
+          await addWorkflowStats(
+            tx,
+            target,
+            day,
+            kind === "OPEN"
+              ? { opened: 1, uniqueOpened: firstForStep ? 1 : 0 }
+              : { clicked: 1, uniqueClicked: firstForStep ? 1 : 0 },
+          );
+        }
+      }
       return this.mapEvent(row);
     });
   }

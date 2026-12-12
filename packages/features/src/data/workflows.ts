@@ -1,8 +1,8 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ActionResult, Workflow, WorkflowSettings } from "@senlo/core";
-import type { RunsFilter } from "./actions";
+import type { ActionResult, Workflow, WorkflowReportPeriod, WorkflowSettings } from "@senlo/core";
+import type { RunsFilter, SentFilter } from "./actions";
 import { useSenloActions } from "./provider";
 import { queryKeys } from "./query-keys";
 import { unwrap } from "./result";
@@ -68,6 +68,32 @@ export function useWorkflowRunStats(
     queryFn: async () => unwrap(await actions.workflows.runStats(workflowId)),
     enabled: options?.enabled,
     refetchInterval: options?.refetchInterval,
+  });
+}
+
+/** The automation's runs, steps and chart over a period; refreshes while it is live. */
+export function useWorkflowReport(
+  workflowId: number,
+  period: WorkflowReportPeriod,
+  options?: { enabled?: boolean; refetchInterval?: number },
+) {
+  const actions = useSenloActions();
+  return useQuery({
+    queryKey: queryKeys.workflows.report(workflowId, period.days, period.interval, period.channel ?? null),
+    queryFn: async () => unwrap(await actions.workflows.report(workflowId, period)),
+    enabled: options?.enabled ?? !!workflowId,
+    refetchInterval: options?.refetchInterval,
+    placeholderData: (previous) => previous,
+  });
+}
+
+/** A page of the automation's send log (newest first). */
+export function useWorkflowSent(workflowId: number, filter: SentFilter) {
+  const actions = useSenloActions();
+  return useQuery({
+    queryKey: queryKeys.workflows.sent(workflowId, { ...filter }),
+    queryFn: async () => unwrap(await actions.workflows.sent(workflowId, filter)),
+    enabled: !!workflowId,
   });
 }
 

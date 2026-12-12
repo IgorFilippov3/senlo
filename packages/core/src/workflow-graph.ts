@@ -59,6 +59,19 @@ const LINEAR_NODE_TYPES = new Set([
   "send_sms",
 ]);
 
+/**
+ * Steps that send a message, by the channel they send on: what an
+ * automation's report counts as sent.
+ */
+export const MESSAGE_STEP_CHANNELS: Readonly<Record<string, string>> = {
+  action: "email",
+  send_sms: "sms",
+  send_slack: "slack",
+  send_discord: "discord",
+  send_teams: "teams",
+  send_telegram: "telegram",
+};
+
 const CONDITION_HANDLES = new Set(["yes", "no"]);
 
 /** Steps with a Yes and a No branch. */

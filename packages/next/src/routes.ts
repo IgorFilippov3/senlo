@@ -18,6 +18,7 @@ import {
   parsePageQuery,
   toApiAutomation,
   toApiAutomationRun,
+  toApiAutomationStats,
   toApiEvent,
   toApiTrigger,
   toApiTemplate,
@@ -329,6 +330,20 @@ export function createSenloRoutes(host: SenloHost) {
       })),
     },
 
+    /** `GET /api/v1/automations/[id]/stats`: runs, steps and the chart over the last days. */
+    v1AutomationStats: {
+      GET: v1Route<{ id: string }>("getAutomationStats", { permission: "manage" }, async ({ principal, params, req }) => {
+        const id = pathId(params.id, "Automation");
+        const query = new URL(req.url).searchParams;
+        const period = {
+          ...(query.has("days") ? { days: query.get("days") } : {}),
+          ...(query.has("interval") ? { interval: query.get("interval") } : {}),
+          ...(query.has("channel") ? { channel: query.get("channel") } : {}),
+        };
+        return { data: toApiAutomationStats(id, await services().automationRuns.report(principal, id, period)) };
+      }),
+    },
+
     /** `GET /api/v1/automation-runs/[id]`: a run and its steps, to see how a test went. */
     v1AutomationRun: {
       GET: v1Route<{ id: string }>("getAutomationRun", { permission: "manage" }, async ({ principal, params }) => ({
@@ -439,7 +454,7 @@ export function createSenloRoutes(host: SenloHost) {
         if (recipient) {
           // Fire and forget: the image must not wait for the database.
           void tracking
-            .trackOpen(recipient.campaignId, recipient.email, requestMetadata(request))
+            .trackOpen(recipient.campaignId, recipient.email, requestMetadata(request), recipient.sendLogId)
             .then((result) => {
               if (!result.success) {
                 host.logger.error("Failed to track open", {
@@ -478,7 +493,7 @@ export function createSenloRoutes(host: SenloHost) {
           return confirmLeavingResponse(url);
         }
 
-        const result = await tracking.trackClick(click.campaignId, click.email, url, requestMetadata(request));
+        const result = await tracking.trackClick(click.campaignId, click.email, url, requestMetadata(request), click.sendLogId);
         if (!result.success) {
           host.logger.error("Failed to track click", { error: result.error, campaignId: click.campaignId });
         }

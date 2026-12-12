@@ -11,7 +11,8 @@ import { ChevronLeft, FlaskConical, XCircle } from "lucide-react";
 import type { RunsFilter } from "../data/actions";
 import { useCancelRun, useContactRuns, useWorkflowRun, useWorkflowRuns } from "../data/workflows";
 
-const STEP_LABELS: Record<string, string> = {
+/** A step type's name, for a step without a label of its own. */
+export const STEP_LABELS: Record<string, string> = {
   trigger: "Trigger",
   action: "Send email",
   delay: "Wait",
@@ -232,17 +233,24 @@ export function WorkflowRunsList({
   workflowId,
   initialRunId = null,
   initialIncludeTests = false,
+  onOpenRunChange,
 }: {
   workflowId: number;
   initialRunId?: number | null;
   initialIncludeTests?: boolean;
+  /** Told when a run's timeline opens or closes (the Runs tab keeps it in the address). */
+  onOpenRunChange?: (runId: number | null) => void;
 }) {
   const [status, setStatus] = useState<RunsFilter["status"] | "">("");
   const [emailInput, setEmailInput] = useState("");
   const [email, setEmail] = useState("");
   const [includeTests, setIncludeTests] = useState(initialIncludeTests);
   const [pages, setPages] = useState<Array<number | undefined>>([undefined]);
-  const [openRun, setOpenRun] = useState<number | null>(initialRunId);
+  const [openRun, setOpenRunState] = useState<number | null>(initialRunId);
+  const setOpenRun = (runId: number | null) => {
+    setOpenRunState(runId);
+    onOpenRunChange?.(runId);
+  };
 
   const filter: RunsFilter = {
     ...(status ? { status } : {}),

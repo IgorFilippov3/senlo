@@ -9,8 +9,11 @@ import type {
   Workflow,
   WorkflowExecution,
   WorkflowGraphSnapshot,
+  WorkflowReport,
+  WorkflowReportPeriod,
   WorkflowRunDetail,
   WorkflowRunSummary,
+  WorkflowSentMessage,
 } from "../domain";
 import { NotFoundError, NotPublishableError, RecipientNotAllowedError, ValidationError } from "../errors";
 import { auditActor, isApiCaller, type Caller } from "../caller";
@@ -23,7 +26,7 @@ import type {
 } from "../ports";
 import { parseInput } from "../validation";
 import type { TestSandbox } from "../ports";
-import { validateWorkflowGraph } from "../workflow-graph";
+import { MESSAGE_STEP_CHANNELS, validateWorkflowGraph } from "../workflow-graph";
 import { validateWorkflowSettings } from "../workflow-settings";
 import { channelSetupReasons } from "../sending-setup";
 import { isValidEventName } from "../workflow-events";
@@ -51,6 +54,59 @@ export const TestRunSchema = z.object({
   /** The sample trigger event's payload (`{{event.*}}`). */
   payload: z.record(z.unknown()).default({}),
 });
+
+/** Longest period an automation report covers. */
+export const REPORT_MAX_DAYS = 365;
+/** Longest period an hourly chart covers; past it the chart is daily. */
+export const REPORT_MAX_HOURLY_DAYS = 7;
+/** Messages a page of an automation's send log shows at most. */
+export const SENT_PAGE_LIMIT = 100;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const EMPTY_MESSAGE_TOTALS: WorkflowReport["messages"] = {
+  sent: 0,
+  delivered: 0,
+  bounced: 0,
+  complained: 0,
+  failed: 0,
+  opened: 0,
+  clicked: 0,
+  uniqueOpened: 0,
+  uniqueClicked: 0,
+  unsubscribed: 0,
+};
+
+const REPORT_CHANNELS = [...new Set(Object.values(MESSAGE_STEP_CHANNELS))] as [string, ...string[]];
+
+export const ReportPeriodSchema = z.object({
+  days: z.coerce.number().int().min(1).max(REPORT_MAX_DAYS).default(30),
+  interval: z.enum(["hour", "day"]).default("day"),
+  /** Only the messages of steps on this channel. */
+  channel: z.enum(REPORT_CHANNELS).nullish(),
+});
+
+export const SentLogSchema = z.object({
+  channel: z.enum(["email", "sms"]).optional(),
+  limit: z.coerce.number().int().min(1).max(SENT_PAGE_LIMIT).default(50),
+  /** The previous page's `nextCursor`. */
+  cursor: z.string().trim().min(1).optional(),
+});
+
+/** `<sentAt ISO>~<channel>~<id>`: where the next page of a send log starts. */
+function sentCursor(message: WorkflowSentMessage): string {
+  return `${message.sentAt.toISOString()}~${message.channel}~${message.id}`;
+}
+
+function parseSentCursor(cursor: string): { sentAt: Date; channel: "email" | "sms"; id: number } {
+  const [at, channel, id] = cursor.split("~");
+  const sentAt = new Date(at ?? "");
+  const n = Number(id);
+  if (Number.isNaN(sentAt.getTime()) || (channel !== "email" && channel !== "sms") || !Number.isInteger(n)) {
+    throw new ValidationError("Invalid cursor", { fieldErrors: { cursor: ["Invalid cursor"] } });
+  }
+  return { sentAt, channel, id: n };
+}
 
 export interface AutomationRunsRepositories {
   workflows: IWorkflowRepository;
@@ -118,6 +174,75 @@ export class AutomationRunsService {
       limit: filter.limit,
     });
     return { runs, nextBeforeId: runs.length === filter.limit ? runs[runs.length - 1].id : null };
+  }
+
+  /**
+   * The automation's numbers over the last `days` days (test runs left
+   * out): runs by outcome, steps by status, and the chart of runs started,
+   * messages sent and goals reached. An hourly chart longer than a week is
+   * daily.
+   */
+  async report(caller: Caller, workflowId: number, rawPeriod: unknown): Promise<WorkflowReport> {
+    await this.requireWorkflow(caller, workflowId, "read");
+    const input = parseInput(ReportPeriodSchema, rawPeriod ?? {});
+    const period: WorkflowReportPeriod = {
+      days: input.days,
+      interval: input.interval === "hour" && input.days <= REPORT_MAX_HOURLY_DAYS ? "hour" : "day",
+      ...(input.channel ? { channel: input.channel } : {}),
+    };
+    const channel = input.channel ?? null;
+    const stepTypes = Object.entries(MESSAGE_STEP_CHANNELS)
+      .filter(([, c]) => !channel || c === channel)
+      .map(([type]) => type);
+    const since = new Date(Date.now() - period.days * DAY_MS);
+    const [runs, steps, series, messages] = await Promise.all([
+      this.repos.executions.getRunStats(workflowId, since),
+      this.repos.executions.getNodeStats(workflowId, since),
+      this.repos.executions.getReportSeries(workflowId, period, stepTypes, { engagement: !channel || channel === "email" }),
+      this.repos.executions.getMessageStats(workflowId, since.toISOString().slice(0, 10)),
+    ]);
+
+    // Each sending step gets what became of its messages; a step with
+    // counters but no pass in the period (an open of an older email) too.
+    // Every step keeps its counters (the canvas and Messages show them
+    // all); only the totals follow the channel.
+    const nodes = new Map(steps.map((n) => [n.nodeId, { ...n }]));
+    const totals = { ...EMPTY_MESSAGE_TOTALS };
+    for (const { nodeId, ...stats } of messages) {
+      const node = nodes.get(nodeId) ?? { nodeId, total: 0, active: 0, completed: 0, failed: 0, skipped: 0 };
+      nodes.set(nodeId, { ...node, messages: stats });
+      if (channel && stats.channel !== channel) continue;
+      for (const key of Object.keys(totals) as (keyof typeof totals)[]) totals[key] += stats[key];
+    }
+
+    return {
+      period,
+      runs,
+      nodes: [...nodes.values()],
+      series,
+      sent: series.reduce((sum, point) => sum + point.sent, 0),
+      messages: totals,
+    };
+  }
+
+  /**
+   * What the automation's real runs sent, email and SMS, newest first; pass
+   * `nextCursor` back as `cursor` for the next page. Covers what the
+   * workspace's log retention keeps.
+   */
+  async sentMessages(
+    caller: Caller,
+    workflowId: number,
+    rawFilter: unknown,
+  ): Promise<{ items: WorkflowSentMessage[]; nextCursor: string | null }> {
+    await this.requireWorkflow(caller, workflowId, "read");
+    const filter = parseInput(SentLogSchema, rawFilter ?? {});
+    const items = await this.repos.executions.listSentMessages(workflowId, {
+      channel: filter.channel,
+      limit: filter.limit,
+      after: filter.cursor ? parseSentCursor(filter.cursor) : undefined,
+    });
+    return { items, nextCursor: items.length === filter.limit ? sentCursor(items[items.length - 1]) : null };
   }
 
   /** One run with the steps of its current pass, its context and the graph it runs on. */

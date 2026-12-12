@@ -14,6 +14,8 @@ export interface UnsubscribeTokenData {
   projectId?: number;
   email?: string;
   campaignId: number;
+  /** The send (`triggered_send_logs.id`), so an unsubscribe counts for the automation step that sent it. */
+  sendLogId?: number;
 }
 
 export interface DecodedUnsubscribeToken {

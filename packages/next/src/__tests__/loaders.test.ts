@@ -197,6 +197,16 @@ describe("loadWorkflowPage", () => {
     expect(automationRuns.testRunDefaults).toHaveBeenCalledWith("u1", 9);
   });
 
+  it("passes the tab the address names, and is a 404 for an unknown tab", async () => {
+    const graph = { workflow: { id: 9 }, nodes: [], edges: [] };
+    const getGraph = vi.fn(async () => graph);
+    const host = fakeHost({ workflow: { getGraph }, automationRuns });
+    const withTab = (tab: string) => ({ params: Promise.resolve({ id: "7", workflowId: "9", tab }) });
+    expect(await loadWorkflowPage(host, withTab("runs"))).toMatchObject({ initialTab: "runs" });
+    expect(await loadWorkflowPage(host, page("9"))).not.toHaveProperty("initialTab");
+    await expect(loadWorkflowPage(host, withTab("billing"))).rejects.toBeInstanceOf(NotFoundSignal);
+  });
+
   it("is a 404 for a foreign workflow and rethrows a fault", async () => {
     const foreign = vi.fn(async () => {
       throw new NotFoundError("Workflow");

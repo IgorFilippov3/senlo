@@ -308,6 +308,8 @@ export const campaignEvents = pgTable(
     type: campaignEventTypeEnum("type").notNull(),
     linkUrl: text("link_url"),
     metadata: jsonb("metadata"),
+    /** The send it is about, from the tracking token (no FK: the log may be deleted by retention first). */
+    sendLogId: integer("send_log_id"),
     occurredAt: timestamp("occurred_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -491,6 +493,8 @@ export const triggeredSendLogs = pgTable(
     dedupeKey: text("dedupe_key").unique("triggered_send_logs_dedupe_key_unq"),
     /** The automation run that sent it, for the frequency cap; null for an API send. */
     workflowExecutionId: integer("workflow_execution_id"),
+    /** The step of that run that sent it, for the step's statistics. */
+    nodeId: text("node_id"),
     sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => ({
@@ -514,6 +518,10 @@ export const triggeredSendLogs = pgTable(
     // The frequency cap: automation emails to an address lately.
     executionEmailSentIdx: index("triggered_send_logs_email_sent_at_auto_idx")
       .on(t.email, t.sentAt)
+      .where(sql`${t.workflowExecutionId} IS NOT NULL`),
+    // An automation's send log: the emails of its runs.
+    executionIdx: index("triggered_send_logs_workflow_execution_id_idx")
+      .on(t.workflowExecutionId)
       .where(sql`${t.workflowExecutionId} IS NOT NULL`),
   }),
 );
@@ -633,6 +641,62 @@ export const campaignDailyUniques = pgTable(
   },
   (t) => ({
     pk: primaryKey({ columns: [t.campaignId, t.day, t.kind, t.email] }),
+  }),
+);
+
+/**
+ * An automation step's message counters for one UTC day: what its report
+ * reads, so the numbers outlive the delivery log and the raw events. Written
+ * in the same transaction as the send log row or the open or click they
+ * count (`workflow-stats.ts`); test runs are never counted. `channel` is the
+ * step's: email or sms.
+ */
+export const workflowDailyStats = pgTable(
+  "workflow_daily_stats",
+  {
+    workflowId: integer("workflow_id")
+      .notNull()
+      .references(() => workflows.id, { onDelete: "cascade" }),
+    nodeId: text("node_id").notNull(),
+    /** UTC calendar day: of the send for delivery counters, of the open or click for those. */
+    day: date("day", { mode: "string" }).notNull(),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    channel: text("channel").notNull(),
+    sent: integer("sent").notNull().default(0),
+    delivered: integer("delivered").notNull().default(0),
+    bounced: integer("bounced").notNull().default(0),
+    complained: integer("complained").notNull().default(0),
+    failed: integer("failed").notNull().default(0),
+    suppressed: integer("suppressed").notNull().default(0),
+    opened: integer("opened").notNull().default(0),
+    clicked: integer("clicked").notNull().default(0),
+    uniqueOpened: integer("unique_opened").notNull().default(0),
+    uniqueClicked: integer("unique_clicked").notNull().default(0),
+    /** Unsubscribed through the step's email, on the day of the unsubscribe. */
+    unsubscribed: integer("unsubscribed").notNull().default(0),
+  },
+  (t) => ({
+    pk: primaryKey({ columns: [t.workflowId, t.nodeId, t.day] }),
+    workflowDayIdx: index("workflow_daily_stats_workflow_day_idx").on(t.workflowId, t.day),
+  }),
+);
+
+/** Who opened or clicked a step's email on a day: makes its daily unique counts exact. Old days are deleted daily. */
+export const workflowDailyUniques = pgTable(
+  "workflow_daily_uniques",
+  {
+    workflowId: integer("workflow_id")
+      .notNull()
+      .references(() => workflows.id, { onDelete: "cascade" }),
+    nodeId: text("node_id").notNull(),
+    day: date("day", { mode: "string" }).notNull(),
+    kind: text("kind").notNull(),
+    email: text("email").notNull(),
+  },
+  (t) => ({
+    pk: primaryKey({ columns: [t.workflowId, t.nodeId, t.day, t.kind, t.email] }),
   }),
 );
 
@@ -862,6 +926,8 @@ export const workflowExecutions = pgTable(
       .on(t.workflowId, t.contactId)
       .where(sql`${t.status} = 'RUNNING' AND ${t.isTest} = false`),
     statusWakeIdx: index("workflow_executions_status_wake_at_idx").on(t.status, t.wakeAt),
+    // An automation's report: its runs started in a period.
+    workflowStartedIdx: index("workflow_executions_workflow_started_at_idx").on(t.workflowId, t.startedAt),
     // An event finds the runs waiting for it and the runs it completes.
     waitingIdx: index("workflow_executions_contact_waiting_idx")
       .on(t.contactId, t.waitingEvent)

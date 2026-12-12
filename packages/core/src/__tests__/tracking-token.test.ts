@@ -15,6 +15,11 @@ describe("tracking tokens", () => {
     expect(await openTrackingToken(token, SECRET)).toEqual({ campaignId: 42, email: "ann@example.com" });
   });
 
+  it("carries the send when there is one, for the automation step's statistics", async () => {
+    const token = await sealTrackingToken({ campaignId: 42, email: "ann@example.com", sendLogId: 7 }, SECRET);
+    expect(await openTrackingToken(token, SECRET)).toEqual({ campaignId: 42, email: "ann@example.com", sendLogId: 7 });
+  });
+
   it("does not show the address in the token", async () => {
     const token = await sealTrackingToken({ campaignId: 42, email: "ann@example.com" }, SECRET);
     expect(token).not.toContain("ann");

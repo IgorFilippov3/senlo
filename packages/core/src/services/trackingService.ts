@@ -14,7 +14,7 @@ export interface TrackingMetadata {
 
 export type ClickResolution =
   /** Signed token and destination: record the click and redirect. */
-  | { follow: true; campaignId: number; email: string }
+  | { follow: true; campaignId: number; email: string; sendLogId?: number }
   /** Anything unverified: show the destination, record nothing. */
   | { follow: false };
 
@@ -46,7 +46,12 @@ export class TrackingService {
       verifyClickSignature(token, url, signature, secret),
     ]);
     if (!recipient || !signed || !isHttpUrl(url)) return { follow: false };
-    return { follow: true, campaignId: recipient.campaignId, email: recipient.email };
+    return {
+      follow: true,
+      campaignId: recipient.campaignId,
+      email: recipient.email,
+      ...(recipient.sendLogId !== undefined ? { sendLogId: recipient.sendLogId } : {}),
+    };
   }
 
   /**
@@ -79,11 +84,12 @@ export class TrackingService {
   }
 
   /** Records an email open. Never throws: the pixel must not depend on it. */
-  async trackOpen(campaignId: number, email: string, metadata: TrackingMetadata) {
+  async trackOpen(campaignId: number, email: string, metadata: TrackingMetadata, sendLogId?: number) {
     try {
       await this.repos.campaigns.logEvent({
         campaignId,
         email,
+        sendLogId: sendLogId ?? null,
         type: "OPEN",
         metadata: { userAgent: metadata.userAgent, ip: metadata.ip },
       });
@@ -94,11 +100,12 @@ export class TrackingService {
   }
 
   /** Records a link click. Never throws: the redirect must not depend on it. */
-  async trackClick(campaignId: number, email: string, linkUrl: string, metadata: TrackingMetadata) {
+  async trackClick(campaignId: number, email: string, linkUrl: string, metadata: TrackingMetadata, sendLogId?: number) {
     try {
       await this.repos.campaigns.logEvent({
         campaignId,
         email,
+        sendLogId: sendLogId ?? null,
         type: "CLICK",
         linkUrl,
         metadata: { userAgent: metadata.userAgent, ip: metadata.ip },

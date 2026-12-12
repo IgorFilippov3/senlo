@@ -596,6 +596,14 @@ export interface WorkflowRunFilter {
   beforeId?: number;
 }
 
+/** A page of an automation's send log. */
+export interface WorkflowSentFilter {
+  channel?: "email" | "sms";
+  limit: number;
+  /** The previous page's last message: the page starts after it. */
+  after?: { sentAt: Date; channel: "email" | "sms"; id: number };
+}
+
 /** The step row to close (COMPLETED by default) in the same transaction as a cursor move or an end. */
 export interface CompleteStep {
   id: number;
@@ -684,8 +692,30 @@ export interface IWorkflowExecutionRepository {
   cancel(id: number, exitReason: ExecutionExitReason): Promise<boolean>;
   /** When the contact's latest real (not test) run of the workflow started; null when never. */
   lastStartedAt(workflowId: number, contactId: number): Promise<Date | null>;
-  /** The workflow's real runs by outcome (test runs are left out). */
-  getRunStats(workflowId: number): Promise<WorkflowRunStats>;
+  /** The workflow's real runs by outcome (test runs are left out); only runs started since `since`, when given. */
+  getRunStats(workflowId: number, since?: Date): Promise<WorkflowRunStats>;
+  /**
+   * The workflow's chart over `period` (UTC buckets, empty ones included):
+   * runs started, message steps completed (steps whose type in the run's
+   * version is one of `messageStepTypes`) and goals reached. No test runs.
+   */
+  getReportSeries(
+    workflowId: number,
+    period: import("./domain").WorkflowReportPeriod,
+    messageStepTypes: readonly string[],
+    /** Email opens and clicks in the daily buckets; off for a channel without them. Default on. */
+    options?: { engagement?: boolean },
+  ): Promise<import("./domain").WorkflowReportPoint[]>;
+  /**
+   * Each step's message counters (`workflow_daily_stats`) summed over the
+   * UTC days from `sinceDay` (`YYYY-MM-DD`) to today.
+   */
+  getMessageStats(
+    workflowId: number,
+    sinceDay: string,
+  ): Promise<Array<import("./domain").WorkflowMessageStats & { nodeId: string }>>;
+  /** What the workflow's real runs sent (email and SMS logs), newest first; see `WorkflowSentFilter`. */
+  listSentMessages(workflowId: number, filter: WorkflowSentFilter): Promise<import("./domain").WorkflowSentMessage[]>;
   /** The workflow's runs, newest first, with the contact's email. */
   listRuns(workflowId: number, filter: WorkflowRunFilter): Promise<WorkflowRunSummary[]>;
   /** The contact's runs in every workflow, newest first, with the workflow's name. */
@@ -702,8 +732,10 @@ export interface IWorkflowExecutionRepository {
   ): Promise<void>;
   /** The run's step rows, oldest first; of one generation when given. */
   getStepExecutions(executionId: number, generation?: number): Promise<WorkflowStepExecution[]>;
+  /** Steps by status, without test runs; only steps started since `since`, when given (`active` counts every waiting step). */
   getNodeStats(
     workflowId: number,
+    since?: Date,
   ): Promise<import("./domain").WorkflowNodeStats[]>;
 }
 

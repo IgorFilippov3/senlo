@@ -121,6 +121,7 @@ export class UnsubscribeService {
         contactId: contact?.id ?? null,
         email,
         type: "UNSUBSCRIBE",
+        sendLogId: data.sendLogId ?? null,
       });
     }
 

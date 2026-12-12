@@ -6,6 +6,7 @@ import { OpenAPIRegistry, OpenApiGeneratorV3, extendZodWithOpenApi } from "@aste
 import { z } from "zod";
 import {
   ApiAutomationRunSchema,
+  ApiAutomationStatsSchema,
   ApiAutomationSchema,
   ApiAutomationWithExportSchema,
   ApiAutomationWithWarningsSchema,
@@ -429,6 +430,36 @@ function buildRegistry(): OpenAPIRegistry {
       ...invalid,
       ...notFound,
       ...notPublishable,
+      ...commonErrors,
+    },
+  });
+
+  registry.registerPath({
+    method: "get",
+    path: "/api/v1/automations/{id}/stats",
+    operationId: "getAutomationStats",
+    summary: "Get statistics",
+    description:
+      "How the automation did over the last days: runs that started, by outcome (goal = converted), messages sent, each step's passes by status and a chart. Test runs are left out. Use it to find the step where contacts drop out.",
+    security,
+    request: {
+      params: idParam,
+      query: z.object({
+        days: z.coerce.number().int().min(1).max(365).optional().openapi({ description: "The period in days, default 30." }),
+        interval: z
+          .enum(["hour", "day"])
+          .optional()
+          .openapi({ description: "The chart's buckets, default day. Hourly only up to 7 days." }),
+        channel: z
+          .enum(["email", "sms", "slack", "discord", "teams", "telegram"])
+          .optional()
+          .openapi({ description: "Only messages on this channel in sent, messages and the chart; runs and steps are not filtered." }),
+      }),
+    },
+    responses: {
+      200: { description: "The statistics.", ...json(dataEnvelope(registry.register("AutomationStats", ApiAutomationStatsSchema))) },
+      ...invalid,
+      ...notFound,
       ...commonErrors,
     },
   });

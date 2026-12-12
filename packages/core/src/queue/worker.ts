@@ -188,7 +188,7 @@ export class EmailWorkerProcessor {
     if (baseUrl) {
       const secret = this.settings.linkSigningSecret;
       const token = await sealTrackingToken(
-        { campaignId: data.campaignId, email: data.email },
+        { campaignId: data.campaignId, email: data.email, ...(data.logId ? { sendLogId: data.logId } : {}) },
         secret,
       );
       tracking = { token, secret, urls: trackingUrls(baseUrl, token) };

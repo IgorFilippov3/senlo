@@ -36,6 +36,8 @@ export interface TriggeredEmailOptions {
   dedupeKey?: string;
   /** The automation run sending it, recorded on the send log (frequency cap). Not part of the public API. */
   workflowExecutionId?: number;
+  /** The step of that run sending it, recorded on the send log (per-step statistics). Not part of the public API. */
+  workflowNodeId?: string;
   /**
    * A test run's send: with no provider in the workspace it goes through
    * the host's sandbox, if there is one. Not part of the public API.
@@ -150,16 +152,6 @@ export class TriggerService {
       }
     }
 
-    // A triggered recipient may have no contact row, so the token carries the
-    // project and the address. Without this the unsubscribe tag rendered as
-    // "#" and the link did nothing.
-    const unsubscribeToken = await encodeUnsubscribeToken(
-      { projectId: project.id, email: to, campaignId: campaign.id },
-      this.settings.linkSigningSecret,
-    );
-    const baseUrl = await resolveProjectBaseUrl(this.resolveBaseUrl, project.id);
-    const unsubscribe = unsubscribeUrls(baseUrl, unsubscribeToken);
-
     const fromEmail = campaign.fromEmail || this.settings.defaultFromEmail;
     const fromAddress = campaign.fromName
       ? `${campaign.fromName} <${fromEmail}>`
@@ -187,6 +179,7 @@ export class TriggerService {
       error: null,
       data: data,
       workflowExecutionId: options.workflowExecutionId ?? null,
+      nodeId: options.workflowNodeId ?? null,
     };
     let log: TriggeredSendLog;
     let fresh = true;
@@ -195,6 +188,17 @@ export class TriggerService {
     } else {
       log = await this.logRepo.create(logData);
     }
+
+    // A triggered recipient may have no contact row, so the token carries the
+    // project and the address. Without this the unsubscribe tag rendered as
+    // "#" and the link did nothing. It carries the send too, so an
+    // unsubscribe counts for the automation step that sent it.
+    const unsubscribeToken = await encodeUnsubscribeToken(
+      { projectId: project.id, email: to, campaignId: campaign.id, sendLogId: log.id },
+      this.settings.linkSigningSecret,
+    );
+    const baseUrl = await resolveProjectBaseUrl(this.resolveBaseUrl, project.id);
+    const unsubscribe = unsubscribeUrls(baseUrl, unsubscribeToken);
 
     // A repeat whose email has left the queue (sent or failed) sends nothing.
     // One still PENDING is queued again under the same job id: BullMQ ignores

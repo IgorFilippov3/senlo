@@ -111,15 +111,26 @@ export async function loadTriggerPage(
 }
 
 export interface WorkflowPageProps {
-  params: Promise<{ id: string; workflowId: string }>;
+  /** `tab` on `/automations/[workflowId]/[tab]`; absent on `/automations/[workflowId]`. */
+  params: Promise<{ id: string; workflowId: string; tab?: string }>;
 }
 
-/** The automation editor page: the workflow, its saved graph, and the address its test run dialog starts with. */
+/** The tabs of an automation's page (`WORKFLOW_TABS` in `@senlo/features`), checked here on the server. */
+const WORKFLOW_PAGE_TABS = ["overview", "workflow", "messages", "runs", "sent"] as const;
+
+/**
+ * An automation's page: the workflow, its saved graph, the address its test
+ * run dialog starts with, and the tab the address names (an unknown tab is
+ * a 404; without one the screen picks by status).
+ */
 export async function loadWorkflowPage(
   host: SenloHost,
   page: WorkflowPageProps,
 ): Promise<WorkflowEditorScreenProps> {
-  const workflowId = pageId((await page.params).workflowId);
+  const params = await page.params;
+  const workflowId = pageId(params.workflowId);
+  const tab = params.tab;
+  if (tab !== undefined && !(WORKFLOW_PAGE_TABS as readonly string[]).includes(tab)) notFound();
   return orNotFound(async () => {
     const userId = await host.requireUserId();
     const services = host.getServices();
@@ -127,6 +138,10 @@ export async function loadWorkflowPage(
       services.workflow.getGraph(userId, workflowId),
       services.automationRuns.testRunDefaults(userId, workflowId),
     ]);
-    return { ...graph, testEmail: defaults.email };
+    return {
+      ...graph,
+      testEmail: defaults.email,
+      ...(tab ? { initialTab: tab as NonNullable<WorkflowEditorScreenProps["initialTab"]> } : {}),
+    };
   });
 }

@@ -365,6 +365,8 @@ export class WebhookService {
             contactId,
             email: event.email,
             type: event.type,
+            // The send it reports on: an automation step's email counts for that step too.
+            sendLogId: logEntry?.id ?? null,
             metadata: { [rawKey]: event.raw, url: event.url },
           });
         }

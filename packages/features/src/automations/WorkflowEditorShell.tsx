@@ -10,7 +10,8 @@ export interface WorkflowEditorShellProps {
   name: string;
   status: WorkflowStatus;
   onBack: () => void;
-  onSave: () => void;
+  /** Saves the canvas; without it (a tab other than Workflow) there is no Save button. */
+  onSave?: () => void;
   isSaving?: boolean;
   /** Go live when not active, pause when active. */
   onToggleStatus: () => void;
@@ -32,11 +33,15 @@ export interface WorkflowEditorShellProps {
   onExport?: () => void;
   /** A line under the name: the runs and the conversion. */
   summary?: React.ReactNode;
-  /** The builder canvas. */
+  /** The page's tabs, under the name. */
+  tabs?: React.ReactNode;
+  /** The content in a white frame filling the page (the canvas); else it scrolls on the page's background. */
+  framed?: boolean;
+  /** The current tab's content. */
   children: React.ReactNode;
 }
 
-/** Header (back, name, status, Go Live / Pause, Save) around the automation builder. */
+/** Header (back, name, status, Go Live / Pause, Save, tabs) around an automation's page. */
 export function WorkflowEditorShell({
   name,
   status,
@@ -54,6 +59,8 @@ export function WorkflowEditorShell({
   onTestRun,
   onExport,
   summary,
+  tabs,
+  framed = true,
   children,
 }: WorkflowEditorShellProps) {
   const isActive = status === "ACTIVE";
@@ -61,7 +68,8 @@ export function WorkflowEditorShell({
   return (
     <div className="h-screen w-full overflow-hidden">
       <div className="flex flex-col h-full w-full relative bg-gray-50 p-6">
-        <div className="h-16 border border-gray-200 bg-white flex items-center justify-between px-6 z-10 shadow-sm rounded-xl mb-6 flex-shrink-0">
+        <div className="border border-gray-200 bg-white z-10 shadow-sm rounded-xl mb-6 flex-shrink-0">
+        <div className="h-16 flex items-center justify-between px-6">
           <div className="flex items-center gap-4">
             <Button variant="ghost" size="icon" className="hover:bg-gray-100" onClick={onBack}>
               <ChevronLeft size={20} className="text-gray-500" />
@@ -78,7 +86,7 @@ export function WorkflowEditorShell({
               </div>
               <div className="flex items-center gap-2 mt-1">
                 <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
-                  Automation Builder
+                  Automation
                 </span>
                 {summary && <span className="text-[11px] text-gray-500 tabular-nums">{summary}</span>}
               </div>
@@ -149,20 +157,30 @@ export function WorkflowEditorShell({
                 </>
               )}
             </Button>
-            <Button
-              className="font-semibold text-xs uppercase tracking-wider h-9 min-w-[140px]"
-              onClick={onSave}
-              disabled={isSaving}
-            >
-              <Save size={14} className="mr-2" />
-              {isSaving ? "Saving..." : "Save Changes"}
-            </Button>
+            {onSave && (
+              <Button
+                className="font-semibold text-xs uppercase tracking-wider h-9 min-w-[140px]"
+                onClick={onSave}
+                disabled={isSaving}
+              >
+                <Save size={14} className="mr-2" />
+                {isSaving ? "Saving..." : "Save Changes"}
+              </Button>
+            )}
           </div>
         </div>
-
-        <div className="flex-1 relative overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-          {children}
+        {tabs && <div className="border-t border-gray-100 px-4">{tabs}</div>}
         </div>
+
+        {framed ? (
+          <div className="flex-1 relative overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+            {children}
+          </div>
+        ) : (
+          <div className="flex-1 overflow-auto">
+            <div className="pb-6">{children}</div>
+          </div>
+        )}
 
         <GoLiveErrorsDialog reasons={goLiveErrors} onClose={onDismissGoLiveErrors} title={goLiveErrorsTitle} />
       </div>

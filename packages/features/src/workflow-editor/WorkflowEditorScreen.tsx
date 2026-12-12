@@ -4,13 +4,22 @@
 
 "use client";
 
-import React, { useEffect, useState } from "react";
-import type { Workflow, WorkflowEdge, WorkflowNode, WorkflowSettings } from "@senlo/core";
-import { validateWorkflowGraph } from "@senlo/core";
+import React, { useCallback, useEffect, useState } from "react";
+import type { Workflow, WorkflowEdge, WorkflowNode, WorkflowReportPeriod, WorkflowSettings } from "@senlo/core";
+import { MESSAGE_STEP_CHANNELS, validateWorkflowGraph } from "@senlo/core";
 import { AutomationBuilder, WorkflowSettingsForm, useAutomationStore } from "@senlo/automation-builder";
 import { Button, Dialog } from "@senlo/ui";
 import { WorkflowEditorShell } from "../automations/WorkflowEditorShell";
-import { TestRunDialog, WorkflowRunsDialog } from "../automations/RunsPanel";
+import { TestRunDialog } from "../automations/RunsPanel";
+import { MessagesTab, OverviewTab, RunsTab, SentTab } from "../automations/WorkflowReportTabs";
+import {
+  WORKFLOW_TABS,
+  WORKFLOW_TAB_LABELS,
+  defaultWorkflowTab,
+  isWorkflowTab,
+  type WorkflowTab,
+} from "../automations/workflowTabs";
+import { AnalyticsFilters } from "../triggers/TriggerAnalytics";
 import { useProjectCampaigns } from "../data/campaigns";
 import { useLogRetention } from "../data/workspaces";
 import {
@@ -21,9 +30,9 @@ import {
   useSaveWorkflowSettings,
   useExportWorkflow,
   useStartTestRun,
+  useWorkflowReport,
   useWorkflowRunStats,
   useSetWorkflowStatus,
-  useWorkflowStats,
 } from "../data/workflows";
 import { useSenloNavigation } from "../layout/navigation-context";
 
@@ -34,11 +43,44 @@ export interface WorkflowEditorScreenProps {
   edges: WorkflowEdge[];
   /** What the test run dialog's contact email starts with: the user's own address, when a test may use it. */
   testEmail?: string | null;
+  /** The tab the address names; without one, Overview (`defaultWorkflowTab`). */
+  initialTab?: WorkflowTab;
+}
+
+const DEFAULT_PERIOD: WorkflowReportPeriod = { days: 30, interval: "day" };
+
+const CHANNEL_LABELS: Record<string, string> = {
+  email: "Email",
+  sms: "SMS",
+  slack: "Slack",
+  discord: "Discord",
+  teams: "Teams",
+  telegram: "Telegram",
+};
+
+/** The period, the channel and the open run from the address (`?days=7&interval=hour&channel=sms&run=12`). */
+function readQuery(): { period: WorkflowReportPeriod; run: number | null } {
+  if (typeof window === "undefined") return { period: DEFAULT_PERIOD, run: null };
+  const query = new URLSearchParams(window.location.search);
+  const days = Number(query.get("days"));
+  const interval = query.get("interval");
+  const run = Number(query.get("run"));
+  const channel = query.get("channel");
+  return {
+    period: {
+      days: Number.isInteger(days) && days > 0 && days <= 365 ? days : DEFAULT_PERIOD.days,
+      interval: interval === "hour" || interval === "day" ? interval : DEFAULT_PERIOD.interval,
+      ...(channel && channel in CHANNEL_LABELS ? { channel } : {}),
+    },
+    run: Number.isInteger(run) && run > 0 ? run : null,
+  };
 }
 
 /**
- * The automation editor: the canvas over the stored graph, save, go live
- * or pause, live step stats while active. Its own entry
+ * An automation's page: its tabs (Overview, Workflow, Messages, Runs, Sent)
+ * under one header with save, go live or pause, test run and settings.
+ * Switching tabs changes the address without leaving the page, so the
+ * canvas keeps unsaved changes. Its own entry
  * (`@senlo/features/workflow-editor`), so the canvas library stays out of
  * every other page's bundle.
  */
@@ -47,12 +89,65 @@ export function WorkflowEditorScreen({
   nodes: savedNodes,
   edges: savedEdges,
   testEmail,
+  initialTab,
 }: WorkflowEditorScreenProps) {
-  const { back } = useSenloNavigation();
-  const { nodes, edges, setNodes, setEdges } = useAutomationStore();
+  const { back, paths } = useSenloNavigation();
+  const { nodes, edges, setNodes, setEdges, setSelectedNodeId } = useAutomationStore();
   const [status, setStatus] = useState(workflow.status);
   const [goLiveErrors, setGoLiveErrors] = useState<string[] | null>(null);
   const [errorsTitle, setErrorsTitle] = useState<string | undefined>(undefined);
+
+  const [tab, setTabState] = useState<WorkflowTab>(initialTab ?? defaultWorkflowTab());
+  const [period, setPeriodState] = useState<WorkflowReportPeriod>(DEFAULT_PERIOD);
+  const [openRunId, setOpenRunId] = useState<number | null>(null);
+  const [runsIncludeTests, setRunsIncludeTests] = useState(false);
+
+  const basePath = paths.automation(workflow.projectId, workflow.id);
+
+  /** Writes the tab, period and open run into the address; a tab change is a history entry. */
+  const writeAddress = useCallback(
+    (next: { tab: WorkflowTab; period: WorkflowReportPeriod; run: number | null }, push: boolean) => {
+      const query = new URLSearchParams();
+      if (next.period.days !== DEFAULT_PERIOD.days) query.set("days", String(next.period.days));
+      if (next.period.interval !== DEFAULT_PERIOD.interval) query.set("interval", next.period.interval);
+      if (next.period.channel) query.set("channel", next.period.channel);
+      if (next.tab === "runs" && next.run !== null) query.set("run", String(next.run));
+      const search = query.toString();
+      const href = `${basePath}/${next.tab}${search ? `?${search}` : ""}`;
+      if (push) window.history.pushState(null, "", href);
+      else window.history.replaceState(null, "", href);
+    },
+    [basePath],
+  );
+
+  useEffect(() => {
+    const fromQuery = readQuery();
+    setPeriodState(fromQuery.period);
+    setOpenRunId(fromQuery.run);
+    const onPop = () => {
+      const last = window.location.pathname.split("/").pop();
+      const q = readQuery();
+      setTabState(isWorkflowTab(last) ? last : defaultWorkflowTab());
+      setPeriodState(q.period);
+      setOpenRunId(q.run);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [workflow.status]);
+
+  const setTab = (next: WorkflowTab, run: number | null = null) => {
+    setTabState(next);
+    setOpenRunId(run);
+    writeAddress({ tab: next, period, run }, true);
+  };
+  const setPeriod = (next: WorkflowReportPeriod) => {
+    setPeriodState(next);
+    writeAddress({ tab, period: next, run: openRunId }, false);
+  };
+  const changeOpenRun = (run: number | null) => {
+    setOpenRunId(run);
+    writeAddress({ tab: "runs", period, run }, false);
+  };
 
   const showReasons = (reasons: string[], title?: string) => {
     setErrorsTitle(title);
@@ -65,12 +160,15 @@ export function WorkflowEditorScreen({
   const { data: eventNames = [] } = useRecentEventNames(workflow.projectId);
   // Payload keys follow the event the trigger listens for, as it is on screen.
   const triggerEvent = (nodes.find((n) => n.type === "trigger")?.data as { event?: unknown } | undefined)?.event;
-  const { data: fieldSuggestions } = useFieldSuggestions(
-    workflow.projectId,
-    typeof triggerEvent === "string" && triggerEvent !== "" ? triggerEvent : null,
-  );
+  const triggerEventName = typeof triggerEvent === "string" && triggerEvent !== "" ? triggerEvent : null;
+  const { data: fieldSuggestions } = useFieldSuggestions(workflow.projectId, triggerEventName);
   const { data: retention } = useLogRetention(workflow.projectId);
   const { data: runStats } = useWorkflowRunStats(workflow.id, { refetchInterval: status === "ACTIVE" ? 10000 : undefined });
+  const report = useWorkflowReport(workflow.id, period, {
+    // A draft that never went live has no runs; the numbers load once it is published.
+    enabled: status !== "DRAFT" || tab !== "workflow",
+    refetchInterval: status === "ACTIVE" ? 10000 : undefined,
+  });
 
   const [settings, setSettings] = useState<WorkflowSettings>(workflow.settings ?? {});
   const [settingsDraft, setSettingsDraft] = useState<WorkflowSettings | null>(null);
@@ -87,8 +185,11 @@ export function WorkflowEditorScreen({
       setSettingsErrors(error instanceof WorkflowNotReadyError ? error.reasons : [(error as Error).message]);
     }
   };
-  const [runsOpen, setRunsOpen] = useState(false);
-  const [openRunId, setOpenRunId] = useState<number | null>(null);
+  const openSettings = () => {
+    setSettingsErrors(null);
+    setSettingsDraft(settings);
+  };
+
   const [testOpen, setTestOpen] = useState(false);
   const [testErrors, setTestErrors] = useState<string[] | null>(null);
   const testRun = useStartTestRun(workflow.id);
@@ -104,7 +205,7 @@ export function WorkflowEditorScreen({
   /**
    * A test run executes the saved draft, so a paused or draft automation is
    * saved first. A live one is not (its save publishes): it tests the graph
-   * as last saved.
+   * as last saved. The run opens in the Runs tab.
    */
   const startTestRun = async (input: { email: string; payload: Record<string, unknown> }) => {
     setTestErrors(null);
@@ -112,17 +213,12 @@ export function WorkflowEditorScreen({
       if (status !== "ACTIVE") await save.mutateAsync({ nodes, edges });
       const { runId } = await testRun.mutateAsync(input);
       setTestOpen(false);
-      setOpenRunId(runId);
-      setRunsOpen(true);
+      setRunsIncludeTests(true);
+      setTab("runs", runId);
     } catch (error) {
       setTestErrors(error instanceof WorkflowNotReadyError ? error.reasons : [(error as Error).message]);
     }
   };
-
-  const { data: stats = [] } = useWorkflowStats(workflow.id, {
-    enabled: status === "ACTIVE",
-    refetchInterval: 10000,
-  });
 
   useEffect(() => {
     setNodes(
@@ -194,13 +290,60 @@ export function WorkflowEditorScreen({
   };
 
   const failure = save.error ?? changeStatus.error ?? exportWorkflow.error;
+  const nodeStats = status === "DRAFT" ? [] : report.data?.nodes ?? [];
+  // The channels this automation sends on, for the Overview's filter.
+  const channels = [
+    ...new Set(nodes.map((n) => (n.type ? MESSAGE_STEP_CHANNELS[n.type] : undefined)).filter((c): c is string => !!c)),
+  ];
+  const showsPeriod = tab === "overview" || tab === "messages" || (tab === "workflow" && status !== "DRAFT");
+
+  const tabBar = (
+    <div className="flex items-center justify-between gap-4">
+      <nav className="flex gap-1" role="tablist" aria-label="Automation">
+        {WORKFLOW_TABS.map((t) => (
+          <button
+            key={t}
+            type="button"
+            role="tab"
+            aria-selected={tab === t}
+            onClick={() => t !== tab && setTab(t)}
+            className={`px-3 py-2.5 text-sm -mb-px border-b-2 transition-colors ${
+              tab === t ? "border-gray-900 text-gray-900 font-medium" : "border-transparent text-gray-500 hover:text-gray-800"
+            }`}
+          >
+            {WORKFLOW_TAB_LABELS[t]}
+          </button>
+        ))}
+      </nav>
+      <div className="flex items-center gap-3">
+        {tab === "overview" && channels.length > 1 && (
+          <select
+            className="h-8 rounded-md border border-gray-200 bg-white px-2 text-xs"
+            value={period.channel ?? ""}
+            onChange={(e) => setPeriod({ ...period, channel: e.target.value || null })}
+            aria-label="Channel"
+          >
+            <option value="">All channels</option>
+            {channels.map((c) => (
+              <option key={c} value={c}>
+                {CHANNEL_LABELS[c] ?? c}
+              </option>
+            ))}
+          </select>
+        )}
+        {showsPeriod && (
+          <AnalyticsFilters period={period} onPeriodChange={(next) => setPeriod({ ...next, channel: period.channel })} />
+        )}
+      </div>
+    </div>
+  );
 
   return (
     <WorkflowEditorShell
       name={workflow.name}
       status={status}
       onBack={back}
-      onSave={() => void saveGraph()}
+      onSave={tab === "workflow" ? () => void saveGraph() : undefined}
       isSaving={save.isPending}
       onToggleStatus={toggleStatus}
       isChangingStatus={changeStatus.isPending}
@@ -208,39 +351,71 @@ export function WorkflowEditorScreen({
       goLiveErrors={goLiveErrors}
       onDismissGoLiveErrors={() => setGoLiveErrors(null)}
       goLiveErrorsTitle={errorsTitle}
-      onOpenSettings={() => {
-        setSettingsErrors(null);
-        setSettingsDraft(settings);
-      }}
-      onOpenRuns={() => {
-        setOpenRunId(null);
-        setRunsOpen(true);
-      }}
+      onOpenSettings={openSettings}
       onExport={() => void exportFile().catch(() => {})}
       onTestRun={() => {
         setTestErrors(null);
         setTestOpen(true);
       }}
       summary={runStats && runStats.started > 0 ? runSummary(runStats, !!settings.goal) : undefined}
+      tabs={tabBar}
+      framed={tab === "workflow"}
     >
-      <AutomationBuilder
-        triggers={triggers}
-        stats={stats}
-        eventNames={eventNames}
-        fieldSuggestions={fieldSuggestions}
-        historyRetentionDays={retention?.days}
-      />
-      <WorkflowRunsDialog
-        isOpen={runsOpen}
-        onClose={() => setRunsOpen(false)}
-        workflowId={workflow.id}
-        projectId={workflow.projectId}
-        initialRunId={openRunId}
-      />
+      {tab === "workflow" && (
+        <AutomationBuilder
+          triggers={triggers}
+          stats={nodeStats}
+          eventNames={eventNames}
+          fieldSuggestions={fieldSuggestions}
+          historyRetentionDays={retention?.days}
+        />
+      )}
+      {tab === "overview" && (
+        <OverviewTab
+          workflow={workflow}
+          status={status}
+          settings={settings}
+          triggerEvent={triggerEventName}
+          report={report.data}
+          channel={period.channel ?? null}
+          isLoading={report.isLoading}
+          error={report.error}
+          onOpenSettings={openSettings}
+          onOpenRuns={() => setTab("runs")}
+        />
+      )}
+      {tab === "messages" && (
+        <MessagesTab
+          steps={nodes}
+          stats={report.data?.nodes ?? []}
+          isLoading={report.isLoading}
+          onOpenStep={(nodeId) => {
+            setSelectedNodeId(nodeId);
+            setTab("workflow");
+          }}
+        />
+      )}
+      {tab === "runs" && (
+        <RunsTab
+          workflowId={workflow.id}
+          projectId={workflow.projectId}
+          openRunId={openRunId}
+          includeTests={runsIncludeTests}
+          onOpenRunChange={changeOpenRun}
+        />
+      )}
+      {tab === "sent" && (
+        <SentTab
+          workflowId={workflow.id}
+          steps={nodes}
+          retentionDays={retention?.days}
+          onOpenRun={(runId) => setTab("runs", runId)}
+        />
+      )}
       <TestRunDialog
         isOpen={testOpen}
         onClose={() => setTestOpen(false)}
-        eventName={typeof triggerEvent === "string" && triggerEvent !== "" ? triggerEvent : null}
+        eventName={triggerEventName}
         defaultEmail={testEmail ?? null}
         onStart={(input) => void startTestRun(input)}
         isStarting={save.isPending || testRun.isPending}

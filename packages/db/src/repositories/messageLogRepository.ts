@@ -7,13 +7,17 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { IMessageLogRepository, MessageChannel, MessageLog, NewMessageLog } from "@senlo/core";
 import * as schema from "../schema";
 import { messageLogs } from "../schema";
+import { deltaBetween, utcDay } from "../campaign-stats";
+import { addWorkflowStats, countersForMessage, statTarget } from "../workflow-stats";
 
 type Row = typeof messageLogs.$inferSelect;
 
 /**
  * The send log of messages that are not email (SMS first): one row per
  * message to a contact. Email keeps `triggered_send_logs`, which carries its
- * campaign and daily statistics; nothing here counts into them.
+ * campaign and daily statistics. An automation step's message counts in
+ * `workflow_daily_stats`, in the transaction of the change, on the day it
+ * was sent.
  */
 export class MessageLogRepository implements IMessageLogRepository {
   constructor(private readonly db: NodePgDatabase<typeof schema>) {}
@@ -57,20 +61,36 @@ export class MessageLogRepository implements IMessageLogRepository {
     };
   }
 
+  /** Counts a row's move from `before` (null: a new row) for its automation step. */
+  private async count(tx: Pick<NodePgDatabase<typeof schema>, "execute">, before: Row | null, row: Row): Promise<void> {
+    const target = statTarget(row, "sms");
+    if (!target || row.isTest) return;
+    const delta = deltaBetween(before ? countersForMessage(before.status) : {}, countersForMessage(row.status));
+    await addWorkflowStats(tx, target, utcDay(row.sentAt), delta);
+  }
+
   async create(data: NewMessageLog): Promise<MessageLog> {
-    const [row] = await this.db.insert(messageLogs).values(this.values(data)).returning();
-    return this.toEntity(row);
+    return this.db.transaction(async (tx) => {
+      const [row] = await tx.insert(messageLogs).values(this.values(data)).returning();
+      await this.count(tx, null, row);
+      return this.toEntity(row);
+    });
   }
 
   async createOnce(data: NewMessageLog, dedupeKey: string): Promise<{ log: MessageLog; created: boolean }> {
-    const [row] = await this.db
-      .insert(messageLogs)
-      .values({ ...this.values(data), dedupeKey })
-      .onConflictDoNothing({ target: messageLogs.dedupeKey })
-      .returning();
-    if (row) return { log: this.toEntity(row), created: true };
-    const [existing] = await this.db.select().from(messageLogs).where(eq(messageLogs.dedupeKey, dedupeKey));
-    return { log: this.toEntity(existing), created: false };
+    return this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(messageLogs)
+        .values({ ...this.values(data), dedupeKey })
+        .onConflictDoNothing({ target: messageLogs.dedupeKey })
+        .returning();
+      if (row) {
+        await this.count(tx, null, row);
+        return { log: this.toEntity(row), created: true };
+      }
+      const [existing] = await tx.select().from(messageLogs).where(eq(messageLogs.dedupeKey, dedupeKey));
+      return { log: this.toEntity(existing), created: false };
+    });
   }
 
   async findById(id: number): Promise<MessageLog | null> {
@@ -95,12 +115,18 @@ export class MessageLogRepository implements IMessageLogRepository {
     id: number,
     data: Partial<Pick<MessageLog, "status" | "providerId" | "providerMessageId" | "error" | "segments" | "data">>,
   ): Promise<MessageLog | null> {
-    const [row] = await this.db
-      .update(messageLogs)
-      .set({ ...data, updatedAt: new Date() })
-      .where(eq(messageLogs.id, id))
-      .returning();
-    return row ? this.toEntity(row) : null;
+    return this.db.transaction(async (tx) => {
+      // Locked first: two status changes of one message apply one after the other.
+      const [before] = await tx.select().from(messageLogs).where(eq(messageLogs.id, id)).for("update");
+      if (!before) return null;
+      const [row] = await tx
+        .update(messageLogs)
+        .set({ ...data, updatedAt: new Date() })
+        .where(eq(messageLogs.id, id))
+        .returning();
+      await this.count(tx, before, row);
+      return this.toEntity(row);
+    });
   }
 
   async record(
@@ -112,7 +138,10 @@ export class MessageLogRepository implements IMessageLogRepository {
     const status = data.status ?? null;
     // Forward only: out of PENDING to anything, out of SENT to a final status.
     const moves = sql`(${status}::text IS NOT NULL AND (${messageLogs.status} = 'PENDING' OR (${messageLogs.status} = 'SENT' AND ${status}::text IN ('DELIVERED', 'FAILED'))))`;
-    const [row] = await this.db
+    return this.db.transaction(async (tx) => {
+    const [before] = await tx.select().from(messageLogs).where(eq(messageLogs.id, id)).for("update");
+    if (!before) return null;
+    const [row] = await tx
       .update(messageLogs)
       .set({
         status: sql`CASE WHEN ${moves} THEN ${status}::text ELSE ${messageLogs.status} END`,
@@ -124,7 +153,9 @@ export class MessageLogRepository implements IMessageLogRepository {
       })
       .where(eq(messageLogs.id, id))
       .returning();
-    return row ? this.toEntity(row) : null;
+    await this.count(tx, before, row);
+    return this.toEntity(row);
+    });
   }
 
   async listByExecution(workflowExecutionId: number): Promise<MessageLog[]> {

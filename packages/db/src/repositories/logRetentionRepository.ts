@@ -9,6 +9,7 @@ import { isCampaignStatsBackfilled } from "../campaign-stats";
 import * as schema from "../schema";
 import {
   campaignDailyUniques,
+  workflowDailyUniques,
   campaignEvents,
   campaigns,
   contactEvents,
@@ -106,16 +107,30 @@ export class LogRetentionRepository implements ILogRetentionRepository {
     return affected(result);
   }
 
+  /** Old days of both unique tables: the triggers' and the automation steps'. */
   async deleteDailyUniques({ beforeDay, limit }: { beforeDay: string; limit: number }): Promise<number> {
-    const result = await this.db.execute(sql`
-      DELETE FROM ${campaignDailyUniques}
-      WHERE ctid IN (
-        SELECT ctid FROM ${campaignDailyUniques}
-        WHERE day < ${beforeDay}::date
-        LIMIT ${limit}
-      )
-    `);
-    return affected(result);
+    const fromCampaigns = affected(
+      await this.db.execute(sql`
+        DELETE FROM ${campaignDailyUniques}
+        WHERE ctid IN (
+          SELECT ctid FROM ${campaignDailyUniques}
+          WHERE day < ${beforeDay}::date
+          LIMIT ${limit}
+        )
+      `),
+    );
+    if (fromCampaigns >= limit) return fromCampaigns;
+    const fromWorkflows = affected(
+      await this.db.execute(sql`
+        DELETE FROM ${workflowDailyUniques}
+        WHERE ctid IN (
+          SELECT ctid FROM ${workflowDailyUniques}
+          WHERE day < ${beforeDay}::date
+          LIMIT ${limit - fromCampaigns}
+        )
+      `),
+    );
+    return fromCampaigns + fromWorkflows;
   }
 }
 

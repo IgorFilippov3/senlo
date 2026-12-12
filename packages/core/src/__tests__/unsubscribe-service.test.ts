@@ -44,8 +44,18 @@ describe("UnsubscribeService.process", () => {
     const token = await encodeUnsubscribeToken({ contactId: 7, projectId: 1, email: "ann@example.com", campaignId: 42 }, SECRET);
     expect(await service.process(token)).toEqual({ ok: true, alreadyUnsubscribed: false });
     expect(repos.contacts.unsubscribe).toHaveBeenCalledWith(7);
-    expect(events).toEqual([{ campaignId: 42, contactId: 7, email: "ann@example.com", type: "UNSUBSCRIBE" }]);
+    expect(events).toEqual([{ campaignId: 42, contactId: 7, email: "ann@example.com", type: "UNSUBSCRIBE", sendLogId: null }]);
     expect(await service.process(token)).toEqual({ ok: true, alreadyUnsubscribed: true });
+  });
+
+  it("logs the send the token carries, so an automation step counts the unsubscribe", async () => {
+    const { service, events } = fakes();
+    const token = await encodeUnsubscribeToken(
+      { contactId: 7, projectId: 1, email: "ann@example.com", campaignId: 42, sendLogId: 15 },
+      SECRET,
+    );
+    expect(await service.process(token)).toEqual({ ok: true, alreadyUnsubscribed: false });
+    expect(events).toEqual([expect.objectContaining({ type: "UNSUBSCRIBE", sendLogId: 15 })]);
   });
 
   it("refuses a token whose ids disagree on the project", async () => {

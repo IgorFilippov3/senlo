@@ -7,3 +7,5 @@ export * from "./NewWorkflowScreen";
 export * from "./RunsPanel";
 export * from "./ImportWorkflowDialog";
 export * from "./TemplateGallery";
+export * from "./WorkflowReportTabs";
+export * from "./workflowTabs";

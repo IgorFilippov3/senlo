@@ -21,6 +21,9 @@ import type {
   WorkflowNodeStats,
   WorkflowRunDetail,
   WorkflowRunStats,
+  WorkflowReport,
+  WorkflowReportPeriod,
+  WorkflowSentMessage,
   WorkflowRunSummary,
   WorkflowExport,
   WorkflowSettings,
@@ -36,6 +39,13 @@ export interface RunsFilter {
   email?: string;
   includeTests?: boolean;
   beforeId?: number;
+  limit?: number;
+}
+
+/** A page of an automation's send log. */
+export interface SentFilter {
+  channel?: "email" | "sms";
+  cursor?: string;
   limit?: number;
 }
 
@@ -138,6 +148,13 @@ export interface SenloActions {
     runs(workflowId: number, filter: RunsFilter): Promise<ActionResult<{ runs: WorkflowRunSummary[]; nextBeforeId: number | null }>>;
     /** One run with its steps, context and graph (the run timeline). */
     run(runId: number): Promise<ActionResult<WorkflowRunDetail>>;
+    /** The automation's numbers over the last `days` days: runs, steps and the chart. */
+    report(workflowId: number, period: WorkflowReportPeriod): Promise<ActionResult<WorkflowReport>>;
+    /** What the automation sent (email and SMS), newest first; pass `nextCursor` back as `cursor`. */
+    sent(
+      workflowId: number,
+      filter: SentFilter,
+    ): Promise<ActionResult<{ items: WorkflowSentMessage[]; nextCursor: string | null }>>;
     /** Cancels a run in progress. */
     cancelRun(runId: number): Promise<ActionResult<{ cancelled: boolean }>>;
     /** Starts a test run of the saved draft for a contact, with a sample event payload. */

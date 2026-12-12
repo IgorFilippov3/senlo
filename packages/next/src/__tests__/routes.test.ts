@@ -159,7 +159,21 @@ describe("tracking", () => {
 
     expect(response.status).toBe(307);
     expect(response.headers.get("location")).toBe("https://example.com/");
-    expect(trackClick).toHaveBeenCalledWith(3, "a@b.c", "https://example.com", expect.any(Object));
+    // A token from before it carried the send: no send log id.
+    expect(trackClick).toHaveBeenCalledWith(3, "a@b.c", "https://example.com", expect.any(Object), undefined);
+  });
+
+  it("passes the send from the token, so an automation step counts the click", async () => {
+    const trackClick = vi.fn(async () => ({ success: true }));
+    const { routes } = fakeHost({
+      tracking: {
+        resolveClick: vi.fn(async () => ({ follow: true, campaignId: 3, email: "a@b.c", sendLogId: 12 })),
+        trackClick,
+      },
+    });
+
+    await routes.trackClick.GET(get("/api/t/c/tok?url=https%3A%2F%2Fexample.com&s=sig"), params({ token: "tok" }));
+    expect(trackClick).toHaveBeenCalledWith(3, "a@b.c", "https://example.com", expect.any(Object), 12);
   });
 
   it("shows an altered destination instead of following it, and records nothing", async () => {
@@ -1029,6 +1043,42 @@ describe("API v1 automations", () => {
       isTest: true,
       steps: [{ nodeId: "m1", type: "action", status: "FAILED", result: { error: "No variable" }, completedAt: at.toISOString() }],
     });
+  });
+
+  it("passes the period from the query and answers the report", async () => {
+    const messages = { sent: 2, delivered: 2, bounced: 0, complained: 0, failed: 0, opened: 1, clicked: 0, uniqueOpened: 1, uniqueClicked: 0, unsubscribed: 0 };
+    const report = vi.fn(async () => ({
+      period: { days: 7, interval: "day" },
+      runs: { started: 3, running: 1, completed: 1, goal: 1, failed: 0, cancelled: 0 },
+      nodes: [
+        { nodeId: "m1", total: 2, active: 0, completed: 2, failed: 0, skipped: 0, messages: { channel: "email", ...messages } },
+        { nodeId: "d1", total: 2, active: 1, completed: 1, failed: 0, skipped: 0, exited: 1 },
+      ],
+      series: [{ timestamp: "2026-12-11T00:00:00.000Z", entered: 3, sent: 2, converted: 1, opened: 1, clicked: 0 }],
+      sent: 2,
+      messages,
+    }));
+    const { routes } = host({ automationRuns: { report } });
+    const response = await routes.v1AutomationStats.GET(
+      call("GET", "/api/v1/automations/30/stats?days=7"),
+      params({ id: "30" }),
+    );
+    expect(response.status).toBe(200);
+    expect((await response.json()).data).toEqual({
+      automationId: 30,
+      days: 7,
+      interval: "day",
+      channel: null,
+      runs: { started: 3, running: 1, completed: 1, goal: 1, failed: 0, cancelled: 0 },
+      sent: 2,
+      messages,
+      steps: [
+        { nodeId: "m1", total: 2, active: 0, completed: 2, skipped: 0, failed: 0, exited: 0, messages: { channel: "email", ...messages } },
+        { nodeId: "d1", total: 2, active: 1, completed: 1, skipped: 0, failed: 0, exited: 1, messages: null },
+      ],
+      series: [{ timestamp: "2026-12-11T00:00:00.000Z", entered: 3, sent: 2, converted: 1, opened: 1, clicked: 0 }],
+    });
+    expect(report).toHaveBeenCalledWith(principal, 30, { days: "7" });
   });
 });
 

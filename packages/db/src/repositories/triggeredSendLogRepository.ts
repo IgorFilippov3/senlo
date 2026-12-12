@@ -7,6 +7,7 @@ import {
   lockCampaignStats,
   utcDay,
 } from "../campaign-stats";
+import { addWorkflowStats, statTarget } from "../workflow-stats";
 import type { TriggeredSendLog } from "@senlo/core";
 import { BaseRepository } from "./baseRepository";
 import { NodePgDatabase } from "drizzle-orm/node-postgres";
@@ -45,8 +46,21 @@ export class TriggeredSendLogRepository extends BaseRepository<
       error: row.error,
       data: row.data as Record<string, any> | null,
       workflowExecutionId: row.workflowExecutionId,
+      nodeId: row.nodeId,
       sentAt: row.sentAt,
     };
+  }
+
+  /** Counts a log's change for its campaign and, for an automation step's send, for that step. */
+  private async count(
+    tx: Parameters<typeof addCampaignStats>[0],
+    row: typeof triggeredSendLogs.$inferSelect,
+    day: string,
+    delta: ReturnType<typeof countersForLog>,
+  ): Promise<void> {
+    await addCampaignStats(tx, row.campaignId, day, delta);
+    const target = statTarget(row, "email");
+    if (target) await addWorkflowStats(tx, target, day, delta);
   }
 
   /**
@@ -85,11 +99,12 @@ export class TriggeredSendLogRepository extends BaseRepository<
           error: data.error,
           data: data.data,
           workflowExecutionId: data.workflowExecutionId ?? null,
+          nodeId: data.nodeId ?? null,
           sentAt: new Date(),
         })
         .returning();
 
-      await addCampaignStats(tx, row.campaignId, utcDay(row.sentAt), countersForLog(row.status, row.error));
+      await this.count(tx, row, utcDay(row.sentAt), countersForLog(row.status, row.error));
       return this.mapToEntity(row);
     });
   }
@@ -109,13 +124,14 @@ export class TriggeredSendLogRepository extends BaseRepository<
           error: data.error,
           data: data.data,
           workflowExecutionId: data.workflowExecutionId ?? null,
+          nodeId: data.nodeId ?? null,
           dedupeKey,
           sentAt: new Date(),
         })
         .onConflictDoNothing({ target: triggeredSendLogs.dedupeKey })
         .returning();
       if (row) {
-        await addCampaignStats(tx, row.campaignId, utcDay(row.sentAt), countersForLog(row.status, row.error));
+        await this.count(tx, row, utcDay(row.sentAt), countersForLog(row.status, row.error));
         return { log: this.mapToEntity(row), created: true };
       }
       const [existing] = await tx.select().from(triggeredSendLogs).where(eq(triggeredSendLogs.dedupeKey, dedupeKey));
@@ -188,9 +204,9 @@ export class TriggeredSendLogRepository extends BaseRepository<
         .where(eq(triggeredSendLogs.id, id))
         .returning();
 
-      await addCampaignStats(
+      await this.count(
         tx,
-        row.campaignId,
+        row,
         utcDay(before.sentAt),
         deltaBetween(countersForLog(before.status, before.error), countersForLog(row.status, row.error)),
       );

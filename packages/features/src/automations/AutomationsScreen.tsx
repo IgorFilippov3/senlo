@@ -8,22 +8,15 @@ import React, { useState } from "react";
 import { Plus, Upload } from "lucide-react";
 import { WORKFLOW_TEMPLATES, type Workflow, type WorkflowTemplate } from "@senlo/core";
 import { Button, PageHeader } from "@senlo/ui";
-import {
-  WorkflowNotReadyError,
-  useCreateFromTemplate,
-  useDeleteWorkflow,
-  useProjectWorkflows,
-  useSetWorkflowStatus,
-} from "../data/workflows";
+import { useCreateFromTemplate, useDeleteWorkflow, useProjectWorkflows } from "../data/workflows";
 import { useSenloNavigation } from "../layout/navigation-context";
-import { FormErrorBanner } from "../shared/FormErrorBanner";
 import { useCurrentWorkspace } from "../workspaces/WorkspaceScope";
-import { DeleteWorkflowDialog, GoLiveErrorsDialog } from "./WorkflowDialogs";
+import { DeleteWorkflowDialog } from "./WorkflowDialogs";
 import { WorkflowList } from "./WorkflowList";
 import { ImportWorkflowDialog } from "./ImportWorkflowDialog";
 import { TemplateGallery, TemplatePreviewDialog } from "./TemplateGallery";
 
-/** The workspace's automations: list, go live or pause, delete, open the editor. */
+/** The workspace's automations: list, delete, open one (going live and pausing are on its page). */
 export function AutomationsScreen() {
   const workspace = useCurrentWorkspace();
   const { paths, renderLink, push } = useSenloNavigation();
@@ -31,32 +24,15 @@ export function AutomationsScreen() {
   const [preview, setPreview] = useState<WorkflowTemplate | null>(null);
   const fromTemplate = useCreateFromTemplate(workspace.id);
   const { data: workflows = [], isLoading } = useProjectWorkflows(workspace.id);
-  const setStatus = useSetWorkflowStatus();
   const remove = useDeleteWorkflow();
   const [toDelete, setToDelete] = useState<Workflow | null>(null);
-  const [goLiveErrors, setGoLiveErrors] = useState<string[] | null>(null);
-
-  const toggle = (workflow: Workflow) =>
-    setStatus.mutate(
-      { id: workflow.id, status: workflow.status === "ACTIVE" ? "PAUSED" : "ACTIVE" },
-      {
-        onError: (error) => {
-          if (error instanceof WorkflowNotReadyError) setGoLiveErrors(error.reasons);
-        },
-      },
-    );
-
-  // A refused go-live opens its own dialog; any other failure shows above the list.
-  const toggleError =
-    setStatus.error && !(setStatus.error instanceof WorkflowNotReadyError) ? setStatus.error.message : null;
 
   const closeDelete = () => {
     remove.reset();
     setToDelete(null);
   };
 
-  const busyId =
-    (setStatus.isPending && setStatus.variables?.id) || (remove.isPending && remove.variables) || null;
+  const busyId = (remove.isPending && remove.variables) || null;
 
   const newAutomationLink = (label: string, icon?: boolean) =>
     renderLink(
@@ -84,16 +60,13 @@ export function AutomationsScreen() {
         }
       />
 
-      <FormErrorBanner error={toggleError} />
-
       <WorkflowList
         workflows={workflows}
         isLoading={isLoading}
         busyId={busyId}
-        onToggleStatus={toggle}
         onDelete={setToDelete}
-        renderEditLink={(workflow, children) =>
-          renderLink(paths.automation(workspace.id, workflow.id), children, "")
+        renderLink={(workflow, children, className) =>
+          renderLink(paths.automation(workspace.id, workflow.id), children, className ?? "")
         }
         emptyAction={newAutomationLink("Create Automation")}
       />
@@ -136,8 +109,6 @@ export function AutomationsScreen() {
         error={remove.error?.message}
         onConfirm={() => toDelete && remove.mutate(toDelete.id, { onSuccess: closeDelete })}
       />
-
-      <GoLiveErrorsDialog reasons={goLiveErrors} onClose={() => setGoLiveErrors(null)} />
 
       <ImportWorkflowDialog
         isOpen={importOpen}

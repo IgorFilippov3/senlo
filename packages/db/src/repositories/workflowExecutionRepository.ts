@@ -1,4 +1,5 @@
 import { eq, and, sql, lt, asc, desc, isNotNull, isNull, max } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { NodePgDatabase } from "drizzle-orm/node-postgres";
 import * as schema from "../schema";
 import {
@@ -13,7 +14,15 @@ import {
   WorkflowRunFilter,
   WorkflowRunStats,
   WorkflowRunSummary,
+  WorkflowReportPeriod,
+  WorkflowReportPoint,
+  WorkflowSentFilter,
+  WorkflowSentMessage,
+  WorkflowMessageStats,
 } from "@senlo/core";
+
+/** How a run ends early, before the end of its branch: what a step's "exited" counts. */
+const EARLY_EXIT_REASONS = ["goal", "cancelled_api", "cancelled_user", "unsubscribed", "suppressed"] as const;
 
 export class WorkflowExecutionRepository implements IWorkflowExecutionRepository {
   constructor(private readonly db: NodePgDatabase<typeof schema>) {}
@@ -324,7 +333,7 @@ export class WorkflowExecutionRepository implements IWorkflowExecutionRepository
     return row?.at ?? null;
   }
 
-  async getRunStats(workflowId: number): Promise<WorkflowRunStats> {
+  async getRunStats(workflowId: number, since?: Date): Promise<WorkflowRunStats> {
     const rows = await this.db
       .select({
         status: schema.workflowExecutions.status,
@@ -332,7 +341,13 @@ export class WorkflowExecutionRepository implements IWorkflowExecutionRepository
         count: sql<number>`count(*)::int`,
       })
       .from(schema.workflowExecutions)
-      .where(and(eq(schema.workflowExecutions.workflowId, workflowId), eq(schema.workflowExecutions.isTest, false)))
+      .where(
+        and(
+          eq(schema.workflowExecutions.workflowId, workflowId),
+          eq(schema.workflowExecutions.isTest, false),
+          since ? sql`${schema.workflowExecutions.startedAt} >= ${since}` : undefined,
+        ),
+      )
       .groupBy(schema.workflowExecutions.status, schema.workflowExecutions.exitReason);
     const stats: WorkflowRunStats = { started: 0, running: 0, completed: 0, goal: 0, failed: 0, cancelled: 0 };
     for (const row of rows) {
@@ -398,56 +413,239 @@ export class WorkflowExecutionRepository implements IWorkflowExecutionRepository
     return rows.map(mapStep);
   }
 
-  async getNodeStats(workflowId: number): Promise<WorkflowNodeStats[]> {
+  async getNodeStats(workflowId: number, since?: Date): Promise<WorkflowNodeStats[]> {
+    const step = schema.workflowStepExecutions;
+    // A waiting step counts as active whenever it started; the rest only
+    // when they started in the period.
+    const inPeriod = since ? sql`(${step.status} = 'PENDING' OR ${step.startedAt} >= ${since})` : undefined;
     const rows = await this.db
       .select({
-        nodeId: schema.workflowStepExecutions.nodeId,
-        status: schema.workflowStepExecutions.status,
+        nodeId: step.nodeId,
+        status: step.status,
         count: sql<number>`count(*)::int`,
       })
-      .from(schema.workflowStepExecutions)
-      .innerJoin(
-        schema.workflowExecutions,
-        eq(
-          schema.workflowStepExecutions.executionId,
-          schema.workflowExecutions.id,
+      .from(step)
+      .innerJoin(schema.workflowExecutions, eq(step.executionId, schema.workflowExecutions.id))
+      .where(
+        and(
+          eq(schema.workflowExecutions.workflowId, workflowId),
+          eq(schema.workflowExecutions.isTest, false),
+          inPeriod,
         ),
       )
-      .where(and(eq(schema.workflowExecutions.workflowId, workflowId), eq(schema.workflowExecutions.isTest, false)))
-      .groupBy(
-        schema.workflowStepExecutions.nodeId,
-        schema.workflowStepExecutions.status,
-      );
+      .groupBy(step.nodeId, step.status);
 
     const statsMap = new Map<string, WorkflowNodeStats>();
-
     for (const row of rows) {
-      if (!statsMap.has(row.nodeId)) {
-        statsMap.set(row.nodeId, {
-          nodeId: row.nodeId,
-          total: 0,
-          active: 0,
-          completed: 0,
-          failed: 0,
-          skipped: 0,
-        });
+      let stats = statsMap.get(row.nodeId);
+      if (!stats) {
+        stats = { nodeId: row.nodeId, total: 0, active: 0, completed: 0, failed: 0, skipped: 0 };
+        statsMap.set(row.nodeId, stats);
       }
-
-      const stats = statsMap.get(row.nodeId)!;
-      stats.total += row.count;
-
-      if (row.status === "PENDING") {
-        stats.active += row.count;
-      } else if (row.status === "COMPLETED") {
-        stats.completed += row.count;
-      } else if (row.status === "FAILED") {
-        stats.failed += row.count;
-      } else if (row.status === "SKIPPED") {
-        stats.skipped += row.count;
-      }
+      const n = Number(row.count);
+      stats.total += n;
+      if (row.status === "PENDING") stats.active += n;
+      else if (row.status === "COMPLETED") stats.completed += n;
+      else if (row.status === "FAILED") stats.failed += n;
+      else if (row.status === "SKIPPED") stats.skipped += n;
     }
 
+    // Runs that ended early stay at the step they were on: that step shows them.
+    const w = schema.workflowExecutions;
+    const exits = await this.db
+      .select({ nodeId: w.currentNodeId, count: sql<number>`count(*)::int` })
+      .from(w)
+      .where(
+        and(
+          eq(w.workflowId, workflowId),
+          eq(w.isTest, false),
+          sql`${w.status} <> 'RUNNING'`,
+          sql`${w.exitReason} IN (${sql.join(
+            EARLY_EXIT_REASONS.map((r) => sql`${r}`),
+            sql`, `,
+          )})`,
+          isNotNull(w.currentNodeId),
+          since ? sql`${w.startedAt} >= ${since}` : undefined,
+        ),
+      )
+      .groupBy(w.currentNodeId);
+    for (const row of exits) {
+      if (!row.nodeId) continue;
+      let stats = statsMap.get(row.nodeId);
+      if (!stats) {
+        stats = { nodeId: row.nodeId, total: 0, active: 0, completed: 0, failed: 0, skipped: 0 };
+        statsMap.set(row.nodeId, stats);
+      }
+      stats.exited = Number(row.count);
+    }
+    for (const stats of statsMap.values()) stats.exited ??= 0;
     return Array.from(statsMap.values());
+  }
+
+  async getReportSeries(
+    workflowId: number,
+    period: WorkflowReportPeriod,
+    messageStepTypes: readonly string[],
+    options: { engagement?: boolean } = {},
+  ): Promise<WorkflowReportPoint[]> {
+    const engagementOn = period.interval === "day" && options.engagement !== false;
+    // Only these two literals reach the SQL text; everything else is a parameter.
+    const unit = sql.raw(period.interval === "hour" ? "'hour'" : "'day'");
+    const step = sql.raw(period.interval === "hour" ? "interval '1 hour'" : "interval '1 day'");
+    const days = Math.max(1, Math.floor(period.days));
+    const types = messageStepTypes.length > 0 ? messageStepTypes : ["__none__"];
+    const typeList = sql.join(
+      types.map((t) => sql`${t}`),
+      sql`, `,
+    );
+    // Buckets are UTC, like the triggers' daily statistics.
+    const query = sql`
+      WITH buckets AS (
+        SELECT generate_series(
+          date_trunc(${unit}, (now() - make_interval(days => ${days})) AT TIME ZONE 'UTC'),
+          date_trunc(${unit}, now() AT TIME ZONE 'UTC'),
+          ${step}
+        ) AS bucket
+      ),
+      entered AS (
+        SELECT date_trunc(${unit}, started_at AT TIME ZONE 'UTC') AS bucket, count(*) AS n
+        FROM workflow_executions
+        WHERE workflow_id = ${workflowId} AND is_test = false
+          AND started_at >= now() - make_interval(days => ${days})
+        GROUP BY 1
+      ),
+      converted AS (
+        SELECT date_trunc(${unit}, completed_at AT TIME ZONE 'UTC') AS bucket, count(*) AS n
+        FROM workflow_executions
+        WHERE workflow_id = ${workflowId} AND is_test = false AND exit_reason = 'goal'
+          AND completed_at >= now() - make_interval(days => ${days})
+        GROUP BY 1
+      ),
+      message_steps AS (
+        SELECT DISTINCT v.id AS version_id, n ->> 'id' AS node_id
+        FROM workflow_versions v
+        CROSS JOIN LATERAL jsonb_array_elements(coalesce(v.graph -> 'nodes', '[]'::jsonb)) AS n
+        WHERE v.workflow_id = ${workflowId} AND v.is_test = false AND n ->> 'type' IN (${typeList})
+      ),
+      engagement AS (
+        SELECT day::timestamp AS bucket, sum(unique_opened) AS opened, sum(unique_clicked) AS clicked
+        FROM workflow_daily_stats
+        WHERE workflow_id = ${workflowId} AND ${engagementOn}::boolean
+          AND day >= ((now() - make_interval(days => ${days})) AT TIME ZONE 'UTC')::date
+        GROUP BY day
+      ),
+      sent AS (
+        SELECT date_trunc(${unit}, s.completed_at AT TIME ZONE 'UTC') AS bucket, count(*) AS n
+        FROM workflow_step_executions s
+        JOIN workflow_executions e ON e.id = s.execution_id
+        JOIN message_steps m ON m.version_id = e.version_id AND m.node_id = s.node_id
+        WHERE e.workflow_id = ${workflowId} AND e.is_test = false AND s.status = 'COMPLETED'
+          AND s.completed_at >= now() - make_interval(days => ${days})
+        GROUP BY 1
+      )
+      SELECT
+        to_char(buckets.bucket, 'YYYY-MM-DD"T"HH24:MI:SS".000Z"') AS timestamp,
+        coalesce(entered.n, 0) AS entered,
+        coalesce(sent.n, 0) AS sent,
+        coalesce(converted.n, 0) AS converted,
+        coalesce(engagement.opened, 0) AS opened,
+        coalesce(engagement.clicked, 0) AS clicked
+      FROM buckets
+      LEFT JOIN entered ON entered.bucket = buckets.bucket
+      LEFT JOIN sent ON sent.bucket = buckets.bucket
+      LEFT JOIN converted ON converted.bucket = buckets.bucket
+      LEFT JOIN engagement ON engagement.bucket = buckets.bucket
+      ORDER BY buckets.bucket ASC
+    `;
+    const result = await this.db.execute(query);
+    return (result.rows as Array<Record<string, unknown>>).map((r) => ({
+      timestamp: String(r.timestamp),
+      entered: Number(r.entered),
+      sent: Number(r.sent),
+      converted: Number(r.converted),
+      opened: Number(r.opened),
+      clicked: Number(r.clicked),
+    }));
+  }
+
+  async getMessageStats(
+    workflowId: number,
+    sinceDay: string,
+  ): Promise<Array<WorkflowMessageStats & { nodeId: string }>> {
+    const d = schema.workflowDailyStats;
+    const sum = (column: AnyPgColumn) => sql<number>`coalesce(sum(${column}), 0)::int`;
+    const rows = await this.db
+      .select({
+        nodeId: d.nodeId,
+        channel: sql<string>`max(${d.channel})`,
+        sent: sum(d.sent),
+        delivered: sum(d.delivered),
+        bounced: sum(d.bounced),
+        complained: sum(d.complained),
+        failed: sum(d.failed),
+        opened: sum(d.opened),
+        clicked: sum(d.clicked),
+        uniqueOpened: sum(d.uniqueOpened),
+        uniqueClicked: sum(d.uniqueClicked),
+        unsubscribed: sum(d.unsubscribed),
+      })
+      .from(d)
+      .where(and(eq(d.workflowId, workflowId), sql`${d.day} >= ${sinceDay}::date`))
+      .groupBy(d.nodeId);
+    return rows.map((r) => ({
+      nodeId: r.nodeId,
+      channel: r.channel === "sms" ? "sms" : "email",
+      sent: Number(r.sent),
+      delivered: Number(r.delivered),
+      bounced: Number(r.bounced),
+      complained: Number(r.complained),
+      failed: Number(r.failed),
+      opened: Number(r.opened),
+      clicked: Number(r.clicked),
+      uniqueOpened: Number(r.uniqueOpened),
+      uniqueClicked: Number(r.uniqueClicked),
+      unsubscribed: Number(r.unsubscribed),
+    }));
+  }
+
+  async listSentMessages(workflowId: number, filter: WorkflowSentFilter): Promise<WorkflowSentMessage[]> {
+    const limit = Math.max(1, Math.min(filter.limit, 200));
+    const after = filter.after
+      ? sql`AND (x.sent_at, x.channel, x.id) < (${filter.after.sentAt}::timestamptz, ${filter.after.channel}::text, ${filter.after.id}::int)`
+      : sql``;
+    const channel = filter.channel ? sql`AND x.channel = ${filter.channel}` : sql``;
+    // The email log has no step column: the step is in the send's dedupe key (`wf-<run>[-g<n>]-<step>`).
+    const query = sql`
+      SELECT * FROM (
+        SELECT 'email'::text AS channel, l.id, l.workflow_execution_id AS run_id,
+          regexp_replace(l.dedupe_key, '^wf-[0-9]+-(g[0-9]+-)?', '') AS node_id,
+          e.contact_id, l.email AS recipient, l.status, l.error, l.sent_at
+        FROM triggered_send_logs l
+        JOIN workflow_executions e ON e.id = l.workflow_execution_id
+        WHERE e.workflow_id = ${workflowId} AND e.is_test = false
+        UNION ALL
+        SELECT 'sms'::text AS channel, m.id, m.workflow_execution_id AS run_id, m.node_id,
+          m.contact_id, m.recipient, m.status, m.error, m.sent_at
+        FROM message_logs m
+        JOIN workflow_executions e ON e.id = m.workflow_execution_id
+        WHERE e.workflow_id = ${workflowId} AND e.is_test = false AND m.is_test = false
+      ) x
+      WHERE true ${channel} ${after}
+      ORDER BY x.sent_at DESC, x.channel DESC, x.id DESC
+      LIMIT ${limit}
+    `;
+    const result = await this.db.execute(query);
+    return (result.rows as Array<Record<string, unknown>>).map((r) => ({
+      channel: r.channel as WorkflowSentMessage["channel"],
+      id: Number(r.id),
+      runId: Number(r.run_id),
+      nodeId: (r.node_id as string | null) ?? null,
+      contactId: r.contact_id === null || r.contact_id === undefined ? null : Number(r.contact_id),
+      recipient: String(r.recipient),
+      status: String(r.status),
+      error: (r.error as string | null) ?? null,
+      sentAt: new Date(r.sent_at as string),
+    }));
   }
 }
 

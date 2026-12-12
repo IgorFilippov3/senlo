@@ -231,6 +231,12 @@ const handlers: HandlerTable<SenloServerActions> = {
   "workflows.contactRuns": read((s, userId, projectId: number, email: string) =>
     s.automationRuns.contactRuns(userId, projectId, email),
   ),
+  "workflows.report": read((s, userId, workflowId: number, period: unknown) =>
+    s.automationRuns.report(userId, workflowId, period),
+  ),
+  "workflows.sent": read((s, userId, workflowId: number, filter: unknown) =>
+    s.automationRuns.sentMessages(userId, workflowId, filter),
+  ),
 
   "editor.save": {
     refresh: true,

@@ -12,24 +12,32 @@ import { constantTimeEqual, openJson, sealJson, signPayload } from "./signing";
 export interface TrackingTokenData {
   campaignId: number;
   email: string;
+  /** The send (`triggered_send_logs.id`), so an open or click counts for the automation step that sent it. */
+  sendLogId?: number;
 }
 
 export async function sealTrackingToken(
   data: TrackingTokenData,
   secret: string,
 ): Promise<string> {
-  return sealJson({ c: data.campaignId, e: data.email }, secret);
+  return sealJson(
+    data.sendLogId !== undefined ? { c: data.campaignId, e: data.email, l: data.sendLogId } : { c: data.campaignId, e: data.email },
+    secret,
+  );
 }
 
 export async function openTrackingToken(
   token: string,
   secret: string,
 ): Promise<TrackingTokenData | null> {
-  const value = (await openJson(token, secret)) as { c?: unknown; e?: unknown } | null;
+  const value = (await openJson(token, secret)) as { c?: unknown; e?: unknown; l?: unknown } | null;
   if (!value || typeof value.c !== "number" || typeof value.e !== "string") {
     return null;
   }
-  return { campaignId: value.c, email: value.e };
+  // Mail sent before tokens carried the send has no `l`.
+  return typeof value.l === "number" && Number.isInteger(value.l)
+    ? { campaignId: value.c, email: value.e, sendLogId: value.l }
+    : { campaignId: value.c, email: value.e };
 }
 
 /**

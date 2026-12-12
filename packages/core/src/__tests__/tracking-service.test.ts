@@ -40,6 +40,15 @@ describe("TrackingService", () => {
     repos.campaigns.logEvent.mockRejectedValueOnce(new Error("db down"));
     expect(await service.trackOpen(42, "a@b.co", { userAgent: "ua", ip: "ip" })).toEqual({ success: false, error: "db down" });
     expect(await service.trackClick(42, "a@b.co", "https://ok.test/a", { userAgent: "ua", ip: "ip" })).toEqual({ success: true });
-    expect(repos.campaigns.logEvent).toHaveBeenLastCalledWith({ campaignId: 42, email: "a@b.co", type: "CLICK", linkUrl: "https://ok.test/a", metadata: { userAgent: "ua", ip: "ip" } });
+    expect(repos.campaigns.logEvent).toHaveBeenLastCalledWith({ campaignId: 42, email: "a@b.co", sendLogId: null, type: "CLICK", linkUrl: "https://ok.test/a", metadata: { userAgent: "ua", ip: "ip" } });
+  });
+
+  it("passes the send from the token, so an automation step counts the open or click", async () => {
+    const token = await sealTrackingToken({ campaignId: 42, email: "a@b.co", sendLogId: 9 }, SECRET);
+    const url = "https://ok.test/a";
+    const click = await service.resolveClick(token, url, await clickSignature(token, url, SECRET));
+    expect(click).toEqual({ follow: true, campaignId: 42, email: "a@b.co", sendLogId: 9 });
+    await service.trackOpen(42, "a@b.co", { userAgent: "ua", ip: "ip" }, 9);
+    expect(repos.campaigns.logEvent).toHaveBeenLastCalledWith(expect.objectContaining({ type: "OPEN", sendLogId: 9 }));
   });
 });
