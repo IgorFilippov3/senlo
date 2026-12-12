@@ -6,7 +6,7 @@ import { z } from "zod";
 import { API_PERMISSIONS } from "../api-principal";
 import { emailDesignDocumentSchema } from "../emailDesign";
 import type { EmailTemplate } from "../emailTemplate";
-import type { Campaign, Workflow, WorkflowReport, WorkflowRunDetail } from "../domain";
+import type { Campaign, Workflow, WorkflowAbTestReport, WorkflowReport, WorkflowRunDetail } from "../domain";
 import type { ProjectEventSummary } from "../services/workflowService";
 
 /**
@@ -475,6 +475,37 @@ export const ApiAutomationStatsSchema = z.object({
 });
 export type ApiAutomationStats = z.infer<typeof ApiAutomationStatsSchema>;
 
+export const ApiAutomationAbTestsSchema = z.object({
+  automationId: z.number().int(),
+  items: z.array(
+    z.object({
+      nodeId: z.string().describe("The A/B test step, as in the automation's export."),
+      status: z
+        .enum(["not_started", "running", "winner"])
+        .describe("not_started: no real run reached the step yet; winner: every contact now gets `winner`."),
+      startedAt: isoDate.nullable(),
+      winner: z.string().nullable().describe("The variant picked in the app (A–D), or null."),
+      winnerAt: isoDate.nullable(),
+      variants: z.array(
+        z.object({
+          id: z.string(),
+          entered: z.number().int().describe("Runs the step sent this variant to."),
+          converted: z.number().int().describe("Of those, runs that reached the automation's goal."),
+          sent: z.number().int(),
+          delivered: z.number().int(),
+          uniqueOpened: z.number().int(),
+          uniqueClicked: z.number().int(),
+          unsubscribed: z.number().int(),
+          openRate: z.number().describe("uniqueOpened / delivered, 0-1."),
+          clickRate: z.number().describe("uniqueClicked / delivered, 0-1."),
+          conversionRate: z.number().describe("converted / entered, 0-1."),
+        }),
+      ),
+    }),
+  ),
+});
+export type ApiAutomationAbTests = z.infer<typeof ApiAutomationAbTestsSchema>;
+
 const iso = (d: Date | string | null | undefined) => (d ? new Date(d).toISOString() : null);
 
 export function toApiAutomation(w: Workflow): ApiAutomation {
@@ -510,6 +541,26 @@ export function toApiAutomationStats(automationId: number, report: WorkflowRepor
       messages: n.messages ?? null,
     })),
     series: report.series,
+  };
+}
+
+export function toApiAutomationAbTests(automationId: number, tests: WorkflowAbTestReport[]): ApiAutomationAbTests {
+  const rate = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 10000) / 10000 : 0);
+  return {
+    automationId,
+    items: tests.map((t) => ({
+      nodeId: t.nodeId,
+      status: t.state?.winner ? "winner" : t.state ? "running" : "not_started",
+      startedAt: iso(t.state?.startedAt),
+      winner: t.state?.winner ?? null,
+      winnerAt: iso(t.state?.winnerAt),
+      variants: t.variants.map((v) => ({
+        ...v,
+        openRate: rate(v.uniqueOpened, v.delivered),
+        clickRate: rate(v.uniqueClicked, v.delivered),
+        conversionRate: rate(v.converted, v.entered),
+      })),
+    })),
   };
 }
 

@@ -1045,6 +1045,41 @@ describe("API v1 automations", () => {
     });
   });
 
+  it("answers each A/B test's state and variant results with their rates", async () => {
+    const abTests = vi.fn(async () => [
+      {
+        nodeId: "ab",
+        state: { workflowId: 30, nodeId: "ab", startedAt: at, winner: "B", winnerAt: at },
+        variants: [
+          { id: "A", entered: 10, converted: 1, sent: 10, delivered: 8, uniqueOpened: 4, uniqueClicked: 2, unsubscribed: 0 },
+          { id: "B", entered: 0, converted: 0, sent: 0, delivered: 0, uniqueOpened: 0, uniqueClicked: 0, unsubscribed: 0 },
+        ],
+      },
+      { nodeId: "ab2", state: null, variants: [] },
+    ]);
+    const { routes } = host({ automationRuns: { abTests } });
+    const response = await routes.v1AutomationAbTests.GET(call("GET", "/api/v1/automations/30/ab-tests"), params({ id: "30" }));
+    expect(response.status).toBe(200);
+    expect((await response.json()).data).toEqual({
+      automationId: 30,
+      items: [
+        {
+          nodeId: "ab",
+          status: "winner",
+          startedAt: at.toISOString(),
+          winner: "B",
+          winnerAt: at.toISOString(),
+          variants: [
+            { id: "A", entered: 10, converted: 1, sent: 10, delivered: 8, uniqueOpened: 4, uniqueClicked: 2, unsubscribed: 0, openRate: 0.5, clickRate: 0.25, conversionRate: 0.1 },
+            { id: "B", entered: 0, converted: 0, sent: 0, delivered: 0, uniqueOpened: 0, uniqueClicked: 0, unsubscribed: 0, openRate: 0, clickRate: 0, conversionRate: 0 },
+          ],
+        },
+        { nodeId: "ab2", status: "not_started", startedAt: null, winner: null, winnerAt: null, variants: [] },
+      ],
+    });
+    expect(abTests).toHaveBeenCalledWith(principal, 30);
+  });
+
   it("passes the period from the query and answers the report", async () => {
     const messages = { sent: 2, delivered: 2, bounced: 0, complained: 0, failed: 0, opened: 1, clicked: 0, uniqueOpened: 1, uniqueClicked: 0, unsubscribed: 0 };
     const report = vi.fn(async () => ({

@@ -19,6 +19,7 @@ import {
   toApiAutomation,
   toApiAutomationRun,
   toApiAutomationStats,
+  toApiAutomationAbTests,
   toApiEvent,
   toApiTrigger,
   toApiTemplate,
@@ -341,6 +342,14 @@ export function createSenloRoutes(host: SenloHost) {
           ...(query.has("channel") ? { channel: query.get("channel") } : {}),
         };
         return { data: toApiAutomationStats(id, await services().automationRuns.report(principal, id, period)) };
+      }),
+    },
+
+    /** `GET /api/v1/automations/[id]/ab-tests`: each A/B test step's state and variant results. */
+    v1AutomationAbTests: {
+      GET: v1Route<{ id: string }>("getAutomationAbTests", { permission: "manage" }, async ({ principal, params }) => {
+        const id = pathId(params.id, "Automation");
+        return { data: toApiAutomationAbTests(id, await services().automationRuns.abTests(principal, id)) };
       }),
     },
 

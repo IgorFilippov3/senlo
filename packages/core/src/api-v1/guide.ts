@@ -22,7 +22,7 @@ extendZodWithOpenApi(z);
  */
 
 /** Bumped when the guide changes in a way a client may want to notice. */
-export const API_GUIDE_VERSION = 16;
+export const API_GUIDE_VERSION = 17;
 
 export const AUTOMATION_STEP_TYPES: Array<{ type: string; summary: string; data: string }> = [
   {
@@ -38,7 +38,7 @@ export const AUTOMATION_STEP_TYPES: Array<{ type: string; summary: string; data:
   {
     type: "ab_test",
     summary:
-      "An A/B test of an email: 2 to 4 variants (ids A, B, C, D in order), each its own trigger's email and optional subject, with weights that add up to 100. A contact always gets the same variant (picked from the contact and the step by weight). The user picks the winner in the app (A/B tests tab); from then on every contact gets it. Results per variant are in the app; test runs are not counted. Use it instead of a Send email step when the user wants to compare emails or subjects.",
+      "An A/B test of an email: 2 to 4 variants (ids A, B, C, D in order), each its own trigger's email and optional subject, with weights that add up to 100. A contact always gets the same variant (picked from the contact and the step by weight). The user picks the winner in the app (A/B tests tab); from then on every contact gets it. Read each variant's results with GET /api/v1/automations/{id}/ab-tests (the MCP tool get_automation_ab_tests): compare by conversion when the automation has a goal, by clicks otherwise, and say when there are too few deliveries (under 100 per variant) to tell; test runs are not counted. Use it instead of a Send email step when the user wants to compare emails or subjects.",
     data: '{ variants: [{ id: "A", weight: 50, triggerId: "17", subject?: "Welcome!", label?: "Control" }, { id: "B", weight: 50, triggerId: "18", subject?: "Your first project" }] } — in an export, emailRef: "<trigger name>" instead of triggerId in each variant.',
   },
   {

@@ -7,6 +7,7 @@ import { z } from "zod";
 import {
   ApiAutomationRunSchema,
   ApiAutomationStatsSchema,
+  ApiAutomationAbTestsSchema,
   ApiAutomationSchema,
   ApiAutomationWithExportSchema,
   ApiAutomationWithWarningsSchema,
@@ -459,6 +460,22 @@ function buildRegistry(): OpenAPIRegistry {
     responses: {
       200: { description: "The statistics.", ...json(dataEnvelope(registry.register("AutomationStats", ApiAutomationStatsSchema))) },
       ...invalid,
+      ...notFound,
+      ...commonErrors,
+    },
+  });
+
+  registry.registerPath({
+    method: "get",
+    path: "/api/v1/automations/{id}/ab-tests",
+    operationId: "getAutomationAbTests",
+    summary: "Get A/B test results",
+    description:
+      "Every A/B test step of the automation's draft: whether it runs or has a winner (picked by the user in the app), and each variant's results since the test started: runs, goals, delivered, unique opens and clicks, unsubscribes, and their rates. Test runs are left out. Compare by conversion when the automation has a goal, by clicks otherwise; with fewer than 100 delivered per variant the difference is noise.",
+    security,
+    request: { params: idParam },
+    responses: {
+      200: { description: "The A/B tests.", ...json(dataEnvelope(registry.register("AutomationAbTests", ApiAutomationAbTestsSchema))) },
       ...notFound,
       ...commonErrors,
     },

@@ -90,6 +90,8 @@ Good first requests, with your own product in them:
 
 For an automation, the agent needs your real event names and the fields they carry. It looks them up with `list_events`, and asks you when an event has never reached the workspace yet. If you tell it to go ahead without answers, it ends with a list of everything it assumed, so you can check each one.
 
+Once an automation is live, the agent can read how it does: *"How is the onboarding automation doing? Where do people drop out?"* It reads the runs, conversions, deliveries, opens and clicks of each step (`get_automation_stats`) and names the step that loses people. For an A/B test step, *"Which variant of the welcome email is winning?"* gets each variant's results (`get_automation_ab_tests`); the agent recommends a winner, and you pick it on the automation's A/B tests tab.
+
 ## Warnings
 
 Reading, creating or changing a template or an automation also returns warnings: things that saved but are probably wrong, such as an event the workspace never received, a field its events never carried, email variants with nothing for other values, or a button that links to your home page. The agent is told to fix them or tell you about them. Ask *"Review automation 12"* and it starts from these. See [Warnings](../api/v1.mdx#warnings).
