@@ -432,6 +432,11 @@ export const emailTemplateVersions = pgTable(
       .references(() => emailTemplates.id, { onDelete: "cascade" }),
     version: integer("version").notNull(),
     design: jsonb("design").notNull(),
+    /**
+     * The code of an HTML template's version (IHO-7); `design` is then the
+     * empty document. Null for a designed template, whose HTML is rendered.
+     */
+    html: text("html"),
     subject: text("subject").notNull(),
     preheader: text("preheader"),
     /** `TemplateVersionSource`: editor, api, mcp, baseline. */

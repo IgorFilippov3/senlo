@@ -55,6 +55,8 @@ function versionsFake() {
         templateId: d.templateId,
         version: ofTemplate(d.templateId).length + 1,
         design: d.design,
+        html: d.html ?? null,
+        format: d.html ? "html" : "design",
         subject: d.subject,
         preheader: d.preheader,
         source: d.source,
@@ -67,7 +69,7 @@ function versionsFake() {
     listByTemplate: async (tid: number, limit: number) =>
       ofTemplate(tid)
         .slice(0, limit)
-        .map(({ design: _design, ...summary }) => summary),
+        .map(({ design: _design, html: _html, ...summary }) => summary),
     findById: async (id: number) => rows.find((r) => r.id === id) ?? null,
   };
 }
@@ -210,6 +212,36 @@ describe("TemplateService", () => {
       // A designed template's HTML is what its design renders: never written as code.
       await expect(service.saveHtml("alice", 10, { html: "<p/>", name: "n", subject: "s" })).rejects.toBeInstanceOf(ValidationError);
       expect(repos.templates.update).not.toHaveBeenCalled();
+    });
+
+    it("keeps the imported code as a baseline on the first save, then a version per save", async () => {
+      const { service, repos } = withHtmlTemplate();
+      await service.saveHtml("alice", 13, { html: "<p>Edited</p>", name: "t13", subject: "Reset" });
+      const rows = repos.templateVersions.rows;
+      expect(rows).toEqual([
+        expect.objectContaining({ version: 1, source: "baseline", html, format: "html" }),
+        expect.objectContaining({ version: 2, source: "editor", html: "<p>Edited</p>", format: "html", author: expect.objectContaining({ kind: "user", userId: "alice" }) }),
+      ]);
+      expect(rows[1].design).toEqual(EMPTY_EMAIL_DESIGN);
+    });
+
+    it("adds no version when the code and info did not change", async () => {
+      const { service, repos } = withHtmlTemplate();
+      await service.saveHtml("alice", 13, { html: "<p>Edited</p>", name: "t13", subject: "Reset" });
+      await service.saveHtml("alice", 13, { html: "<p>Edited</p>", name: "Renamed", subject: "Reset" });
+      expect(repos.templateVersions.rows).toHaveLength(2);
+      await service.saveHtml("alice", 13, { html: "<p>Edited again</p>", name: "Renamed", subject: "Reset" });
+      expect(repos.templateVersions.rows).toHaveLength(3);
+    });
+
+    it("lists HTML versions apart from design versions", async () => {
+      const { service } = withHtmlTemplate();
+      await service.saveHtml("alice", 13, { html: "<p>Edited</p>", name: "t13", subject: "Reset" });
+      await service.saveFromEditor("alice", 11, { design: designA, html: "<p/>" });
+      expect((await service.listVersions("alice", 13)).map((v) => v.format)).toEqual(["html", "html"]);
+      expect((await service.listVersions("alice", 11)).map((v) => v.format)).toEqual(["design"]);
+      const restored = await service.getVersion("alice", 13, (await service.listVersions("alice", 13))[0].id);
+      expect(restored.html).toBe("<p>Edited</p>");
     });
 
     it("sends a test of the code with its tags filled in", async () => {
@@ -706,6 +738,23 @@ describe("TemplateService through API v1", () => {
   it("refuses to create in another project, before looking at the body", async () => {
     const { service: s } = service();
     await expect(s.createFromApi(agent, 2, {})).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("an update without a design keeps an HTML template's code; one with a design rebuilds it as designed", async () => {
+    const { service: s, repos, templates } = service();
+    const code = "<p>Hi {{FNAME}}</p>";
+    templates.set(13, tpl(13, 1, { html: code, designJson: null }));
+
+    await s.updateFromApi(curl, 13, { subject: "New subject" });
+    expect(repos.templates.update.mock.calls[0][0]).toMatchObject({ id: 13, subject: "New subject", designJson: null, html: code });
+    expect(repos.templateVersions.rows.at(-1)).toMatchObject({ html: code, format: "html", subject: "New subject" });
+
+    templates.set(13, tpl(13, 1, { html: code, designJson: null, subject: "New subject" }));
+    await s.updateFromApi(curl, 13, { design: validDesign });
+    const rebuilt = repos.templates.update.mock.calls[1][0];
+    expect(rebuilt.designJson).toEqual(validDesign);
+    expect(rebuilt.html).toContain("<html");
+    expect(repos.templateVersions.rows.at(-1)).toMatchObject({ html: null, format: "design" });
   });
 
   it("updates only what is sent, keeps a version and renders the HTML again", async () => {

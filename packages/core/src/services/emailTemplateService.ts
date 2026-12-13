@@ -157,13 +157,16 @@ export function versionSource(caller: Caller): Exclude<TemplateVersionSource, "b
 /** The part of a template a version keeps: what the recipient gets. */
 interface TemplateContent {
   design: EmailDesignDocument;
+  /** An HTML template's code (its design is then the empty one); null for a designed template. */
+  html: string | null;
   subject: string;
   preheader: string | null;
 }
 
-function contentOf(template: Pick<EmailTemplate, "designJson" | "subject" | "preheader">): TemplateContent {
+function contentOf(template: Pick<EmailTemplate, "designJson" | "html" | "subject" | "preheader">): TemplateContent {
   return {
     design: template.designJson ?? EMPTY_EMAIL_DESIGN,
+    html: template.designJson ? null : template.html,
     subject: template.subject,
     preheader: template.preheader || null,
   };
@@ -190,7 +193,12 @@ function testSubject(subject: string, input: TestSendInput, project: Project): s
 }
 
 function sameContent(a: TemplateContent, b: TemplateContent): boolean {
-  return a.subject === b.subject && (a.preheader || null) === (b.preheader || null) && sameJson(a.design, b.design);
+  return (
+    a.subject === b.subject &&
+    (a.preheader || null) === (b.preheader || null) &&
+    (a.html ?? null) === (b.html ?? null) &&
+    sameJson(a.design, b.design)
+  );
 }
 
 /** A trigger's variables as merge tags for the editor's picker. */
@@ -331,6 +339,7 @@ export class TemplateService {
       template,
       {
         design: input.design,
+        html: null,
         subject: input.metadata?.subject ?? template.subject,
         preheader: input.metadata ? (input.metadata.preheader ?? null) : template.preheader,
       },
@@ -369,6 +378,11 @@ export class TemplateService {
     if (!isHtmlTemplate(template)) {
       throw new ValidationError("This template is built in the visual editor. Its HTML is generated on save.");
     }
+    await this.recordVersion(
+      template,
+      { design: EMPTY_EMAIL_DESIGN, html: input.html, subject: input.subject, preheader: input.preheader || null },
+      userId,
+    );
     const updated = await this.repos.templates.update({
       id: templateId,
       html: input.html,
@@ -426,6 +440,7 @@ export class TemplateService {
 
     const content: TemplateContent = {
       design: input.design as EmailDesignDocument,
+      html: null,
       subject: input.subject,
       preheader: input.preheader || null,
     };
@@ -459,8 +474,12 @@ export class TemplateService {
     if (dryRun) return null;
 
     const current = contentOf(template);
+    // A new design makes any template a designed one, an HTML template too
+    // (an agent rebuilding imported code). Without one, an HTML template keeps
+    // its code: taking its empty design would replace the code with nothing.
     const next: TemplateContent = {
       design: (input.design as EmailDesignDocument | undefined) ?? current.design,
+      html: input.design !== undefined ? null : current.html,
       subject: input.subject ?? current.subject,
       preheader: input.preheader !== undefined ? input.preheader || null : current.preheader,
     };
@@ -471,8 +490,8 @@ export class TemplateService {
       locale: input.locale,
       subject: next.subject,
       preheader: next.preheader,
-      designJson: next.design,
-      html: await this.renderStoredHtml(project.id, next),
+      designJson: next.html !== null ? null : next.design,
+      html: next.html ?? (await this.renderStoredHtml(project.id, next)),
     });
     if (!updated) throw new NotFoundError("Template", templateId);
     await this.audit(caller, "saved", templateId, project.id);
@@ -495,7 +514,7 @@ export class TemplateService {
       content = contentOf(found.template);
     } else {
       project = await this.access.requireProject(caller, projectId, "read");
-      content = { design: input.design as EmailDesignDocument, subject: "", preheader: null };
+      content = { design: input.design as EmailDesignDocument, html: null, subject: "", preheader: null };
     }
     if (input.subject !== undefined) content.subject = input.subject;
     if (input.preheader !== undefined) content.preheader = input.preheader || null;
@@ -554,7 +573,10 @@ export class TemplateService {
       if (sameContent(latest, next)) return;
     } else {
       const current = contentOf(before);
-      if (before.designJson && !sameJson(before.designJson, EMPTY_EMAIL_DESIGN) && !sameContent(current, next)) {
+      // An HTML template always has content worth keeping: what it was
+      // imported or created with. A designed one only once it left the empty design.
+      const hasContent = isHtmlTemplate(before) || !sameJson(before.designJson, EMPTY_EMAIL_DESIGN);
+      if (hasContent && !sameContent(current, next)) {
         await versions.append({ templateId: before.id, ...current, source: "baseline" });
       }
     }

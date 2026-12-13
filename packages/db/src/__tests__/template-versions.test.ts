@@ -90,6 +90,17 @@ describe("TemplateVersionRepository", () => {
     expect(await versions.listByTemplate(templateId, 1)).toHaveLength(1);
   });
 
+  it("keeps an HTML template's code and tells the formats apart", async () => {
+    await versions.append({ templateId, design: design("1"), subject: "s", preheader: null, source: "editor" });
+    const html = await versions.append({ templateId, design: design("empty"), html: "<p>Hi {{FNAME}}</p>", subject: "s", preheader: null, source: "editor" });
+    expect(html.html).toBe("<p>Hi {{FNAME}}</p>");
+    expect((await versions.findById(html.id))?.format).toBe("html");
+    const list = await versions.listByTemplate(templateId, 10);
+    expect(list.map((v) => v.format)).toEqual(["html", "design"]);
+    expect(list[0]).not.toHaveProperty("html");
+    expect((await versions.latest(templateId))?.html).toBe("<p>Hi {{FNAME}}</p>");
+  });
+
   it("goes with its template", async () => {
     const v = await versions.append({ templateId, design: design("1"), subject: "s", preheader: null, source: "editor" });
     await db.delete(schema.emailTemplates).where(eq(schema.emailTemplates.id, templateId));

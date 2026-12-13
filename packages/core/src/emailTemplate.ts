@@ -62,17 +62,29 @@ export interface EmailTemplateVersionSummary {
   preheader: string | null;
   source: TemplateVersionSource;
   author: TemplateVersionAuthor;
+  /**
+   * `html` for a version of an HTML template (its code, IHO-7), `design` for
+   * a designed one. A template an agent rebuilt from code has both kinds;
+   * each editor restores only its own.
+   */
+  format: TemplateVersionFormat;
   createdAt: Date;
 }
+
+export type TemplateVersionFormat = "design" | "html";
 
 /** One saved state of a template's content, as it can be restored. */
 export interface EmailTemplateVersion extends EmailTemplateVersionSummary {
   design: EmailDesignDocument;
+  /** The code of an HTML template's version (IHO-7), `design` then empty; null for a designed template. */
+  html: string | null;
 }
 
 export interface NewEmailTemplateVersion {
   templateId: number;
   design: EmailDesignDocument;
+  /** An HTML template's code; unset or null for a designed template. */
+  html?: string | null;
   subject: string;
   preheader: string | null;
   source: TemplateVersionSource;

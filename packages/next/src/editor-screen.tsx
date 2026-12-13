@@ -112,6 +112,8 @@ export function EditorScreen({ projectId, campaignId, call, endpoints, html, ...
         onNavigate={onNavigate}
         onSave={onSaveHtml}
         onSendTest={onSendTestHtml}
+        listVersions={editorActions.listVersions}
+        getVersion={editorActions.getVersion}
       />
     );
   }

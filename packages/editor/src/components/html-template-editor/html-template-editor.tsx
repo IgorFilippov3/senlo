@@ -5,7 +5,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type FC } from "react";
-import { ArrowLeft, Save, Send, Settings2 } from "lucide-react";
+import { ArrowLeft, History, Save, Send, Settings2 } from "lucide-react";
+import type { EmailTemplateVersion } from "@senlo/core";
 import { replaceMergeTags } from "@senlo/core";
 import { Button, Dialog, FormField, Input } from "@senlo/ui";
 import headerStyles from "../editor-header/editor-header.module.css";
@@ -16,6 +17,7 @@ import { useLeaveEditor } from "../../hooks/use-leave-editor";
 import { useUnsavedChanges } from "../../hooks/use-unsaved-changes";
 import { buildPreviewData } from "../../hooks/use-preview-data";
 import { TestSendModal } from "../test-send-modal/test-send-modal";
+import { HistoryModal } from "../history-modal/history-modal";
 import type { TestSendResult } from "../../types/test-send";
 
 export interface HtmlTemplateMetadata {
@@ -25,7 +27,8 @@ export interface HtmlTemplateMetadata {
   preheader?: string | null;
 }
 
-export interface HtmlTemplateEditorProps extends Pick<EditorHost, "baseUrl" | "sendingSetup" | "onNavigate" | "previewData"> {
+export interface HtmlTemplateEditorProps
+  extends Pick<EditorHost, "baseUrl" | "sendingSetup" | "onNavigate" | "previewData" | "listVersions" | "getVersion"> {
   templateId: number;
   /** The template's stored HTML. */
   initialHtml: string;
@@ -61,10 +64,12 @@ export const HtmlTemplateEditor: FC<HtmlTemplateEditorProps> = ({
   sendingSetup,
   onNavigate,
   previewData,
+  listVersions,
+  getVersion,
 }) => {
   const host = useMemo<EditorHost>(
-    () => ({ baseUrl, sendingSetup, onNavigate, previewData }),
-    [baseUrl, sendingSetup, onNavigate, previewData],
+    () => ({ baseUrl, sendingSetup, onNavigate, previewData, listVersions, getVersion }),
+    [baseUrl, sendingSetup, onNavigate, previewData, listVersions, getVersion],
   );
   return (
     <EditorHostProvider value={host}>
@@ -78,6 +83,7 @@ export const HtmlTemplateEditor: FC<HtmlTemplateEditorProps> = ({
         onSave={onSave}
         onSendTest={onSendTest}
         previewData={previewData}
+        hasHistory={Boolean(listVersions && getVersion)}
       />
     </EditorHostProvider>
   );
@@ -89,6 +95,7 @@ interface WorkspaceProps
   onSave: HtmlTemplateEditorProps["onSave"];
   onSendTest: HtmlTemplateEditorProps["onSendTest"];
   previewData: HtmlTemplateEditorProps["previewData"];
+  hasHistory: boolean;
 }
 
 const HtmlTemplateWorkspace: FC<WorkspaceProps> = ({
@@ -101,6 +108,7 @@ const HtmlTemplateWorkspace: FC<WorkspaceProps> = ({
   onSave,
   onSendTest,
   previewData,
+  hasHistory,
 }) => {
   // The editor store only carries `isDirty` here: the leave confirmation
   // and the unload guard read it from there.
@@ -124,6 +132,7 @@ const HtmlTemplateWorkspace: FC<WorkspaceProps> = ({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [isInfoOpen, setIsInfoOpen] = useState(false);
   const [isTestOpen, setIsTestOpen] = useState(false);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [draft, setDraft] = useState(meta);
 
   useEffect(() => {
@@ -182,6 +191,18 @@ const HtmlTemplateWorkspace: FC<WorkspaceProps> = ({
     [onSendTest, templateId, html, meta.subject],
   );
 
+  // A restored version is unsaved changes, as in the visual editor: Save makes it the newest version.
+  const restoreVersion = useCallback(
+    (version: EmailTemplateVersion) => {
+      if (version.html === null) return;
+      setHtml(version.html);
+      setPreviewHtml(version.html);
+      setMeta((m) => ({ ...m, subject: version.subject, preheader: version.preheader ?? "" }));
+      setDirty(true);
+    },
+    [setDirty],
+  );
+
   const applyInfo = (event: React.FormEvent) => {
     event.preventDefault();
     setMeta(draft);
@@ -237,6 +258,12 @@ const HtmlTemplateWorkspace: FC<WorkspaceProps> = ({
               <Send size={16} />
               <span>Test</span>
             </Button>
+            {hasHistory && (
+              <Button variant="outline" size="sm" onClick={() => setIsHistoryOpen(true)} title="Version history">
+                <History size={16} />
+                <span>History</span>
+              </Button>
+            )}
           </div>
         </div>
       </header>
@@ -274,6 +301,15 @@ const HtmlTemplateWorkspace: FC<WorkspaceProps> = ({
       </div>
 
       <TestSendModal isOpen={isTestOpen} onClose={() => setIsTestOpen(false)} send={sendTest} />
+
+      <HistoryModal
+        isOpen={isHistoryOpen}
+        onClose={() => setIsHistoryOpen(false)}
+        templateId={templateId}
+        onRestore={restoreVersion}
+        format="html"
+        isDirty={isDirty}
+      />
 
       <Dialog
         isOpen={isInfoOpen}

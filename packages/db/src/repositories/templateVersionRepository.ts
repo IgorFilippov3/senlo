@@ -47,6 +47,7 @@ export class TemplateVersionRepository implements ITemplateVersionRepository {
       preheader: row.preheader,
       source: row.source as TemplateVersionSource,
       author: this.author(row, a),
+      format: row.html === null ? "design" : "html",
       createdAt: row.createdAt,
     };
   }
@@ -67,7 +68,7 @@ export class TemplateVersionRepository implements ITemplateVersionRepository {
   }
 
   private full(r: { row: VersionRow } & AuthorColumns): EmailTemplateVersion {
-    return { ...this.summary(r.row, r), design: r.row.design as EmailDesignDocument };
+    return { ...this.summary(r.row, r), design: r.row.design as EmailDesignDocument, html: r.row.html ?? null };
   }
 
   async latest(templateId: number): Promise<EmailTemplateVersion | null> {
@@ -87,6 +88,7 @@ export class TemplateVersionRepository implements ITemplateVersionRepository {
         templateId: data.templateId,
         version: sql`(SELECT COALESCE(MAX(${emailTemplateVersions.version}), 0) + 1 FROM ${emailTemplateVersions} WHERE ${emailTemplateVersions.templateId} = ${data.templateId})`,
         design: data.design,
+        html: data.html ?? null,
         subject: data.subject,
         preheader: data.preheader,
         source: data.source,

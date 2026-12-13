@@ -5,7 +5,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { EmailTemplateVersionSummary, TemplateVersionAuthor, TemplateVersionSource } from "@senlo/core";
+import type {
+  EmailTemplateVersion,
+  EmailTemplateVersionSummary,
+  TemplateVersionAuthor,
+  TemplateVersionFormat,
+  TemplateVersionSource,
+} from "@senlo/core";
 import { Button, Dialog } from "@senlo/ui";
 import { useEditorStore } from "../../state/editor.store";
 import { useEditorHost } from "../../host";
@@ -14,6 +20,14 @@ import styles from "./history-modal.module.css";
 interface HistoryModalProps {
   isOpen: boolean;
   onClose: () => void;
+  /** Unset: the visual editor's template, from the store. */
+  templateId?: number;
+  /** Unset: loads the version's design into the visual editor. */
+  onRestore?: (version: EmailTemplateVersion) => void;
+  /** The kind of version this editor can restore; versions of the other kind are listed but not restorable. */
+  format?: TemplateVersionFormat;
+  /** Unsaved changes in the calling editor. Unset: the visual editor's, from the store. */
+  isDirty?: boolean;
 }
 
 const SOURCE_LABELS: Record<TemplateVersionSource, string> = {
@@ -34,11 +48,13 @@ function authorLabel(author: TemplateVersionAuthor): string | null {
  * unsaved changes; nothing is stored until Save, which then adds it as the
  * newest version. History itself is never rewritten.
  */
-export const HistoryModal = ({ isOpen, onClose }: HistoryModalProps) => {
+export const HistoryModal = ({ isOpen, onClose, templateId: templateIdProp, onRestore, format = "design", isDirty: isDirtyProp }: HistoryModalProps) => {
   const { listVersions, getVersion } = useEditorHost();
-  const templateId = useEditorStore((s) => s.templateId);
-  const isDirty = useEditorStore((s) => s.isDirty);
+  const storeTemplateId = useEditorStore((s) => s.templateId);
+  const storeIsDirty = useEditorStore((s) => s.isDirty);
   const restoreVersion = useEditorStore((s) => s.restoreVersion);
+  const templateId = templateIdProp ?? storeTemplateId;
+  const isDirty = isDirtyProp ?? storeIsDirty;
 
   const [versions, setVersions] = useState<EmailTemplateVersionSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -78,7 +94,8 @@ export const HistoryModal = ({ isOpen, onClose }: HistoryModalProps) => {
         setError(result.error || "Could not load this version.");
         return;
       }
-      restoreVersion(result.data);
+      if (onRestore) onRestore(result.data);
+      else restoreVersion(result.data);
       onClose();
     } catch {
       setError("Could not load this version.");
@@ -112,6 +129,8 @@ export const HistoryModal = ({ isOpen, onClose }: HistoryModalProps) => {
         <ul className={styles.list}>
           {versions.map((v, i) => {
             const author = authorLabel(v.author);
+            // Summaries from before formats existed carry none: those are designs.
+            const restorable = (v.format ?? "design") === format;
             return (
               <li key={v.id} className={styles.item}>
                 <div className={styles.info}>
@@ -126,9 +145,18 @@ export const HistoryModal = ({ isOpen, onClose }: HistoryModalProps) => {
                     {new Date(v.createdAt).toLocaleString()} · {SOURCE_LABELS[v.source] ?? v.source}
                     {author && ` · ${author}`}
                   </div>
+                  {!restorable && (
+                    <div className={styles.meta}>
+                      {format === "design"
+                        ? "HTML code from before this template was rebuilt in the editor: can't be opened here."
+                        : "A design version: can't be opened in the HTML editor."}
+                    </div>
+                  )}
                   {confirmId === v.id && (
                     <div className={styles.confirm} role="alert">
-                      Your unsaved changes will be replaced. Undo brings the design back, but not the subject.
+                      {format === "design"
+                        ? "Your unsaved changes will be replaced. Undo brings the design back, but not the subject."
+                        : "Your unsaved changes will be replaced."}
                     </div>
                   )}
                 </div>
@@ -136,7 +164,7 @@ export const HistoryModal = ({ isOpen, onClose }: HistoryModalProps) => {
                   variant={confirmId === v.id ? "primary" : "outline"}
                   size="sm"
                   onClick={() => restore(v.id)}
-                  disabled={restoringId !== null}
+                  disabled={restoringId !== null || !restorable}
                 >
                   {restoringId === v.id ? "Loading…" : confirmId === v.id ? "Replace" : "Restore"}
                 </Button>
