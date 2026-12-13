@@ -17,6 +17,8 @@ export interface SenloPaths {
   /** A workspace's home page. */
   dashboard(workspaceId: number): string;
   templates(workspaceId: number): string;
+  /** Importing templates from another service (Mandrill). */
+  templatesImport(workspaceId: number): string;
   triggers(workspaceId: number): string;
   trigger(workspaceId: number, triggerId: number): string;
   newTrigger(workspaceId: number): string;
@@ -45,6 +47,7 @@ export const defaultSenloPaths: SenloPaths = {
   apiDocs: () => "/api-docs",
   dashboard: (id) => `${ws(id)}/dashboard`,
   templates: (id) => `${ws(id)}/templates`,
+  templatesImport: (id) => `${ws(id)}/templates/import`,
   triggers: (id) => `${ws(id)}/triggers`,
   trigger: (id, triggerId) => `${ws(id)}/triggers/${triggerId}`,
   newTrigger: (id) => `${ws(id)}/triggers/new`,

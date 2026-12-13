@@ -8,6 +8,8 @@ import type {
   DashboardStats,
   EmailTemplate,
   FormActionResult,
+  MandrillImportReport,
+  MandrillTemplateSummary,
   IssuedApiKey,
   ApiPermission,
   LinkStat,
@@ -80,6 +82,15 @@ export interface SenloActions {
     list(projectId: number): Promise<ActionResult<EmailTemplate[]>>;
     create(projectId: number, values: CreateTemplateValues): Promise<ActionResult<EmailTemplate>>;
     delete(projectId: number, templateId: number): Promise<ActionResult<void>>;
+    /** A Mandrill account's templates, read with its API key (never stored). */
+    mandrillList(projectId: number, key: string): Promise<ActionResult<MandrillTemplateSummary[]>>;
+    /** Creates an HTML template in the workspace for each slug, and a trigger for each unless `createTriggers` is false; `importRejects` carries Mandrill's rejection list into the suppression list. */
+    mandrillImport(
+      projectId: number,
+      key: string,
+      slugs: string[],
+      options?: { createTriggers?: boolean; importRejects?: boolean },
+    ): Promise<ActionResult<MandrillImportReport>>;
   };
   campaigns: {
     listForProject(projectId: number): Promise<ActionResult<Campaign[]>>;

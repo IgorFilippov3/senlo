@@ -123,6 +123,26 @@ describe("dispatchSenloAction", () => {
     const out = fakeHost({}, signedOut);
     expect(await dispatchSenloAction(out.host, "editor.listSavedRows", [])).toEqual([]);
   });
+  it("lists and imports Mandrill templates; only the import refreshes the pages", async () => {
+    const listMandrill = vi.fn(async () => [{ slug: "reset" }]);
+    const importMandrill = vi.fn(async () => ({ imported: [], skipped: [] }));
+    const { host, onMutated } = fakeHost({ templateImport: { listMandrill, importMandrill } });
+
+    expect(await dispatchSenloAction(host, "templates.mandrillList", [4, "md-key"])).toEqual({ success: true, data: [{ slug: "reset" }] });
+    expect(listMandrill).toHaveBeenCalledWith("u1", 4, "md-key");
+    expect(onMutated).not.toHaveBeenCalled();
+
+    await dispatchSenloAction(host, "templates.mandrillImport", [4, "md-key", ["reset"]]);
+    expect(importMandrill).toHaveBeenCalledWith("u1", 4, "md-key", ["reset"], { createTriggers: true, importRejects: false });
+    await dispatchSenloAction(host, "templates.mandrillImport", [4, "md-key", ["reset"], { createTriggers: false, importRejects: true }]);
+    expect(importMandrill).toHaveBeenLastCalledWith("u1", 4, "md-key", ["reset"], { createTriggers: false, importRejects: true });
+    expect(onMutated).toHaveBeenCalledWith("templates.mandrillImport");
+
+    listMandrill.mockRejectedValueOnce(new ValidationError("Mandrill did not accept this API key."));
+    const refused = await dispatchSenloAction(host, "templates.mandrillList", [4, "md-key"]);
+    expect(refused).toMatchObject({ success: false, error: { message: "Mandrill did not accept this API key." } });
+  });
+
   it("saves an HTML template and refreshes the pages; a typed error reaches the user, anything else does not", async () => {
     const saveHtml = vi.fn(async () => ({}));
     const { host, onMutated } = fakeHost({ template: { saveHtml } });

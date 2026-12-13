@@ -34,3 +34,41 @@ export function useDeleteTemplate() {
     onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.templates.lists() }),
   });
 }
+
+/**
+ * A Mandrill account's templates for the import screen. A mutation, not a
+ * query: the API key must not become part of a cached query key.
+ */
+export function useMandrillTemplates() {
+  const actions = useSenloActions();
+  return useMutation({
+    mutationFn: async ({ projectId, apiKey }: { projectId: number; apiKey: string }) =>
+      unwrap(await actions.templates.mandrillList(projectId, apiKey)),
+  });
+}
+
+/** Imports the picked Mandrill templates as HTML templates of the workspace. */
+export function useImportMandrillTemplates() {
+  const actions = useSenloActions();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      projectId,
+      apiKey,
+      slugs,
+      createTriggers,
+      importRejects,
+    }: {
+      projectId: number;
+      apiKey: string;
+      slugs: string[];
+      createTriggers: boolean;
+      importRejects: boolean;
+    }) => unwrap(await actions.templates.mandrillImport(projectId, apiKey, slugs, { createTriggers, importRejects })),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.templates.lists() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.campaigns.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.suppressions.all });
+    },
+  });
+}

@@ -5,7 +5,7 @@
 "use client";
 
 import React from "react";
-import { Plus } from "lucide-react";
+import { Download, Plus } from "lucide-react";
 import type { EmailTemplate } from "@senlo/core";
 import { Button, PageHeader } from "@senlo/ui";
 import { useProjectTemplates } from "../data";
@@ -34,10 +34,20 @@ export function TemplatesScreen() {
         title="Email Templates"
         description="Design and manage your email content and layouts."
         actions={
-          <Button onClick={() => openDialog("CREATE_TEMPLATE", { projectId: workspace.id })}>
-            <Plus size={16} />
-            New Template
-          </Button>
+          <div className="flex items-center gap-2">
+            {renderLink(
+              paths.templatesImport(workspace.id),
+              <>
+                <Download size={16} />
+                Import
+              </>,
+              "inline-flex items-center gap-2 h-9 px-3 rounded-md border border-zinc-200 bg-white text-sm font-medium text-zinc-700 hover:bg-zinc-50",
+            )}
+            <Button onClick={() => openDialog("CREATE_TEMPLATE", { projectId: workspace.id })}>
+              <Plus size={16} />
+              New Template
+            </Button>
+          </div>
         }
       />
 

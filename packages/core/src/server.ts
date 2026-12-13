@@ -17,6 +17,8 @@ export * from "./services/campaignService";
 export * from "./services/dashboardService";
 export * from "./services/emailProviderService";
 export * from "./services/emailTemplateService";
+export * from "./services/templateImportService";
+export * from "./import/mandrill";
 export * from "./services/eventIngestionService";
 export * from "./services/logRetentionService";
 export * from "./services/projectService";

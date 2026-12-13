@@ -16,7 +16,7 @@ export type ActionTransport = (name: string, args: unknown[]) => Promise<any>;
 /** Every method of `SenloActions`, by group: what `createClientActions` builds. */
 export const SENLO_ACTION_METHODS = {
   workspaces: ["list", "create", "update", "delete", "logRetention", "automationSettings", "updateAutomationSettings"],
-  templates: ["list", "create", "delete"],
+  templates: ["list", "create", "delete", "mandrillList", "mandrillImport"],
   campaigns: ["listForProject", "events", "linkStats", "timeSeries", "createTriggered", "updateTriggered", "delete"],
   emailProviders: ["list", "create", "update", "delete"],
   apiKeys: ["list", "create", "delete"],

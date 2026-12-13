@@ -5,7 +5,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type FC } from "react";
-import { ArrowLeft, History, Save, Send, Settings2 } from "lucide-react";
+import { ArrowLeft, History, LayoutTemplate, Save, Send, Settings2 } from "lucide-react";
 import type { EmailTemplateVersion } from "@senlo/core";
 import { replaceMergeTags } from "@senlo/core";
 import { Button, Dialog, FormField, Input } from "@senlo/ui";
@@ -18,6 +18,7 @@ import { useUnsavedChanges } from "../../hooks/use-unsaved-changes";
 import { buildPreviewData } from "../../hooks/use-preview-data";
 import { TestSendModal } from "../test-send-modal/test-send-modal";
 import { HistoryModal } from "../history-modal/history-modal";
+import { ConvertToDesignDialog } from "./convert-dialog";
 import type { TestSendResult } from "../../types/test-send";
 
 export interface HtmlTemplateMetadata {
@@ -133,6 +134,7 @@ const HtmlTemplateWorkspace: FC<WorkspaceProps> = ({
   const [isInfoOpen, setIsInfoOpen] = useState(false);
   const [isTestOpen, setIsTestOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isConvertOpen, setIsConvertOpen] = useState(false);
   const [draft, setDraft] = useState(meta);
 
   useEffect(() => {
@@ -258,6 +260,11 @@ const HtmlTemplateWorkspace: FC<WorkspaceProps> = ({
               <Send size={16} />
               <span>Test</span>
             </Button>
+            <div className={headerStyles.separator} />
+            <Button variant="outline" size="sm" onClick={() => setIsConvertOpen(true)} title="Have your AI agent rebuild it as a design">
+              <LayoutTemplate size={16} />
+              <span>Convert to visual editor</span>
+            </Button>
             {hasHistory && (
               <Button variant="outline" size="sm" onClick={() => setIsHistoryOpen(true)} title="Version history">
                 <History size={16} />
@@ -270,7 +277,7 @@ const HtmlTemplateWorkspace: FC<WorkspaceProps> = ({
 
       <p className={styles.notice}>
         This template is HTML code, for example imported from another service. Edit the code; merge tags such as{" "}
-        <code>{"{{first_name}}"}</code> are filled in when it is sent. To edit it visually, rebuild it in a new template.
+        <code>{"{{first_name}}"}</code> are filled in when it is sent. To edit it visually, use Convert to visual editor.
       </p>
 
       <div className={styles.body}>
@@ -301,6 +308,13 @@ const HtmlTemplateWorkspace: FC<WorkspaceProps> = ({
       </div>
 
       <TestSendModal isOpen={isTestOpen} onClose={() => setIsTestOpen(false)} send={sendTest} />
+
+      <ConvertToDesignDialog
+        isOpen={isConvertOpen}
+        onClose={() => setIsConvertOpen(false)}
+        templateId={templateId}
+        templateName={meta.name}
+      />
 
       <HistoryModal
         isOpen={isHistoryOpen}

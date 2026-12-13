@@ -43,6 +43,7 @@ import { DashboardService } from "./services/dashboardService";
 import { EmailProviderService, type CheckProviderKey } from "./services/emailProviderService";
 import { MailerFactory } from "./services/mail";
 import { TemplateService } from "./services/emailTemplateService";
+import { TemplateImportService } from "./services/templateImportService";
 import { EventIngestionService } from "./services/eventIngestionService";
 import { ProjectService } from "./services/projectService";
 import { SavedRowService } from "./services/savedRowService";
@@ -114,6 +115,8 @@ export interface Services {
   savedRow: SavedRowService;
   settings: SettingsService;
   template: TemplateService;
+  /** Templates brought in from other services (Mandrill) as HTML templates. */
+  templateImport: TemplateImportService;
   tracking: TrackingService;
   trigger: TriggerService;
   upload: UploadService;
@@ -228,6 +231,7 @@ export function createServices({
   );
 
   const audience = new AudienceService(r.suppressions, r.contacts, r.workflows, automation, r.projects, guard, hooks);
+  const campaign = new CampaignService(r, guard, hooks);
 
   return {
     trigger,
@@ -236,12 +240,14 @@ export function createServices({
     audience,
     events: new EventIngestionService(r.contacts, r.contactEvents, audience, automation, r.phoneSuppressions),
     auth: new AuthService(r.apiKeys, r.projects, tokenVerifiers),
-    campaign: new CampaignService(r, guard, hooks),
+    campaign,
     dashboard: new DashboardService(r.dashboard, r.projects, guard),
     emailProvider: new EmailProviderService(r.providers, guard, hooks, r.projects, checkProviderKey(outbound)),
     project: new ProjectService(r, guard, hooks),
     settings: new SettingsService(r.apiKeys, r.projects, guard, hooks),
     savedRow: new SavedRowService(r.savedRows, r.projects, guard),
+    // Triggers through the campaign service: the checks of a trigger made by hand.
+    templateImport: new TemplateImportService(r, guard, hooks, campaign),
     template: new TemplateService(
       r,
       (provider) => MailerFactory.create(provider, outbound),

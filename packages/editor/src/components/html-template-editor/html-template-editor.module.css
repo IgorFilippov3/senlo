@@ -72,3 +72,29 @@
   color: var(--sl-color-text-secondary);
   vertical-align: middle;
 }
+
+.prompt {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--sl-color-border);
+  border-radius: 8px;
+  resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--sl-color-text);
+  background-color: var(--sl-color-bg-subtle, #fafafa);
+}
+
+.dialogNote {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--sl-color-text-secondary);
+}
+
+.copyError {
+  margin: 0;
+  font-size: 12px;
+  color: var(--sl-color-error, #be123c);
+}

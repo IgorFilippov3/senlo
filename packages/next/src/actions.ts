@@ -149,6 +149,17 @@ const handlers: HandlerTable<SenloServerActions> = {
   "templates.delete": write(async (s, userId, projectId: number, templateId: number) => {
     await s.template.delete(userId, validateId(projectId, "projectId"), templateId);
   }),
+  // The key goes to Mandrill and nowhere else: not stored, and errors never carry it.
+  "templates.mandrillList": read((s, userId, projectId: number, key: string) =>
+    s.templateImport.listMandrill(userId, validateId(projectId, "projectId"), key),
+  ),
+  "templates.mandrillImport": write(
+    (s, userId, projectId: number, key: string, slugs: string[], options?: { createTriggers?: boolean; importRejects?: boolean }) =>
+      s.templateImport.importMandrill(userId, validateId(projectId, "projectId"), key, slugs, {
+        createTriggers: options?.createTriggers !== false,
+        importRejects: options?.importRejects === true,
+      }),
+  ),
 
   "campaigns.listForProject": read((s, userId, projectId: number) => s.campaign.listForProject(userId, projectId)),
   "campaigns.events": read((s, userId, campaignId: number, { page, pageSize, type, search }) =>

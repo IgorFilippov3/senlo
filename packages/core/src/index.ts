@@ -7,6 +7,7 @@ export * from "./emailDesign";
 export * from "./migrations";
 export * from "./blocks";
 export * from "./emailTemplate";
+export type * from "./import/types";
 export * from "./renderer/conditions";
 export * from "./renderer/escape";
 export * from "./renderer/renderEmailDesign";
