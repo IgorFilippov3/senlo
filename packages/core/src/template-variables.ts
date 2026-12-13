@@ -28,6 +28,12 @@ export interface TemplateText {
   subject: string;
   preheader?: string | null;
   designJson: EmailDesignDocument | null;
+  /**
+   * The stored HTML. Read only for an HTML template (no design, IHO-7): its
+   * tags are in the code. A designed template's HTML is rendered from its
+   * design, which is read instead.
+   */
+  html?: string | null;
 }
 
 /**
@@ -44,7 +50,8 @@ export function templateVariables(template: TemplateText): { plain: Set<string>;
   const aliases = new Set<string>();
   const paths: string[] = [];
 
-  const text = [template.subject, template.preheader ?? "", template.designJson ? JSON.stringify(template.designJson) : ""].join("\n");
+  const body = template.designJson ? JSON.stringify(template.designJson) : (template.html ?? "");
+  const text = [template.subject, template.preheader ?? "", body].join("\n");
   for (const match of text.matchAll(TAG)) paths.push(match[1]!.trim());
 
   for (const row of template.designJson?.rows ?? []) {

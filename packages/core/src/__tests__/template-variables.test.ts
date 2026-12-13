@@ -53,6 +53,33 @@ describe("templateVariables", () => {
   });
 });
 
+describe("templateVariables of an HTML template (no design, IHO-7)", () => {
+  const imported = template({
+    subject: "Reset for {{FNAME}}",
+    html: '<p>Hi {{FNAME}}, {{contact.company}}</p><a href="{{RESET_URL}}">Reset</a> <a href="{{unsubscribe_url}}">Unsubscribe</a>',
+  });
+
+  it("reads the tags in the code", () => {
+    const used = templateVariables(imported);
+    expect([...used.plain].sort()).toEqual(["FNAME", "RESET_URL"]);
+    expect([...used.contact]).toEqual(["company"]);
+  });
+
+  it("reads a designed template from its design, never from its rendered HTML", () => {
+    const used = templateVariables(
+      template({ designJson: design([row([paragraph("{{fromDesign}}")])]), html: "<p>{{staleRender}}</p>" }),
+    );
+    expect([...used.plain]).toEqual(["fromDesign"]);
+  });
+
+  it("tells a trigger what its HTML template uses", () => {
+    expect(triggerVariableWarnings([imported], { FNAME: "Ada", RESET_URL: "https://x" })).toEqual([]);
+    expect(triggerVariableWarnings([imported], { FNAME: "Ada" })).toEqual([
+      expect.stringContaining("The template uses {{RESET_URL}}, which variablesSchema does not list."),
+    ]);
+  });
+});
+
 describe("triggerVariableWarnings", () => {
   const welcome = template({ subject: "Hi {{contact.first_name}}", designJson: design([row([paragraph("{{dashboardUrl}}")])]) });
 

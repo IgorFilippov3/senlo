@@ -34,7 +34,8 @@ type Node = WorkflowGraphSnapshot["nodes"][number];
 export interface AutomationEmail {
   triggerId: number;
   triggerName: string;
-  templates: Array<{ id: number; design: unknown }>;
+  /** `html` is the code of an HTML template (no design, IHO-7): its tags are read from there. */
+  templates: Array<{ id: number; design: unknown; html?: string | null }>;
 }
 
 export interface AutomationWarningInput {
@@ -192,6 +193,7 @@ function collect(
         for (const template of email?.templates ?? []) {
           const where = `the email of ${step(n)} (template ${template.id})`;
           tags(JSON.stringify(template.design ?? {}), where);
+          if (template.design == null && template.html) tags(template.html, where);
           // Display conditions name a variable path without braces.
           const rows = (template.design as { rows?: unknown[] } | null)?.rows ?? [];
           for (const row of Array.isArray(rows) ? rows : []) {

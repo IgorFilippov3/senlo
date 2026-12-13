@@ -713,13 +713,19 @@ export class WorkflowService {
       ),
     );
 
-    const designs = new Map<number, unknown>();
-    const designOf = async (templateId: number) => {
-      if (!designs.has(templateId)) {
+    // A template's design, or for an HTML template (no design) its code, where its tags are.
+    const contents = new Map<number, { design: unknown; html: string | null } | undefined>();
+    const contentOf = async (templateId: number) => {
+      if (!contents.has(templateId)) {
         const template = await this.repos.templates.findById(templateId);
-        designs.set(templateId, template && template.projectId === projectId ? template.designJson ?? null : undefined);
+        contents.set(
+          templateId,
+          template && template.projectId === projectId
+            ? { design: template.designJson ?? null, html: template.designJson ? null : template.html }
+            : undefined,
+        );
       }
-      return designs.get(templateId);
+      return contents.get(templateId);
     };
     const emails = new Map<string, AutomationEmail>();
     for (const node of snapshot.nodes) {
@@ -733,8 +739,8 @@ export class WorkflowService {
       );
       const templates: AutomationEmail["templates"] = [];
       for (const templateId of ids) {
-        const design = await designOf(templateId);
-        if (design !== undefined) templates.push({ id: templateId, design });
+        const content = await contentOf(templateId);
+        if (content !== undefined) templates.push({ id: templateId, ...content });
       }
       emails.set(node.id, { triggerId, triggerName: trigger.name, templates });
     }

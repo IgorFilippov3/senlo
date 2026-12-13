@@ -210,3 +210,19 @@ describe("automationWarnings: SMS steps", () => {
     expect(of("", { hasProvider: true, contactsHavePhones: true })).toEqual([]);
   });
 });
+
+describe("automationWarnings: an email whose template is HTML (no design, IHO-7)", () => {
+  it("reads the event fields from the template's code", () => {
+    const htmlEmails = new Map<string, AutomationEmail>([
+      ["n-email1", { triggerId: 6, triggerName: "Win-back 1", templates: [{ id: 198, design: null, html: "<p>Because: {{event.reason}}</p>" }] }],
+    ]);
+    const warnings = automationWarnings({
+      graph: winBackGraph,
+      settings: winBackSettings,
+      seenEvents: new Map([["subscription_cancel", ["plan"]]]),
+      emails: htmlEmails,
+    });
+    const field = warnings.find((w) => w.startsWith('"reason" is read from the event "subscription_cancel"'));
+    expect(field).toContain('the email of step "n-email1" (template 198)');
+  });
+});
