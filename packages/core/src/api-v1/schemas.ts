@@ -5,7 +5,7 @@
 import { z } from "zod";
 import { API_PERMISSIONS } from "../api-principal";
 import { emailDesignDocumentSchema } from "../emailDesign";
-import type { EmailTemplate } from "../emailTemplate";
+import { MAX_HTML_TEMPLATE_LENGTH, isHtmlTemplate, type EmailTemplate } from "../emailTemplate";
 import type { Campaign, Workflow, WorkflowAbTestReport, WorkflowReport, WorkflowRunDetail } from "../domain";
 import type { ProjectEventSummary } from "../services/workflowService";
 
@@ -115,13 +115,26 @@ const updateTemplateObject = z
     preheader: templateFields.preheader.optional(),
     locale: templateFields.locale.optional(),
     design: emailDesignDocumentSchema.optional(),
+    html: z
+      .string()
+      .refine((v) => v.trim().length > 0, "The template has no HTML")
+      .refine((v) => v.length <= MAX_HTML_TEMPLATE_LENGTH, "The HTML is too large (at most 1 MB)")
+      .optional()
+      .describe(
+        'The code of an HTML template (format "html"), replacing it whole. Only for an HTML template; a designed one is changed with design. Sending design instead rebuilds an HTML template as a designed one.',
+      ),
   })
   .strict();
 
-/** `PATCH /api/v1/templates/{id}`: what is sent changes; `design` replaces the whole document. */
-export const ApiUpdateTemplateSchema = updateTemplateObject.refine((v) => Object.keys(v).length > 0, {
-  message: "Send at least one field to change: name, subject, preheader, locale or design.",
-});
+/** `PATCH /api/v1/templates/{id}`: what is sent changes; `design` replaces the whole document, `html` the code of an HTML template. */
+export const ApiUpdateTemplateSchema = updateTemplateObject
+  .refine((v) => Object.keys(v).length > 0, {
+    message: "Send at least one field to change: name, subject, preheader, locale, design or html.",
+  })
+  .refine((v) => v.design === undefined || v.html === undefined, {
+    message: "Send design or html, not both: design rebuilds the template as a designed one, html changes an HTML template's code.",
+    path: ["html"],
+  });
 
 /** Merge-tag values for previews and test sends: what a trigger's API call would send. */
 const ApiVariablesSchema = z
@@ -154,9 +167,16 @@ export const ApiTestSendSchema = z
 
 const isoDate = z.string().describe("ISO 8601 date-time.");
 
+const templateFormat = z
+  .enum(["design", "html"])
+  .describe(
+    '"design": a design document, edited in the visual editor. "html": HTML code (an imported email), edited as code; read and change its html, or rebuild it as a design.',
+  );
+
 export const ApiTemplateSummarySchema = z.object({
   id: z.number().int(),
   name: z.string(),
+  format: templateFormat,
   subject: z.string(),
   preheader: z.string().nullable(),
   locale: z.string(),
@@ -166,7 +186,10 @@ export const ApiTemplateSummarySchema = z.object({
 });
 export type ApiTemplateSummary = z.infer<typeof ApiTemplateSummarySchema>;
 
-export const ApiTemplateSchema = ApiTemplateSummarySchema.extend({ design: ApiDesignDocSchema });
+export const ApiTemplateSchema = ApiTemplateSummarySchema.extend({
+  design: ApiDesignDocSchema.nullable().describe('The design document; null for an HTML template (format "html").'),
+  html: z.string().nullable().describe('The code of an HTML template (format "html"); null for a designed one, whose HTML Senlo renders.'),
+});
 export type ApiTemplate = z.infer<typeof ApiTemplateSchema>;
 
 const warningsField = z
@@ -233,6 +256,7 @@ export function toApiTemplateSummary(t: EmailTemplate): ApiTemplateSummary {
   return {
     id: t.id,
     name: t.name,
+    format: isHtmlTemplate(t) ? "html" : "design",
     subject: t.subject,
     preheader: t.preheader ?? null,
     locale: t.locale,
@@ -243,7 +267,8 @@ export function toApiTemplateSummary(t: EmailTemplate): ApiTemplateSummary {
 }
 
 export function toApiTemplate(t: EmailTemplate, design: unknown): ApiTemplate {
-  return { ...toApiTemplateSummary(t), design: design as Record<string, unknown> };
+  if (isHtmlTemplate(t)) return { ...toApiTemplateSummary(t), design: null, html: t.html };
+  return { ...toApiTemplateSummary(t), design: design as Record<string, unknown>, html: null };
 }
 
 // ----------------------------------------------------------------- triggers

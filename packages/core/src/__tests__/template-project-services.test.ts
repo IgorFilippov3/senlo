@@ -757,6 +757,34 @@ describe("TemplateService through API v1", () => {
     expect(repos.templateVersions.rows.at(-1)).toMatchObject({ html: null, format: "design" });
   });
 
+  it("changes an HTML template's code with html, and refuses html for a designed template", async () => {
+    const { service: s, repos, templates } = service();
+    templates.set(13, tpl(13, 1, { html: "<p>Old</p>", designJson: null }));
+
+    await s.updateFromApi(agent, 13, { html: "<p>Hi {{FNAME}}</p>" });
+    expect(repos.templates.update.mock.calls[0][0]).toMatchObject({ id: 13, designJson: null, html: "<p>Hi {{FNAME}}</p>" });
+    expect(repos.templateVersions.rows.at(-1)).toMatchObject({ html: "<p>Hi {{FNAME}}</p>", source: "mcp" });
+
+    const designed = await s.updateFromApi(agent, 10, { html: "<p/>" }).catch((e) => e);
+    expect(designed).toBeInstanceOf(ValidationError);
+    expect(designed.details.issues).toEqual([expect.objectContaining({ path: "html", message: expect.stringMatching(/change it with design/) })]);
+    const both = await s.updateFromApi(agent, 13, { html: "<p/>", design: validDesign }).catch((e) => e);
+    expect(both.details.issues[0].path).toBe("html");
+    const blank = await s.updateFromApi(agent, 13, { html: "  " }).catch((e) => e);
+    expect(blank.details.issues[0].message).toMatch(/no HTML/);
+    expect(repos.templates.update).toHaveBeenCalledTimes(1);
+  });
+
+  it("previews an HTML template as its code with the data filled in", async () => {
+    const { service: s, templates } = service();
+    templates.set(13, tpl(13, 1, { html: '<p>Hi {{FNAME}}</p><a href="{{link}}">Go</a>', designJson: null, subject: "For {{FNAME}}" }));
+    const preview = await s.previewFromApi(agent, 1, { templateId: 13, data: { FNAME: "Ada", link: "javascript:alert(1)" } });
+    expect(preview.subject).toBe("For Ada");
+    expect(preview.html).toContain("<p>Hi Ada</p>");
+    expect(preview.html).not.toContain("javascript:");
+    expect(preview.text).toContain("Hi Ada");
+  });
+
   it("updates only what is sent, keeps a version and renders the HTML again", async () => {
     const { service: s, repos } = service();
     await s.updateFromApi(curl, 10, { subject: "New subject" });

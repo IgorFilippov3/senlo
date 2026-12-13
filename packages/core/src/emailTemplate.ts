@@ -91,3 +91,15 @@ export interface NewEmailTemplateVersion {
   createdByUserId?: string | null;
   createdByApiKeyId?: number | null;
 }
+
+/** The largest HTML template Senlo saves (HTML editor, API v1); an imported email is far smaller. */
+export const MAX_HTML_TEMPLATE_LENGTH = 1_000_000;
+
+/**
+ * An HTML template: its content is the stored `html`, written as code, with
+ * no design behind it. Imported templates are stored this way (IHO-7): the
+ * visual editor cannot open them, and the send path uses the HTML as is.
+ */
+export function isHtmlTemplate(template: Pick<EmailTemplate, "designJson">): boolean {
+  return template.designJson === null;
+}

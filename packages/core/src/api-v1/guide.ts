@@ -22,7 +22,7 @@ extendZodWithOpenApi(z);
  */
 
 /** Bumped when the guide changes in a way a client may want to notice. */
-export const API_GUIDE_VERSION = 17;
+export const API_GUIDE_VERSION = 18;
 
 export const AUTOMATION_STEP_TYPES: Array<{ type: string; summary: string; data: string }> = [
   {
@@ -251,6 +251,16 @@ A tag with no value renders as written, so check the preview with realistic \`da
 - Images need an absolute https \`src\`. Do not invent image URLs; leave the image out instead.
 - End with a short footer: who sends it and why the recipient gets it.
 - Paragraph text is plain text: no HTML tags. A link is a \`button\`, or \`href\` on a heading or paragraph.
+
+## HTML templates
+
+A template has a \`format\`. Most are \`"design"\`: a design document, as below. Some are \`"html"\`: code imported from another service (Mandrill, for example), with \`design: null\` and the code in \`html\`. Senlo sends that code as it is, with its \`{{variables}}\` filled in, links tracked and the unsubscribe link working; the user edits it in an HTML editor, not the visual one.
+
+- To read one, use its \`html\`. Its variables are the \`{{tags}}\` in the code, listed on its trigger like any other.
+- To change its code, \`PATCH /api/v1/templates/{id}\` with \`html\` (the whole code). Every change is kept as a version.
+- To make it editable in the visual editor, rebuild it as a design document (see the next section) and \`PATCH\` it with \`design\`: it becomes a designed template, and its old code stays in its history. Do this only when the user asks: it replaces the code they had.
+- An HTML template cannot hold conditions or loops: those are rows of a design. Imported code may still carry another service's syntax (\`*|IF:...|*\`, \`{{#if}}\`, \`{{#each}}\`), which Senlo does not run; rebuild the template as a design to keep that logic.
+- You cannot create an HTML template through the API: \`POST /api/v1/templates\` takes a design.
 
 ## Turning an existing email into a template
 

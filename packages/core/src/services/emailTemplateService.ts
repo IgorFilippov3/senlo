@@ -11,6 +11,7 @@ import type { MailSettings } from "../config";
 import { EMPTY_EMAIL_DESIGN } from "../constants";
 import type { Campaign, EmailProvider, EmailProviderType, Project } from "../domain";
 import type { EmailDesignDocument } from "../emailDesign";
+import { MAX_HTML_TEMPLATE_LENGTH, isHtmlTemplate } from "../emailTemplate";
 import type {
   EmailTemplate,
   EmailTemplateVersion,
@@ -56,8 +57,7 @@ export const CreateTemplateSchema = z.object({
 
 export type CreateTemplateInput = z.input<typeof CreateTemplateSchema>;
 
-/** The largest HTML template the HTML editor saves; an imported email is far smaller. */
-export const MAX_HTML_TEMPLATE_LENGTH = 1_000_000;
+export { MAX_HTML_TEMPLATE_LENGTH, isHtmlTemplate } from "../emailTemplate";
 
 /** What the HTML editor saves: the code and the template's info. */
 export const SaveHtmlTemplateSchema = z.object({
@@ -77,14 +77,6 @@ export const SaveHtmlTemplateSchema = z.object({
 
 export type SaveHtmlTemplateInput = z.input<typeof SaveHtmlTemplateSchema>;
 
-/**
- * An HTML template: its content is the stored `html`, written as code, with
- * no design behind it. Imported templates are stored this way (IHO-7): the
- * visual editor cannot open them, and the send path uses the HTML as is.
- */
-export function isHtmlTemplate(template: Pick<EmailTemplate, "designJson">): boolean {
-  return template.designJson === null;
-}
 
 /** What the editor hands back on save. */
 export interface EditorSaveInput {
@@ -473,13 +465,22 @@ export class TemplateService {
     const input = parseApiInput(ApiUpdateTemplateSchema, rawInput);
     if (dryRun) return null;
 
+    if (input.html !== undefined && !isHtmlTemplate(template)) {
+      // The shape `parseApiInput` answers, so an agent gets the field and the reason.
+      const message = "This template is a design: change it with design. html changes only an HTML template's code.";
+      throw new ValidationError(
+        `html: ${message}`,
+        { issues: [{ path: "html", message, code: "custom" }], issueCount: 1 },
+        "Fix the fields listed in issues and send the request again.",
+      );
+    }
     const current = contentOf(template);
     // A new design makes any template a designed one, an HTML template too
     // (an agent rebuilding imported code). Without one, an HTML template keeps
-    // its code: taking its empty design would replace the code with nothing.
+    // its code, or takes the new code: its empty design would replace the code with nothing.
     const next: TemplateContent = {
       design: (input.design as EmailDesignDocument | undefined) ?? current.design,
-      html: input.design !== undefined ? null : current.html,
+      html: input.design !== undefined ? null : (input.html ?? current.html),
       subject: input.subject ?? current.subject,
       preheader: input.preheader !== undefined ? input.preheader || null : current.preheader,
     };
@@ -520,12 +521,16 @@ export class TemplateService {
     if (input.preheader !== undefined) content.preheader = input.preheader || null;
 
     const data = previewData(input.data, project);
-    const html = renderEmailDesign(content.design, {
-      baseUrl: await resolveProjectBaseUrl(this.resolveBaseUrl, project.id),
-      title: content.subject,
-      preheader: content.preheader ?? undefined,
-      data,
-    });
+    // An HTML template is its own document: its tags filled in and its links checked, as a send does.
+    const html =
+      content.html !== null
+        ? sanitizeUrlsInHtml(replaceMergeTags(content.html, data))
+        : renderEmailDesign(content.design, {
+            baseUrl: await resolveProjectBaseUrl(this.resolveBaseUrl, project.id),
+            title: content.subject,
+            preheader: content.preheader ?? undefined,
+            data,
+          });
     return {
       subject: replaceMergeTags(content.subject, data, undefined, { escape: false }),
       html,

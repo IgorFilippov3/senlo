@@ -653,6 +653,7 @@ describe("API v1 templates", () => {
   const asJson = {
     id: 5,
     name: "Reset",
+    format: "design",
     subject: "Reset your password",
     preheader: null,
     locale: "en",
@@ -696,7 +697,7 @@ describe("API v1 templates", () => {
 
     const created = await routes.v1Templates.POST(call("POST", "/api/v1/templates", body));
     expect(created.status).toBe(201);
-    expect(await created.json()).toEqual({ data: { ...asJson, design: template.designJson, warnings: [] } });
+    expect(await created.json()).toEqual({ data: { ...asJson, design: template.designJson, html: null, warnings: [] } });
     expect(createFromApi).toHaveBeenCalledWith(principal, 7, body, { dryRun: false });
 
     const checked = await routes.v1Templates.POST(call("POST", "/api/v1/templates?dryRun=true", body));
@@ -743,6 +744,19 @@ describe("API v1 templates", () => {
     expect((await dryDesign.json()).data.warnings).toEqual([homeWarning]);
     const drySubject = await routes.v1Template.PATCH(call("PATCH", "/api/v1/templates/5?dryRun=true", { subject: "x" }), params({ id: "5" }));
     expect((await drySubject.json()).data).toEqual({ valid: true, warnings: [] });
+  });
+
+  it("reads an HTML template as its code, with no design and no design warnings", async () => {
+    const imported = { ...template, designJson: null, html: "<p>Hi {{FNAME}}</p>" };
+    const getWithDesign = vi.fn(async () => ({ template: imported, design: { version: 1, rows: [], settings: {} } }));
+    const listPage = vi.fn(async () => ({ items: [imported], nextCursor: null }));
+    const { routes } = templatesHost({ getWithDesign, listPage });
+
+    const got = await (await routes.v1Template.GET(call("GET", "/api/v1/templates/5"), params({ id: "5" }))).json();
+    expect(got.data).toMatchObject({ id: 5, format: "html", design: null, html: "<p>Hi {{FNAME}}</p>", warnings: [] });
+    const list = await (await routes.v1Templates.GET(call("GET", "/api/v1/templates"))).json();
+    expect(list.data.items[0]).toMatchObject({ format: "html" });
+    expect(list.data.items[0]).not.toHaveProperty("html");
   });
 
   it("reads and changes one template; a malformed id is a 404 that never reaches the service", async () => {

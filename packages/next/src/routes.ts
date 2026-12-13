@@ -193,7 +193,9 @@ export function createSenloRoutes(host: SenloHost) {
     v1Template: {
       GET: v1Route<{ id: string }>("getTemplate", { permission: "manage" }, async ({ principal, params }) => {
         const { template, design } = await services().template.getWithDesign(principal, pathId(params.id, "Template"));
-        return { data: { ...toApiTemplate(template, design), warnings: templateDesignWarnings(design) } };
+        // An HTML template has no design to check: its empty stand-in would only raise false warnings.
+        const warnings = template.designJson === null ? [] : templateDesignWarnings(design);
+        return { data: { ...toApiTemplate(template, design), warnings } };
       }),
       PATCH: v1Route<{ id: string }>("updateTemplate", { permission: "manage" }, async ({ principal, params, req, body }) => {
         const id = pathId(params.id, "Template");
