@@ -7,6 +7,7 @@
 import React, { useCallback, useMemo } from "react";
 import {
   EditorLayout,
+  HtmlTemplateEditor,
   type EditorLayoutProps,
   type EditorNavigationTarget,
 } from "@senlo/editor";
@@ -35,6 +36,12 @@ export interface EditorScreenProps extends Omit<EditorLayoutProps, HostCallbacks
   projectId: number;
   /** Set when the editor was opened from a trigger, so Back returns there. */
   campaignId: number | null;
+  /**
+   * An HTML template's code (IHO-7): the page opens the HTML editor instead
+   * of the visual one, which would see an empty design. `null` or unset for
+   * a designed template.
+   */
+  html?: string | null;
   /** The host's action transport (its `senloAction` Server Action): save, test send, saved rows. */
   call: ActionTransport;
   endpoints?: Partial<EditorEndpoints>;
@@ -59,7 +66,7 @@ function errorMessage(data: Record<string, unknown>, fallback: string): string {
  * (`@senlo/next/editor`), so the editor stays out of the bundle of every
  * page that only needs `@senlo/next/client`.
  */
-export function EditorScreen({ projectId, campaignId, call, endpoints, ...props }: EditorScreenProps) {
+export function EditorScreen({ projectId, campaignId, call, endpoints, html, ...props }: EditorScreenProps) {
   const { paths, push } = useSenloNavigation();
   const serverActions = useMemo(() => createEditorActions(call), [call]);
   const upload = endpoints?.upload ?? DEFAULT_ENDPOINTS.upload;
@@ -88,10 +95,31 @@ export function EditorScreen({ projectId, campaignId, call, endpoints, ...props 
     [upload],
   );
 
+  const { onSaveHtml, onSendTestHtml, ...editorActions } = serverActions;
+
+  if (typeof html === "string") {
+    return (
+      <HtmlTemplateEditor
+        templateId={props.templateId}
+        initialHtml={html}
+        templateName={props.templateName}
+        templateSubject={props.templateSubject}
+        templateLocale={props.templateLocale}
+        templatePreheader={props.templatePreheader}
+        baseUrl={props.baseUrl}
+        sendingSetup={props.sendingSetup}
+        previewData={props.previewData}
+        onNavigate={onNavigate}
+        onSave={onSaveHtml}
+        onSendTest={onSendTestHtml}
+      />
+    );
+  }
+
   return (
     <EditorLayout
       {...props}
-      {...serverActions}
+      {...editorActions}
       onNavigate={onNavigate}
       uploadImage={uploadImage}
     />

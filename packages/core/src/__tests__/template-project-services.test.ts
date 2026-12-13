@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { TemplateService, TEST_SEND_TIMEOUT_MS, mergeTagsFromVariables } from "../services/emailTemplateService";
+import { MAX_HTML_TEMPLATE_LENGTH, TemplateService, TEST_SEND_TIMEOUT_MS, isHtmlTemplate, mergeTagsFromVariables } from "../services/emailTemplateService";
 import { SavedRowService } from "../services/savedRowService";
 import { ProjectService } from "../services/projectService";
 import { SettingsService } from "../services/settingsService";
@@ -79,7 +79,8 @@ const designB = { ...EMPTY_EMAIL_DESIGN, rows: [{ id: "b" }] } as unknown as Ema
 function templateFakes() {
   const templates = new Map(
     [
-      tpl(10, 1),
+      // A new template starts with the empty design (an HTML template has none).
+      tpl(10, 1, { designJson: EMPTY_EMAIL_DESIGN }),
       tpl(20, 2),
       tpl(11, 1, { designJson: { ...EMPTY_EMAIL_DESIGN, rows: [] } }),
       // Saved before versions existed: real content, no history.
@@ -164,6 +165,77 @@ describe("TemplateService", () => {
     await expect(service.saveFromEditor("bob", 10, { design: EMPTY_EMAIL_DESIGN, html: "<p/>" })).rejects.toBeInstanceOf(NotFoundError);
     await service.saveFromEditor("alice", 10, { design: EMPTY_EMAIL_DESIGN, html: "<p/>", metadata: { name: "N", subject: "S", preheader: "P" } });
     expect(repos.templates.update).toHaveBeenCalledWith({ id: 10, designJson: EMPTY_EMAIL_DESIGN, html: "<p/>", name: "N", subject: "S", locale: undefined, preheader: "P" });
+  });
+
+  describe("HTML templates (no design, IHO-7)", () => {
+    const html = '<html><body><p>Hi {{first_name}}</p><a href="{{reset_url}}">Reset</a></body></html>';
+    const withHtmlTemplate = () => {
+      const fakes = templateFakes();
+      fakes.templates.set(13, tpl(13, 1, { html, designJson: null, subject: "Reset" }));
+      return fakes;
+    };
+
+    it("tells an HTML template from a designed one", () => {
+      expect(isHtmlTemplate({ designJson: null })).toBe(true);
+      expect(isHtmlTemplate({ designJson: EMPTY_EMAIL_DESIGN })).toBe(false);
+    });
+
+    it("hands the editor page the code of an HTML template, and null for a designed one", async () => {
+      const { service } = withHtmlTemplate();
+      expect((await service.loadEditorData("alice", 13)).html).toBe(html);
+      expect((await service.loadEditorData("alice", 10)).html).toBeNull();
+    });
+
+    it("refuses the visual editor's save on an HTML template, so the code is never replaced by an empty design", async () => {
+      const { service, repos } = withHtmlTemplate();
+      const e = await service.saveFromEditor("alice", 13, { design: EMPTY_EMAIL_DESIGN, html: "<p>Empty</p>" }).catch((x) => x);
+      expect(e).toBeInstanceOf(ValidationError);
+      expect(repos.templates.update).not.toHaveBeenCalled();
+    });
+
+    it("saves the code and the info of an HTML template", async () => {
+      const { service, repos } = withHtmlTemplate();
+      await service.saveHtml("alice", 13, { html: "<p>New</p>", name: " Reset ", subject: "Reset it", preheader: "", locale: "" });
+      expect(repos.templates.update).toHaveBeenCalledWith({
+        id: 13, html: "<p>New</p>", name: "Reset", subject: "Reset it", preheader: "", locale: "en",
+      });
+    });
+
+    it("saveHtml checks access, the input, and that the template is an HTML one", async () => {
+      const { service, repos } = withHtmlTemplate();
+      await expect(service.saveHtml("bob", 13, { html: "<p/>", name: "n", subject: "s" })).rejects.toBeInstanceOf(NotFoundError);
+      await expect(service.saveHtml("alice", 13, { html: "   ", name: "n", subject: "s" })).rejects.toThrow(/no HTML/);
+      await expect(service.saveHtml("alice", 13, { html: "x".repeat(MAX_HTML_TEMPLATE_LENGTH + 1), name: "n", subject: "s" })).rejects.toThrow(/too large/);
+      await expect(service.saveHtml("alice", 13, { html: "<p/>", name: "", subject: "s" })).rejects.toThrow(/Name is required/);
+      // A designed template's HTML is what its design renders: never written as code.
+      await expect(service.saveHtml("alice", 10, { html: "<p/>", name: "n", subject: "s" })).rejects.toBeInstanceOf(ValidationError);
+      expect(repos.templates.update).not.toHaveBeenCalled();
+    });
+
+    it("sends a test of the code with its tags filled in", async () => {
+      const { service, mailer } = withHtmlTemplate();
+      await service.sendTest("alice", 13, { to: "a@b.co", html, data: { first_name: "Ada", reset_url: "https://app.test/r" } });
+      const sent = (mailer.send.mock.calls[0] as any)[0];
+      expect(sent.html).toContain("<p>Hi Ada</p>");
+      expect(sent.html).toContain('href="https://app.test/r"');
+      expect(sent.html).not.toContain("{{");
+    });
+
+    it("checks the links a tag fills in, as a real send does", async () => {
+      const { service, mailer } = withHtmlTemplate();
+      await service.sendTest("alice", 13, { to: "a@b.co", html, data: { first_name: "Ada", reset_url: "javascript:alert(1)" } });
+      const sent = (mailer.send.mock.calls[0] as any)[0];
+      expect(sent.html).not.toContain("javascript:");
+    });
+
+    it("an agent's test send of an HTML template sends its code, not an empty design", async () => {
+      const { repos, mailer } = withHtmlTemplate();
+      const service = new TemplateService(repos, () => mailer, { appUrl: "https://app.test", defaultFromEmail: "hello@app.test" });
+      const spy = vi.spyOn(service, "sendTest");
+      await service.sendTestFromApi("alice", 13, { to: "a@b.co" }).catch(() => undefined);
+      expect(spy.mock.calls[0]?.[2]).toMatchObject({ html });
+      expect(spy.mock.calls[0]?.[2]).not.toHaveProperty("design");
+    });
   });
 
   it("keeps a version per save, and none when nothing changed", async () => {

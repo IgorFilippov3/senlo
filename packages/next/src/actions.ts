@@ -33,6 +33,20 @@ export interface SenloEditorActions {
     design: EmailDesignDocument,
     subject: string,
   ): Promise<{ success: boolean; error?: string }>;
+  /** The HTML editor's save (an HTML template: imported code, no design). */
+  saveHtml(
+    id: number,
+    html: string,
+    metadata: { name: string; subject: string; locale?: string; preheader?: string | null },
+  ): Promise<{ success: boolean; error?: string }>;
+  /** The HTML editor's test send: the code as it is in the editor, saved or not. */
+  sendTestHtml(
+    id: number,
+    targetEmail: string,
+    fromEmail: string,
+    html: string,
+    subject: string,
+  ): Promise<{ success: boolean; error?: string }>;
   listSavedRows(): Promise<SavedRow[]>;
   saveRow(name: string, data: RowBlock, projectId?: number): Promise<{ success: boolean; data?: SavedRow }>;
   deleteSavedRow(id: number): Promise<{ success: boolean }>;
@@ -275,6 +289,40 @@ const handlers: HandlerTable<SenloServerActions> = {
       } catch (error) {
         logError(host.logger, "Failed to send test email from editor", error, { templateId });
         // Typed errors carry a message meant for the user; anything else stays in the log.
+        const message = error instanceof AppError ? error.message : "Could not send the test email.";
+        return { success: false, error: message };
+      }
+    },
+  },
+  "editor.saveHtml": {
+    refresh: true,
+    run: async (host, id, html, metadata) => {
+      try {
+        const userId = await host.requireUserId();
+        await host.getServices().template.saveHtml(userId, id, { html, ...metadata });
+        return { success: true };
+      } catch (error) {
+        logError(host.logger, "Failed to save HTML template", error, { templateId: id });
+        // A typed error (empty or oversized HTML, a missing name) is for the user.
+        const message = error instanceof AppError ? error.message : "Could not save the template. Please try again.";
+        return { success: false, error: message };
+      }
+    },
+  },
+  "editor.sendTestHtml": {
+    refresh: false,
+    run: async (host, templateId, targetEmail, fromEmail, html, subject) => {
+      try {
+        const userId = await host.requireUserId();
+        const { sandbox } = await host.getServices().template.sendTest(userId, templateId, {
+          to: targetEmail,
+          from: fromEmail,
+          html: typeof html === "string" ? html : "",
+          subject,
+        });
+        return sandbox ? { success: true, sandbox } : { success: true };
+      } catch (error) {
+        logError(host.logger, "Failed to send test email from the HTML editor", error, { templateId });
         const message = error instanceof AppError ? error.message : "Could not send the test email.";
         return { success: false, error: message };
       }

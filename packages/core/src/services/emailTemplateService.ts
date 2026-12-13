@@ -18,7 +18,7 @@ import type {
   TemplateVersionSource,
 } from "../emailTemplate";
 import { sameJson } from "../canonical-json";
-import { NotFoundError, ProviderError, RecipientNotAllowedError, ValidationError } from "../errors";
+import { FormValidationError, NotFoundError, ProviderError, RecipientNotAllowedError, ValidationError } from "../errors";
 import type { SendMailOptions, SendMailResult, TestSandbox } from "../ports";
 import { auditActor, isApiCaller, type Caller } from "../caller";
 import { replaceMergeTags, type MergeTag } from "../merge-tags";
@@ -41,6 +41,7 @@ import type {
 } from "../ports";
 import { htmlToPlainText } from "../renderer/htmlToText";
 import { renderEmailDesign } from "../renderer/renderEmailDesign";
+import { sanitizeUrlsInHtml } from "../renderer/escape";
 import { parseInput } from "../validation";
 
 export const CreateTemplateSchema = z.object({
@@ -54,6 +55,36 @@ export const CreateTemplateSchema = z.object({
 });
 
 export type CreateTemplateInput = z.input<typeof CreateTemplateSchema>;
+
+/** The largest HTML template the HTML editor saves; an imported email is far smaller. */
+export const MAX_HTML_TEMPLATE_LENGTH = 1_000_000;
+
+/** What the HTML editor saves: the code and the template's info. */
+export const SaveHtmlTemplateSchema = z.object({
+  html: z
+    .string()
+    .refine((v) => v.trim().length > 0, "The template has no HTML")
+    .refine((v) => v.length <= MAX_HTML_TEMPLATE_LENGTH, "The HTML is too large (at most 1 MB)"),
+  name: z.string().trim().min(1, "Name is required").max(255),
+  subject: z.string().trim().min(1, "Subject is required").max(255),
+  preheader: z.string().trim().max(255).nullable().optional(),
+  locale: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => v || "en"),
+});
+
+export type SaveHtmlTemplateInput = z.input<typeof SaveHtmlTemplateSchema>;
+
+/**
+ * An HTML template: its content is the stored `html`, written as code, with
+ * no design behind it. Imported templates are stored this way (IHO-7): the
+ * visual editor cannot open them, and the send path uses the HTML as is.
+ */
+export function isHtmlTemplate(template: Pick<EmailTemplate, "designJson">): boolean {
+  return template.designJson === null;
+}
 
 /** What the editor hands back on save. */
 export interface EditorSaveInput {
@@ -75,7 +106,10 @@ export interface TestSendInput {
   data?: Record<string, unknown>;
   to: string;
   from?: string;
-  design: EmailDesignDocument;
+  /** The document to render. Ignored when `html` is given. */
+  design?: EmailDesignDocument;
+  /** An HTML template's code, sent with its merge tags filled in instead of a rendered design. */
+  html?: string;
   subject?: string;
 }
 
@@ -86,6 +120,8 @@ export interface EditorData {
   /** The trigger the template belongs to, for its variables; null for a plain template. */
   campaign: Campaign | null;
   design: EmailDesignDocument;
+  /** An HTML template's code; `null` for a designed template. The editor page opens the HTML editor when set. */
+  html: string | null;
   mergeTags: MergeTag[];
   /** The project's public address, for the editor's preview, export and relative images. */
   baseUrl: string;
@@ -272,6 +308,7 @@ export class TemplateService {
       project,
       campaign,
       design: template.designJson ?? EMPTY_EMAIL_DESIGN,
+      html: isHtmlTemplate(template) ? template.html : null,
       mergeTags: mergeTagsFromVariables(campaign?.variablesSchema),
       baseUrl: await resolveProjectBaseUrl(this.resolveBaseUrl, project.id),
       testSandbox: !project.providerId && Boolean(this.sandbox),
@@ -284,6 +321,12 @@ export class TemplateService {
     input: EditorSaveInput,
   ): Promise<EmailTemplate> {
     const { template } = await this.requireTemplate(userId, templateId, "write");
+    // The visual editor opened on an HTML template would see an empty design,
+    // and its save would replace the code with that. The page opens the HTML
+    // editor instead; this stops a tab opened before that, or any other caller.
+    if (isHtmlTemplate(template)) {
+      throw new ValidationError("This is an HTML template. Edit its code in the HTML editor.");
+    }
     await this.recordVersion(
       template,
       {
@@ -301,6 +344,38 @@ export class TemplateService {
       subject: input.metadata?.subject,
       locale: input.metadata?.locale,
       preheader: input.metadata?.preheader,
+    });
+    if (!updated) throw new NotFoundError("Template");
+    await this.audit(userId, "saved", templateId, template.projectId);
+    return updated;
+  }
+
+  /**
+   * The HTML editor's save: the code and the template's info. Only for an
+   * HTML template; a designed one is saved from its design, so its HTML is
+   * always what the design renders.
+   */
+  async saveHtml(userId: string, templateId: number, rawInput: unknown): Promise<EmailTemplate> {
+    const parsed = SaveHtmlTemplateSchema.safeParse(rawInput);
+    if (!parsed.success) {
+      // The HTML editor has no form fields to put errors under: it shows the
+      // message, so the message is the first reason, not "Validation failed".
+      const { fieldErrors, formErrors } = parsed.error.flatten();
+      const first = [...Object.values(fieldErrors).flat(), ...formErrors].find(Boolean);
+      throw new FormValidationError(fieldErrors, formErrors, first ?? "The template could not be saved.");
+    }
+    const input = parsed.data;
+    const { template } = await this.requireTemplate(userId, templateId, "write");
+    if (!isHtmlTemplate(template)) {
+      throw new ValidationError("This template is built in the visual editor. Its HTML is generated on save.");
+    }
+    const updated = await this.repos.templates.update({
+      id: templateId,
+      html: input.html,
+      name: input.name,
+      subject: input.subject,
+      preheader: input.preheader ?? null,
+      locale: input.locale,
     });
     if (!updated) throw new NotFoundError("Template");
     await this.audit(userId, "saved", templateId, template.projectId);
@@ -453,7 +528,7 @@ export class TemplateService {
     const { messageId, sandbox } = await this.sendTest(caller, templateId, {
       to: input.to,
       from: input.from,
-      design: template.designJson ?? EMPTY_EMAIL_DESIGN,
+      ...(isHtmlTemplate(template) ? { html: template.html } : { design: template.designJson ?? EMPTY_EMAIL_DESIGN }),
       data: input.data,
     });
     return {
@@ -559,21 +634,27 @@ export class TemplateService {
     const via = provider ? (provider.type as EmailProviderType) : "sandbox";
     await this.hooks.requireQuota({ type: "email.send", projectId: project.id });
 
-    const html = renderEmailDesign(input.design, {
-      baseUrl: await resolveProjectBaseUrl(this.resolveBaseUrl, project.id),
-      data: {
-        contact: {
-          email: input.to,
-          name: "Test Recipient",
-          first_name: "Test",
-          last_name: "Recipient",
-          ...input.data,
-        },
-        custom: input.data,
-        project: { name: project.name },
-        unsubscribeUrl: "#test-unsubscribe",
+    const data = {
+      contact: {
+        email: input.to,
+        name: "Test Recipient",
+        first_name: "Test",
+        last_name: "Recipient",
+        ...input.data,
       },
-    });
+      custom: input.data,
+      project: { name: project.name },
+      unsubscribeUrl: "#test-unsubscribe",
+    };
+    // An HTML template is its own document: its tags are filled in and the
+    // links checked, as `personalizeEmail` does for a real send.
+    const html =
+      input.html !== undefined
+        ? sanitizeUrlsInHtml(replaceMergeTags(input.html, data))
+        : renderEmailDesign(input.design ?? EMPTY_EMAIL_DESIGN, {
+            baseUrl: await resolveProjectBaseUrl(this.resolveBaseUrl, project.id),
+            data,
+          });
 
     const mail: Omit<SendMailOptions, "from"> = {
       to: input.to,

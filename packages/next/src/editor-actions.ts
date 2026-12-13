@@ -15,6 +15,8 @@ export function createEditorActions(call: ActionTransport) {
   return {
     onSave: send("save"),
     onSendTest: send("sendTest"),
+    onSaveHtml: send("saveHtml"),
+    onSendTestHtml: send("sendTestHtml"),
     onListSavedRows: send("listSavedRows"),
     onSaveRow: send("saveRow"),
     onDeleteSavedRow: send("deleteSavedRow"),

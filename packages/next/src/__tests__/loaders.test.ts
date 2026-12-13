@@ -31,6 +31,7 @@ const editorData = {
   project: { id: 7, name: "Shop", providerId: 2 },
   campaign: null,
   design: { rows: [] },
+  html: null,
   mergeTags: [{ value: "{{name}}" }],
   baseUrl: "https://mail.example",
 };
@@ -46,6 +47,7 @@ describe("loadEditorPage", () => {
     expect(loadEditorData).toHaveBeenCalledWith("u1", 12, 5);
     expect(props).toEqual({
       initialDesign: editorData.design,
+      html: null,
       templateId: 12,
       projectId: 7,
       campaignId: 5,
@@ -58,6 +60,12 @@ describe("loadEditorPage", () => {
       templatePreheader: "p",
       mergeTags: editorData.mergeTags,
     });
+  });
+
+  it("passes an HTML template's code, so the page opens the HTML editor", async () => {
+    const loadEditorData = vi.fn(async () => ({ ...editorData, html: "<p>Hi {{name}}</p>" }));
+    const props = await loadEditorPage(fakeHost({ template: { loadEditorData } }), editorPage("12"));
+    expect(props.html).toBe("<p>Hi {{name}}</p>");
   });
 
   it("tells the test send dialog what to fix when the workspace has no email provider", async () => {

@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { FormValidationError, NotFoundError, UnauthorizedError } from "@senlo/core";
+import { FormValidationError, NotFoundError, UnauthorizedError, ValidationError } from "@senlo/core";
 import { SENLO_ACTION_METHODS, createClientActions } from "@senlo/features";
 import { dispatchPublicAction, dispatchSenloAction } from "../actions";
 import type { SenloHost } from "../host";
@@ -123,6 +123,34 @@ describe("dispatchSenloAction", () => {
     const out = fakeHost({}, signedOut);
     expect(await dispatchSenloAction(out.host, "editor.listSavedRows", [])).toEqual([]);
   });
+  it("saves an HTML template and refreshes the pages; a typed error reaches the user, anything else does not", async () => {
+    const saveHtml = vi.fn(async () => ({}));
+    const { host, onMutated } = fakeHost({ template: { saveHtml } });
+    const meta = { name: "Reset", subject: "Reset it", preheader: null };
+    expect(await dispatchSenloAction(host, "editor.saveHtml", [3, "<p>Hi</p>", meta])).toEqual({ success: true });
+    expect(saveHtml).toHaveBeenCalledWith("u1", 3, { html: "<p>Hi</p>", ...meta });
+    expect(onMutated).toHaveBeenCalledWith("editor.saveHtml");
+
+    saveHtml.mockRejectedValueOnce(new ValidationError("This template is built in the visual editor."));
+    expect(await dispatchSenloAction(host, "editor.saveHtml", [3, "<p>Hi</p>", meta])).toEqual({
+      success: false,
+      error: "This template is built in the visual editor.",
+    });
+    saveHtml.mockRejectedValueOnce(new Error("db down"));
+    expect(await dispatchSenloAction(host, "editor.saveHtml", [3, "<p>Hi</p>", meta])).toEqual({
+      success: false,
+      error: "Could not save the template. Please try again.",
+    });
+  });
+
+  it("sends a test of the HTML editor's code as it is", async () => {
+    const sendTest = vi.fn(async () => ({ messageId: "m" }));
+    const { host, onMutated } = fakeHost({ template: { sendTest } });
+    expect(await dispatchSenloAction(host, "editor.sendTestHtml", [3, "a@b.co", "me@x.co", "<p>Hi</p>", "Subj"])).toEqual({ success: true });
+    expect(sendTest).toHaveBeenCalledWith("u1", 3, { to: "a@b.co", from: "me@x.co", html: "<p>Hi</p>", subject: "Subj" });
+    expect(onMutated).not.toHaveBeenCalled();
+  });
+
   it("lists and loads template versions for the editor, hiding failures behind a message", async () => {
     const summary = { id: 5, templateId: 1, version: 2, subject: "S", preheader: null, source: "editor", author: null, createdAt: new Date() };
     const listVersions = vi.fn(async () => [summary]);

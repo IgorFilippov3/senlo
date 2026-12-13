@@ -7,16 +7,22 @@ import styles from "./test-send-modal.module.css";
 import { useEditorStore } from "../../state/editor.store";
 import { useEditorHost } from "../../host";
 import { useLeaveEditor } from "../../hooks/use-leave-editor";
+import type { TestSendResult } from "../../types/test-send";
 
 interface TestSendModalProps {
   isOpen: boolean;
   onClose: () => void;
+  /**
+   * Sends the test. Unset: the visual editor's send, with the design from
+   * the store. The HTML editor passes its own, with the code it holds.
+   */
+  send?: (targetEmail: string, fromEmail: string) => Promise<TestSendResult>;
 }
 
 const STORAGE_KEY = "senlo_last_test_email";
 const FROM_STORAGE_KEY = "senlo_last_test_from_email";
 
-export const TestSendModal = ({ isOpen, onClose }: TestSendModalProps) => {
+export const TestSendModal = ({ isOpen, onClose, send }: TestSendModalProps) => {
   const [email, setEmail] = useState("");
   const [fromEmail, setFromEmail] = useState("hello@senlo.io");
   const [status, setStatus] = useState<
@@ -53,7 +59,8 @@ export const TestSendModal = ({ isOpen, onClose }: TestSendModalProps) => {
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email || (!sandbox && !fromEmail) || !onSendTest || !templateId) return;
+    if (!email || (!sandbox && !fromEmail)) return;
+    if (!send && (!onSendTest || !templateId)) return;
 
     setStatus("sending");
     setErrorMessage(null);
@@ -62,13 +69,9 @@ export const TestSendModal = ({ isOpen, onClose }: TestSendModalProps) => {
       localStorage.setItem(STORAGE_KEY, email);
       if (!sandbox) localStorage.setItem(FROM_STORAGE_KEY, fromEmail);
 
-      const result = await onSendTest(
-        templateId,
-        email,
-        fromEmail,
-        design,
-        subject,
-      );
+      const result = send
+        ? await send(email, fromEmail)
+        : await onSendTest!(templateId!, email, fromEmail, design, subject);
 
       if (result.success) {
         setStatus("success");
