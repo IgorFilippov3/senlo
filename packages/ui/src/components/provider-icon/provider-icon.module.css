@@ -25,6 +25,12 @@
   height: 62%;
 }
 
+/* A mark where a box was asked for: no box, and a little smaller, so it weighs what a boxed monogram does. */
+.mark > svg {
+  width: 80%;
+  height: 80%;
+}
+
 .monogram {
   font-family: var(--sl-font-mono, ui-monospace, monospace);
   font-weight: var(--sl-font-weight-semibold);

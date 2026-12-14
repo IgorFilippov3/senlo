@@ -6,7 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { EMAIL_PROVIDER_OPTIONS } from "@senlo/features";
-import { ProviderIcon, providerMonogram } from "@senlo/ui";
+import { ProviderIcon, hasProviderLogo, providerMonogram } from "@senlo/ui";
 
 const render = (props: Parameters<typeof ProviderIcon>[0]) => renderToStaticMarkup(createElement(ProviderIcon, props));
 
@@ -23,10 +23,33 @@ describe("ProviderIcon", () => {
     expect(providerMonogram("x-mailer")).toBe("XM");
   });
 
-  it("renders the monogram, whatever the case of the type", () => {
+  it("renders the monogram of a provider without a mark, whatever the case of the type", () => {
+    const html = render({ type: "sendgrid" });
+    expect(html).toContain('data-provider="SENDGRID"');
+    expect(html).toContain(">SG<");
+  });
+
+  it("draws a provider's own mark instead of its letters", () => {
     const html = render({ type: "ses" });
-    expect(html).toContain('data-provider="SES"');
-    expect(html).toContain(">SES<");
+    expect(html).toContain("<svg");
+    expect(html).not.toContain(">SES<");
+  });
+
+  it("the mono mark is drawn in currentColor, with no brand colour in it", () => {
+    for (const type of ["RESEND", "MAILGUN", "POSTMARK", "CLOUDFLARE", "MAILTRAP", "SES", "TWILIO"]) {
+      expect(hasProviderLogo(type, "mono")).toBe(true);
+      const html = render({ type, variant: "mono" });
+      expect(html).toContain('data-variant="mono"');
+      expect(html).toContain("currentColor");
+      expect(html).not.toMatch(/fill="#/);
+    }
+  });
+
+  it("mono falls back to letters for a provider with only a colour mark", () => {
+    expect(hasProviderLogo("TENEO")).toBe(true);
+    expect(hasProviderLogo("TENEO", "mono")).toBe(false);
+    expect(render({ type: "TENEO", variant: "mono" })).toContain(">TN<");
+    expect(render({ type: "TENEO" })).not.toContain(">TN<");
   });
 
   it("SMTP is a glyph, not letters: it is a protocol, not a brand", () => {

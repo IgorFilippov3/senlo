@@ -3,7 +3,7 @@
 import React from "react";
 import { PROVIDER_CHANNELS, providersOfChannel } from "@senlo/core";
 import type { ProviderType, PublicEmailProvider } from "@senlo/core";
-import { Card, Button, ProviderIcon } from "@senlo/ui";
+import { Card, Button, ProviderIcon, hasProviderLogo } from "@senlo/ui";
 import { Trash2, Plus, Pencil, AlertTriangle } from "lucide-react";
 import { ErrorScreen } from "../shared/ErrorScreen";
 import { PageSkeleton } from "../shared/Skeletons";
@@ -12,6 +12,8 @@ import { ProviderPicker } from "./ProviderPicker";
 
 interface ProviderCardProps {
   icon: React.ReactNode;
+  /** Put the icon on a tinted square: for letters and glyphs. A provider's own logo goes without it. */
+  framed?: boolean;
   name: string;
   createdAt: Date;
   details: React.ReactNode;
@@ -23,6 +25,7 @@ interface ProviderCardProps {
 
 function ProviderCard({
   icon,
+  framed = true,
   name,
   createdAt,
   details,
@@ -33,7 +36,11 @@ function ProviderCard({
   return (
     <Card className="p-6 flex flex-col h-full group">
       <div className="flex items-start justify-between mb-4">
-        <div className="p-2.5 bg-[color:var(--sl-color-accent-tint)] rounded-lg text-[color:var(--sl-color-accent-hover)]">{icon}</div>
+        {framed ? (
+          <div className="flex p-2.5 bg-[color:var(--sl-color-accent-tint)] rounded-lg text-[color:var(--sl-color-accent-hover)]">{icon}</div>
+        ) : (
+          <div className="flex">{icon}</div>
+        )}
         <div className="flex items-center gap-2">
           {onEdit && (
             <button
@@ -155,7 +162,15 @@ export function ProvidersView({
                 {providers.map((provider) => (
                   <ProviderCard
                     key={provider.id}
-                    icon={<ProviderIcon type={provider.type} size={24} />}
+                    icon={
+                      hasProviderLogo(provider.type) ? (
+                        // As large as the tinted square of a provider without a logo.
+                        <ProviderIcon type={provider.type} tile size={44} />
+                      ) : (
+                        <ProviderIcon type={provider.type} size={24} />
+                      )
+                    }
+                    framed={!hasProviderLogo(provider.type)}
                     name={provider.name}
                     createdAt={provider.createdAt}
                     details={<Field label="Type" value={emailProviderOption(provider.type)?.name ?? provider.type} />}
