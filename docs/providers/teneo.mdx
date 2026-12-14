@@ -1,0 +1,44 @@
+---
+title: Teneo
+description: Send through the Teneo SMTP relay.
+---
+
+```text
+Provider type:  Teneo
+Username:       mailclass-orders@tlsrelay.teneo.be
+Password:       ••••••••
+```
+
+[Teneo](https://www.teneo.be/) is an SMTP relay hosted in the EU. Senlo connects to `tlsrelay.teneo.be` on port 587 with STARTTLS; you only enter the login of a relay account.
+
+## 1. Create a Teneo account
+
+You need a Teneo account: [sign up](https://console.teneo.be/signup). The free plan is enough to test; sign-up asks for a company e-mail address and a card, which is not charged on the free plan.
+
+## 2. Add your sending domain in Teneo
+
+Senlo sends from the From email you set on each trigger or campaign. In the Teneo console, open **Domains and DKIM**, click **Add domain** and publish the DNS records it shows you (DKIM, SPF and DMARC).
+
+Teneo accepts mail before the records are in place, but receivers are likely to treat mail from a domain without them as spam or refuse it.
+
+## 3. Get a relay account
+
+A new Teneo account already has one relay account. Its login is shown once, when you first sign in. Otherwise open **Relay accounts** and create one. Copy the username in full, including `@tlsrelay.teneo.be`, and the password. The password is shown once; if you did not copy it, use **Rotate password** on that page and enter the new one in Senlo.
+
+## 4. Add the provider in Senlo
+
+1. Open **Providers** → **Add Provider**.
+2. **Provider Type**: Teneo. **Display Name**: anything, e.g. `Teneo acme.com`.
+3. **Username** and **Password**: the relay account's login. Click **Create Provider**, then select it in your workspace's **Settings**.
+
+Senlo checks the login when you save. Each email carries Senlo's own `List-Unsubscribe` header, and the workspace, trigger and contact ids as the headers `X-Senlo-Project_id`, `X-Senlo-Campaign_id` and `X-Senlo-Contact_id`.
+
+## Limits
+
+A free Teneo account sends 100 messages a day. At the limit Teneo pauses the relay accounts until 00:00 UTC, and Senlo then reports that the username or password was refused. The same message appears when the relay account is locked in the console.
+
+## Delivery status
+
+`SENT` means Teneo accepted the message. Whether it was delivered or bounced is in the Teneo console under **Delivery log**.
+
+Delivery events (bounces, spam complaints) from Teneo are not read yet. Until they are, a bounced address is not suppressed automatically.

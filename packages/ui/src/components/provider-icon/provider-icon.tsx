@@ -15,6 +15,7 @@ const MONOGRAMS: Record<string, string> = {
   CLOUDFLARE: "CF",
   GROUNDMAIL: "GM",
   MAILTRAP: "MT",
+  TENEO: "TN",
   TWILIO: "TW",
 };
 

@@ -70,7 +70,7 @@ describe("filterProviderOptions", () => {
     expect(names("aws")).toEqual(["Amazon SES"]);
     expect(names("twilio")).toEqual(["SendGrid", "Twilio"]);
     expect(names("sms")).toEqual(["Twilio"]);
-    expect(names("relay")).toEqual(["SMTP server"]);
+    expect(names("relay")).toEqual(["Teneo", "SMTP server"]);
   });
 
   it("every word of the query has to match", () => {

@@ -17,6 +17,7 @@ export const EMAIL_PROVIDER_TYPES = [
   "CLOUDFLARE",
   "GROUNDMAIL",
   "MAILTRAP",
+  "TENEO",
   "SMTP",
 ] as const satisfies readonly EmailProviderType[];
 
