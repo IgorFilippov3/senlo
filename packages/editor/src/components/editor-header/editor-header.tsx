@@ -12,6 +12,7 @@ import {
   Variable,
   Send,
   History,
+  Keyboard,
 } from "lucide-react";
 import { useEditorStore } from "../../state/editor.store";
 import { renderEmailDesign } from "@senlo/core";
@@ -23,6 +24,8 @@ import { TestSendModal } from "../test-send-modal/test-send-modal";
 import { HistoryModal } from "../history-modal/history-modal";
 import { useEditorHost } from "../../host";
 import { useLeaveEditor } from "../../hooks/use-leave-editor";
+import { KeyboardShortcutsDialog } from "../keyboard-shortcuts-dialog/keyboard-shortcuts-dialog";
+import { isShortcutsHelpKey } from "../keyboard-shortcuts-dialog/shortcuts";
 
 export const EditorHeader = () => {
   const undo = useEditorStore((s) => s.undo);
@@ -57,6 +60,7 @@ export const EditorHeader = () => {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isTestSendOpen, setIsTestSendOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
 
   const [editName, setEditName] = useState(templateName);
   const [editSubject, setEditSubject] = useState(templateSubject);
@@ -69,6 +73,18 @@ export const EditorHeader = () => {
     setEditLocale(templateLocale);
     setEditPreheader(templatePreheader);
   }, [templateName, templateSubject, templateLocale, templatePreheader]);
+
+  // "?" opens the shortcuts dialog, except while typing in a field.
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (isShortcutsHelpKey(event, event.target)) {
+        event.preventDefault();
+        setIsShortcutsOpen(true);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
   // Compute canUndo/canRedo directly from history arrays
   const canUndo = historyPast.length > 0;
@@ -185,6 +201,15 @@ export const EditorHeader = () => {
         )}
 
         <div className={styles.actions}>
+          <button
+            className={styles.actionButton}
+            onClick={() => setIsShortcutsOpen(true)}
+            title="Keyboard shortcuts (?)"
+            aria-label="Keyboard shortcuts"
+          >
+            <Keyboard size={20} />
+          </button>
+
           <Button
             variant="outline"
             size="sm"
@@ -292,6 +317,11 @@ export const EditorHeader = () => {
       <HistoryModal
         isOpen={isHistoryOpen}
         onClose={() => setIsHistoryOpen(false)}
+      />
+
+      <KeyboardShortcutsDialog
+        isOpen={isShortcutsOpen}
+        onClose={() => setIsShortcutsOpen(false)}
       />
 
       <Dialog
