@@ -1,6 +1,7 @@
 import React from "react";
 import { DropdownMenu } from "@senlo/ui";
 import { STEP_META } from "./nodes/stepMeta";
+import { useBuilderContext } from "./BuilderContext";
 
 interface AddStepMenuProps {
   types: readonly string[];
@@ -9,12 +10,14 @@ interface AddStepMenuProps {
   children: React.ReactElement;
 }
 
-export const AddStepMenu = ({ types, onSelect, children }: AddStepMenuProps) => (
+export const AddStepMenu = ({ types, onSelect, children }: AddStepMenuProps) => {
+  const { hiddenStepTypes = [] } = useBuilderContext();
+  return (
   <DropdownMenu
     align="center"
     side="bottom"
     trigger={children}
-    items={types.map((type) => {
+    items={types.filter((type) => !hiddenStepTypes.includes(type)).map((type) => {
       const meta = STEP_META[type];
       const Icon = meta.icon;
       return {
@@ -24,4 +27,5 @@ export const AddStepMenu = ({ types, onSelect, children }: AddStepMenuProps) => 
       };
     })}
   />
-);
+  );
+};

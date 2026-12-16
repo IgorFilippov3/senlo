@@ -4,7 +4,7 @@
 
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import type { Workflow, WorkflowEdge, WorkflowNode, WorkflowReportPeriod, WorkflowSettings } from "@senlo/core";
 import { MESSAGE_STEP_CHANNELS, validateWorkflowGraph } from "@senlo/core";
 import { AutomationBuilder, WorkflowSettingsForm, abTestToEmail, useAutomationStore } from "@senlo/automation-builder";
@@ -37,6 +37,7 @@ import {
   useSetWorkflowStatus,
 } from "../data/workflows";
 import { useSenloNavigation } from "../layout/navigation-context";
+import { hiddenStepTypesFor, useSenloSendingMode } from "../data/sending-mode";
 
 export interface WorkflowEditorScreenProps {
   /** Loaded on the server (`WorkflowService.getGraph`). */
@@ -95,6 +96,8 @@ export function WorkflowEditorScreen({
 }: WorkflowEditorScreenProps) {
   const { back, paths } = useSenloNavigation();
   const { nodes, edges, setNodes, setEdges, setSelectedNodeId, convertNode } = useAutomationStore();
+  const sendingMode = useSenloSendingMode();
+  const hiddenStepTypes = useMemo(() => hiddenStepTypesFor(sendingMode), [sendingMode]);
   const [notice, setNotice] = useState<string | null>(null);
   const [status, setStatus] = useState(workflow.status);
   const [goLiveErrors, setGoLiveErrors] = useState<string[] | null>(null);
@@ -396,6 +399,7 @@ export function WorkflowEditorScreen({
           fieldSuggestions={fieldSuggestions}
           historyRetentionDays={retention?.days}
           abWinners={abWinners}
+          hiddenStepTypes={hiddenStepTypes}
         />
       )}
       {tab === "ab-tests" && (

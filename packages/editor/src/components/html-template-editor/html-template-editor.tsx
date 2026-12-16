@@ -29,7 +29,7 @@ export interface HtmlTemplateMetadata {
 }
 
 export interface HtmlTemplateEditorProps
-  extends Pick<EditorHost, "baseUrl" | "sendingSetup" | "onNavigate" | "previewData" | "listVersions" | "getVersion"> {
+  extends Pick<EditorHost, "baseUrl" | "sendingSetup" | "hostedSending" | "onNavigate" | "previewData" | "listVersions" | "getVersion"> {
   templateId: number;
   /** The template's stored HTML. */
   initialHtml: string;
@@ -63,14 +63,15 @@ export const HtmlTemplateEditor: FC<HtmlTemplateEditorProps> = ({
   onSendTest,
   baseUrl,
   sendingSetup,
+  hostedSending,
   onNavigate,
   previewData,
   listVersions,
   getVersion,
 }) => {
   const host = useMemo<EditorHost>(
-    () => ({ baseUrl, sendingSetup, onNavigate, previewData, listVersions, getVersion }),
-    [baseUrl, sendingSetup, onNavigate, previewData, listVersions, getVersion],
+    () => ({ baseUrl, sendingSetup, hostedSending, onNavigate, previewData, listVersions, getVersion }),
+    [baseUrl, sendingSetup, hostedSending, onNavigate, previewData, listVersions, getVersion],
   );
   return (
     <EditorHostProvider value={host}>

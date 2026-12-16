@@ -17,6 +17,7 @@ export interface WorkspaceSettingsProps {
   workspace: Project;
   emailProviders: PublicEmailProvider[];
   renderProvidersLink: WorkspaceFieldsProps["renderProvidersLink"];
+  customProviders?: WorkspaceFieldsProps["customProviders"];
   onSave: (values: WorkspaceFormValues) => void;
   /** Asks for confirmation; the app opens the delete dialog. */
   onDelete: () => void;
@@ -30,6 +31,7 @@ export function WorkspaceSettings({
   workspace,
   emailProviders,
   renderProvidersLink,
+  customProviders,
   onSave,
   onDelete,
   isSaving = false,
@@ -55,6 +57,7 @@ export function WorkspaceSettings({
             onChange={setValues}
             emailProviders={emailProviders}
             renderProvidersLink={renderProvidersLink}
+            customProviders={customProviders}
           />
 
           <FormErrorBanner error={error} />

@@ -36,7 +36,7 @@ export const TestSendModal = ({ isOpen, onClose, send }: TestSendModalProps) => 
   const templateId = useEditorStore((s) => s.templateId);
   const subject = useEditorStore((s) => s.templateSubject);
   const onSendTest = useEditorStore((s) => s.onSendTest);
-  const { sendingSetup } = useEditorHost();
+  const { sendingSetup, hostedSending = false } = useEditorHost();
   const leave = useLeaveEditor();
   // No provider yet, and the host tests through its sandbox: Senlo's sender, members only.
   const sandbox = sendingSetup === "sandbox";
@@ -116,7 +116,8 @@ export const TestSendModal = ({ isOpen, onClose, send }: TestSendModalProps) => 
             email={email}
             remaining={sandboxRemaining}
             onClose={onClose}
-            onConnect={leave && (() => leave("providers"))}
+            onConnect={leave && (() => leave(hostedSending ? "domains" : "providers"))}
+            hostedSending={hostedSending}
           />
         ) : status === "success" ? (
           <div className={styles.successState}>
@@ -131,9 +132,19 @@ export const TestSendModal = ({ isOpen, onClose, send }: TestSendModalProps) => 
             <div className="space-y-4 mb-6">
               {sandbox ? (
                 <div className={styles.sandboxNotice} role="note">
-                  <strong>No email provider yet.</strong> This test goes through Senlo&apos;s sandbox, from
-                  Senlo&apos;s address, and only to members of your organization. To email anyone else, connect your own
-                  provider.
+                  {hostedSending ? (
+                    <>
+                      <strong>No verified domain yet.</strong> This test goes through Senlo&apos;s sandbox, from
+                      Senlo&apos;s address, and only to members of your organization. To email anyone else, add and
+                      verify your domain.
+                    </>
+                  ) : (
+                    <>
+                      <strong>No email provider yet.</strong> This test goes through Senlo&apos;s sandbox, from
+                      Senlo&apos;s address, and only to members of your organization. To email anyone else, connect
+                      your own provider.
+                    </>
+                  )}
                 </div>
               ) : (
                 <FormField
@@ -248,11 +259,13 @@ function SandboxSent({
   remaining,
   onClose,
   onConnect,
+  hostedSending,
 }: {
   email: string;
   remaining: number;
   onClose: () => void;
   onConnect: (() => void) | null;
+  hostedSending: boolean;
 }) {
   return (
     <div className={styles.successState} role="status">
@@ -263,7 +276,7 @@ function SandboxSent({
       </p>
       <p>
         It went through Senlo&apos;s sandbox ({remaining} {remaining === 1 ? "test" : "tests"} left). To email your
-        customers, connect your own email provider.
+        customers, {hostedSending ? "add and verify your domain." : "connect your own email provider."}
       </p>
       <div className={styles.actions}>
         <Button type="button" variant="secondary" onClick={onClose}>
@@ -271,7 +284,7 @@ function SandboxSent({
         </Button>
         {onConnect && (
           <Button type="button" onClick={onConnect}>
-            Add a provider
+            {hostedSending ? "Add a domain" : "Add a provider"}
           </Button>
         )}
       </div>

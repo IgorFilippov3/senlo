@@ -18,7 +18,9 @@ export type EditorNavigationTarget =
   /** Where the workspace's email provider is selected (its settings). */
   | "email-settings"
   /** Where email providers are added (the Providers page). */
-  | "providers";
+  | "providers"
+  /** Where sending domains are added, when the host sends all email (`hostedSending`). */
+  | "domains";
 
 /**
  * Sample values for merge tags the preview has no recipient for. Each one
@@ -46,6 +48,11 @@ export interface EditorHost {
    * fix instead of offering a send that would fail. Unset: assumed ready.
    */
   sendingSetup?: SendingSetup;
+  /**
+   * The host sends all email itself (Senlo Cloud): what is missing is a
+   * verified domain, not a provider, and the dialog says so.
+   */
+  hostedSending?: boolean;
   /** Called after the editor has confirmed leaving with unsaved changes. */
   onNavigate?: (target: EditorNavigationTarget) => void;
   /** Stores an image and resolves to its public URL. Throws with a message. */
