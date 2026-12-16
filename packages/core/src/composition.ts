@@ -31,6 +31,7 @@ import type {
   IMessageLogRepository,
   IPhoneSuppressionRepository,
   TestSandbox,
+  HostedSending,
 } from "./ports";
 import type { AutomationJobData, EmailJobData } from "./queue/types";
 import { AudienceService } from "./services/audienceService";
@@ -157,6 +158,7 @@ export function createServices({
   outbound = allowAllOutbound,
   tokenVerifiers = [],
   sandbox,
+  hostedSending,
 }: {
   repositories: Repositories;
   queues: ServiceQueues;
@@ -188,6 +190,8 @@ export function createServices({
   tokenVerifiers?: readonly BearerTokenVerifier[];
   /** Test emails for a workspace with no provider (managed). Default: none, such a test is refused. */
   sandbox?: TestSandbox;
+  /** Mailers of `SENLO` providers, the host's own sending (managed). Default: none, such a provider cannot send. */
+  hostedSending?: HostedSending;
 }): Services {
   const guard = new AccessGuard(r.projects, access, r.users);
   const hooks = new ServiceHooks({ usage, quota, audit, retention }, logger);
@@ -250,7 +254,7 @@ export function createServices({
     templateImport: new TemplateImportService(r, guard, hooks, campaign),
     template: new TemplateService(
       r,
-      (provider) => MailerFactory.create(provider, outbound),
+      (provider) => MailerFactory.create(provider, outbound, hostedSending),
       settings,
       guard,
       hooks,

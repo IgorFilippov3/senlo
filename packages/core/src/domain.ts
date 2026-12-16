@@ -464,7 +464,15 @@ export type EmailProviderType =
   | "GROUNDMAIL"
   | "MAILTRAP"
   | "TENEO"
-  | "SMTP";
+  | "SMTP"
+  /**
+   * Sending the host runs on its own account (Senlo Cloud: "Senlo sending"
+   * through the platform's Amazon SES, IHO-77). No credentials in `config`;
+   * the host's `HostedSending` builds the mailer. Not in
+   * `EMAIL_PROVIDER_TYPES`: a user cannot create one through the provider
+   * form or the API, only the host can.
+   */
+  | "SENLO";
 
 /** Providers that send SMS. */
 export type SmsProviderType = "TWILIO";

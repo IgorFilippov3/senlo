@@ -120,6 +120,8 @@ export const emailProviderTypeEnum = pgEnum("email_provider_type", [
   // The first type of another channel: SMS. The enum's name is from when email was the only one.
   "TWILIO",
   "TENEO",
+  // Sending the host runs on its own account (Senlo Cloud, IHO-77): no credentials of its own.
+  "SENLO",
 ]);
 
 /**

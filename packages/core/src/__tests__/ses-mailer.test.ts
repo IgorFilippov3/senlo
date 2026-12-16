@@ -58,11 +58,18 @@ describe("SesMailer.send", () => {
     });
   });
 
+  it("sends as the SES tenant when one is given (Senlo sending)", async () => {
+    const { client, send } = fakeClient(() => ({ MessageId: "m" }));
+    await new SesMailer({ ...config, tenantName: " org-1 " }, client).send({ from: "a@b.c", to: "d@e.f", subject: "s", html: "h" });
+    expect((send.mock.calls[0][0] as SendEmailCommand).input.TenantName).toBe("org-1");
+  });
+
   it("leaves out what is not given", async () => {
     const { client, send } = fakeClient(() => ({ MessageId: "m" }));
     await new SesMailer(config, client).send({ from: "a@b.c", to: "d@e.f", subject: "s", html: "h" });
     const input = (send.mock.calls[0][0] as SendEmailCommand).input;
     expect(input.ConfigurationSetName).toBeUndefined();
+    expect(input.TenantName).toBeUndefined();
     expect(input.EmailTags).toBeUndefined();
     expect(input.ReplyToAddresses).toBeUndefined();
     expect(input.Content?.Simple?.Headers).toBeUndefined();

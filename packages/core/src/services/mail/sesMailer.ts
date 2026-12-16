@@ -66,6 +66,13 @@ export interface SesConfig {
    * without it SES sends but reports nothing.
    */
   configurationSet?: string;
+  /**
+   * SES tenant every email is sent as (tenant management, SES v2 only). Its
+   * reputation is kept apart from the account's other tenants, and SES can
+   * pause it alone. The managed host's Senlo sending sets it; a user's own
+   * SES provider does not.
+   */
+  tenantName?: string;
 }
 
 /** Custom headers SES accepts, in the order given. */
@@ -91,9 +98,11 @@ export function sesTags(tags: Record<string, string> | undefined): MessageTag[] 
 export class SesMailer implements IMailer {
   private readonly client: SESv2Client;
   private readonly configurationSet?: string;
+  private readonly tenantName?: string;
 
   constructor(config: SesConfig, client?: SESv2Client) {
     this.configurationSet = config.configurationSet?.trim() || undefined;
+    this.tenantName = config.tenantName?.trim() || undefined;
     this.client =
       client ??
       new SESv2Client({
@@ -141,6 +150,7 @@ export class SesMailer implements IMailer {
           Destination: { ToAddresses: [options.to] },
           ReplyToAddresses: options.replyTo ? [options.replyTo] : undefined,
           ConfigurationSetName: this.configurationSet,
+          TenantName: this.tenantName,
           EmailTags: sesTags(options.tags),
           Content: {
             Simple: {
