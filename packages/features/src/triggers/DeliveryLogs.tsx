@@ -192,7 +192,11 @@ export function DeliveryLogs({
                           </Badge>
                         )}
                         {event.metadata &&
-                          Object.entries(event.metadata).map(([key, value]) => (
+                          Object.entries(event.metadata)
+                            // A provider's raw event (`ses_event` and the like) is an object: kept in
+                            // the log for debugging, not something a badge can show.
+                            .filter(([, value]) => value === null || typeof value !== "object")
+                            .map(([key, value]) => (
                             <Badge
                               key={key}
                               variant="secondary"

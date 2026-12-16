@@ -8,6 +8,11 @@ import { Trash2, Plus, Pencil, AlertTriangle } from "lucide-react";
 import { ErrorScreen } from "../shared/ErrorScreen";
 import { PageSkeleton } from "../shared/Skeletons";
 import { PROVIDER_CHANNEL_LABELS, PROVIDER_OPTIONS, emailProviderOption } from "./catalog";
+
+/** What a provider's type is called on its card; Senlo sending is not in the catalog, a user cannot add it. */
+function providerTypeName(type: string): string {
+  return type === "SENLO" ? "Senlo sending" : (emailProviderOption(type)?.name ?? type);
+}
 import { ProviderPicker } from "./ProviderPicker";
 
 interface ProviderCardProps {
@@ -173,13 +178,14 @@ export function ProvidersView({
                     framed={!hasProviderLogo(provider.type)}
                     name={provider.name}
                     createdAt={provider.createdAt}
-                    details={<Field label="Type" value={emailProviderOption(provider.type)?.name ?? provider.type} />}
+                    details={<Field label="Type" value={providerTypeName(provider.type)} />}
                     warning={
                       provider.configUnreadable
                         ? "Credentials can't be decrypted. Edit the provider and enter them again."
                         : undefined
                     }
-                    onEdit={() => onEditEmailProvider(provider)}
+                    // Senlo sending has no settings to edit: the host sets it up (Organization → Sending).
+                    onEdit={provider.type === "SENLO" ? undefined : () => onEditEmailProvider(provider)}
                     onDelete={() => onDeleteEmailProvider(provider)}
                   />
                 ))}
