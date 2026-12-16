@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { Check, Copy } from "lucide-react";
 import {
   Button,
   Dialog,
@@ -127,6 +128,41 @@ export function sesSubscriptionUrl(providerId: number, origin?: string): string 
   return `${base}/api/webhooks/ses?provider=${providerId}`;
 }
 
+/** Providers whose events come back to a route under apps/web/app/api/webhooks/. */
+export const WEBHOOK_PROVIDER_TYPES: readonly ProviderType[] = ["RESEND", "POSTMARK", "SENDGRID", "MAILJET"];
+
+/**
+ * The URL to paste into the provider's dashboard. Mailjet takes its basic auth
+ * in the URL: the secret just typed, else a placeholder (saved secrets never
+ * reach the browser).
+ */
+export function providerWebhookUrl(type: ProviderType, origin: string, mailjetSecret?: string): string {
+  const url = `${origin}/api/webhooks/${type.toLowerCase()}`;
+  if (type !== "MAILJET") return url;
+  const secret = mailjetSecret ? encodeURIComponent(mailjetSecret) : "<your secret>";
+  return url.replace("://", `://senlo:${secret}@`);
+}
+
+/** A read-only webhook URL with a copy button, following TriggerApiInfo. */
+function WebhookUrlField({ url, hint }: { url: string; hint: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    navigator.clipboard.writeText(url);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+  return (
+    <FormField label="Webhook URL" hint={hint}>
+      <div className="flex items-center gap-2">
+        <Input readOnly value={url} onFocus={(e) => e.currentTarget.select()} />
+        <Button type="button" variant="secondary" size="sm" onClick={copy} aria-label="Copy webhook URL">
+          {copied ? <Check size={16} strokeWidth={2.5} /> : <Copy size={16} strokeWidth={2.5} />}
+        </Button>
+      </div>
+    </FormField>
+  );
+}
+
 /**
  * Ticked when the dialog opens: on create, every workspace without a
  * provider of that channel (the first provider then just works); on edit,
@@ -176,6 +212,8 @@ export function EmailProviderDialog({
   const toggleWorkspace = (id: number) =>
     setSelected(ticked.includes(id) ? ticked.filter((w) => w !== id) : [...ticked, id]);
   const [picking, setPicking] = useState(type === null);
+  // Mailjet's webhook URL carries the secret: the one typed here, if any.
+  const [typedWebhookSecret, setTypedWebhookSecret] = useState("");
   // Kept here, not in the input: the form unmounts while the picker is shown.
   const [name, setName] = useState(provider?.name ?? "");
   const option = type ? emailProviderOption(type) : undefined;
@@ -295,7 +333,14 @@ export function EmailProviderDialog({
             : `Configure a new ${channelLabel} sending provider.`
       }
     >
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form
+      onSubmit={handleSubmit}
+      onChange={(e) => {
+        const field = e.target as unknown as { name: string; value: string };
+        if (field.name === "webhookSecret") setTypedWebhookSecret(field.value);
+      }}
+      className="space-y-4"
+    >
         <div className="flex items-center gap-3 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2.5">
           <ProviderIcon type={type} tile size={36} />
           <div className="min-w-0 flex-1">
@@ -517,10 +562,25 @@ export function EmailProviderDialog({
               </Select>
             </FormField>
             {webhookSecret(
-              "Needed for delivery, bounce and spam events: Senlo refuses Mailjet webhooks without it. Letters, digits, - and _ only (e.g. openssl rand -hex 32): it goes into the callback URL as the basic auth password, https://senlo:<secret>@your-host/api/webhooks/mailjet.",
+              "Needed for delivery, bounce and spam events: Senlo refuses Mailjet webhooks without it. Letters, digits, - and _ only (e.g. openssl rand -hex 32). It becomes the basic auth password in the webhook URL below.",
               "a long random string",
             )}
           </>
+        )}
+
+        {type && WEBHOOK_PROVIDER_TYPES.includes(type) && (
+          <WebhookUrlField
+            url={providerWebhookUrl(
+              type,
+              typeof window !== "undefined" ? window.location.origin : "",
+              typedWebhookSecret,
+            )}
+            hint={
+              type === "MAILJET" && !typedWebhookSecret
+                ? "Replace <your secret> with the webhook secret. Enter it above to fill it in: a saved one is never shown."
+                : "Paste it into the provider's webhook settings."
+            }
+          />
         )}
 
         {type === "CLOUDFLARE" && (
