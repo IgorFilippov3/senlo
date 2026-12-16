@@ -104,9 +104,12 @@ export class ProjectService {
 
   /** The scope's `SENLO` provider, for a new workspace where the host sends all email. */
   private async hostedProviderId(scope: OwnerScope): Promise<number | null> {
-    const { listForUser, listForOrganization } = this.repos.providers;
-    if (!listForUser || !listForOrganization) return null;
-    const providers = await listInScope(scope, { listForUser, listForOrganization });
+    // Called on the repository itself: a class repository's methods need their `this`.
+    const repo = this.repos.providers;
+    if (!repo.listForUser || !repo.listForOrganization) return null;
+    const providers = scope.organizationId
+      ? await repo.listForOrganization(scope.organizationId)
+      : await repo.listForUser(scope.userId);
     return providers.find((p) => p.type === "SENLO")?.id ?? null;
   }
 
