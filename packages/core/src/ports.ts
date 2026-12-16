@@ -124,6 +124,17 @@ export interface TestSandbox {
   send(project: Project, mail: Omit<SendMailOptions, "from">): Promise<SendMailResult & { remaining: number }>;
 }
 
+/**
+ * Sending the host runs on its own account (managed: "Senlo sending" through
+ * the platform's Amazon SES, IHO-77). A provider of type `SENLO` stores no
+ * credentials; the host builds its mailer from the provider's organization
+ * and config, and refuses there what its plan or review does not allow.
+ * Absent (self-hosted), such a provider cannot send.
+ */
+export interface HostedSending {
+  mailer(provider: EmailProvider): IMailer;
+}
+
 export interface IMailer {
   send(options: SendMailOptions): Promise<SendMailResult>;
   /** One cheap call that tells whether the credentials work; never throws. */

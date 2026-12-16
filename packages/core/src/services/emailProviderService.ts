@@ -473,6 +473,8 @@ export function mergeProviderConfig(
  * an edit has to supply every field its type needs, as a new provider would.
  */
 function replaceUnreadableConfig(provider: EmailProvider, input: EmailProviderUpdate): ProviderConfig {
+  // Senlo sending holds no credentials, so its config is never sealed: nothing to re-enter.
+  if (provider.type === "SENLO") return provider.config as ProviderConfig;
   const outcome = buildProviderConfig({
     ...input,
     name: input.name || provider.name,
@@ -557,6 +559,10 @@ export class EmailProviderService {
     const input = parseInput(EmailProviderUpdateSchema, rawInput);
     const { workspaceIds } = parseInput(ProviderWorkspacesSchema, rawInput);
     await this.requireWorkspaces(userId, workspaceIds ?? []);
+    // The host sets Senlo sending up; a user may rename it or pick its workspaces, not turn it into another provider.
+    if (provider.type === "SENLO" && input.type) {
+      throw new FormValidationError({ type: ["Senlo sending cannot become another provider. Add a new provider instead."] });
+    }
     const type = input.type || provider.type;
     // Workspaces use it as their provider of that channel: an email provider cannot turn into an SMS one.
     const channel = channelOfProvider(provider);

@@ -1,7 +1,7 @@
 import { Worker, Job, UnrecoverableError } from "bullmq";
 import type { EmailJobData, AutomationJobData } from "./types";
 import type { EmailProviderType } from "../domain";
-import type { ContactBlockedListener, IProjectRepository, TestSandbox } from "../ports";
+import type { ContactBlockedListener, HostedSending, IProjectRepository, TestSandbox } from "../ports";
 import {
   ICampaignRepository,
   IEmailProviderRepository,
@@ -62,6 +62,8 @@ export class EmailWorkerProcessor {
     private readonly onContactBlocked?: ContactBlockedListener,
     /** Sends a job marked `sandbox` (a test run with no provider, managed); with `projects` to find its workspace. */
     private readonly sandbox?: { sandbox: TestSandbox; projects: Pick<IProjectRepository, "findById"> },
+    /** Builds the mailer of a `SENLO` provider (the host's own sending, managed). */
+    private readonly hostedSending?: HostedSending,
   ) {}
 
   /**
@@ -305,7 +307,7 @@ export class EmailWorkerProcessor {
 
       const html = await this.buildMessageHtml(job.data);
 
-      const mailer = MailerFactory.create(provider, this.outbound);
+      const mailer = MailerFactory.create(provider, this.outbound, this.hostedSending);
 
       const result = await mailer.send({
         from,

@@ -1,6 +1,6 @@
 import { EmailProvider } from "../../domain";
 import { SealedConfigError } from "../../secrets";
-import { IMailer } from "../../ports";
+import type { HostedSending, IMailer } from "../../ports";
 import { ResendMailer } from "./resendMailer";
 import { MailgunMailer } from "./mailgunMailer";
 import { SesMailer } from "./sesMailer";
@@ -16,8 +16,12 @@ import { allowAllOutbound, type OutboundPolicy } from "../../outbound";
 import { channelOfProvider } from "../../provider-channels";
 
 export class MailerFactory {
-  /** `outbound` reaches the one adapter that connects where the user says (SMTP). */
-  static create(provider: EmailProvider, outbound: OutboundPolicy = allowAllOutbound): IMailer {
+  /**
+   * `outbound` reaches the one adapter that connects where the user says
+   * (SMTP); `hosted` builds the mailer of a `SENLO` provider (the host's own
+   * sending, managed only).
+   */
+  static create(provider: EmailProvider, outbound: OutboundPolicy = allowAllOutbound, hosted?: HostedSending): IMailer {
     if (provider.configUnreadable) {
       throw new SealedConfigError(`Email provider ${provider.id}`);
     }
@@ -109,6 +113,13 @@ export class MailerFactory {
           throw new Error("Teneo username and password are required in provider config");
         }
         return new TeneoMailer({ username, password });
+      }
+
+      case "SENLO": {
+        if (!hosted) {
+          throw new Error("Senlo sending is only available on Senlo Cloud; connect your own email provider");
+        }
+        return hosted.mailer(provider);
       }
 
       case "SMTP": {
