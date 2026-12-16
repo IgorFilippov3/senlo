@@ -22,12 +22,14 @@ import type {
   IEmailTemplateRepository,
   IProjectRepository,
   ITriggeredSendLogRepository,
+  SenderPolicy,
 } from "../ports";
 import { boundedInt, parseInput } from "../validation";
 import { parseApiInput } from "../api-issues";
 import { pageOf, type Page, type PageRequest } from "../api-v1/pagination";
 import { ApiCreateTriggerSchema, ApiUpdateTriggerSchema, type ApiValidationResult } from "../api-v1/schemas";
 import { triggerVariableWarnings } from "../template-variables";
+import { senderDomainWarning } from "../sender-domains";
 import { jsonObjectError } from "../json-object";
 
 const optionalId = z.preprocess(
@@ -86,6 +88,8 @@ export interface CampaignDetails {
   project: Project;
   template: EmailTemplate;
   stats: CampaignStats;
+  /** Why this trigger's emails would be refused (its sender is not on a verified domain); null or absent when they would not. */
+  senderWarning?: string | null;
 }
 
 export interface CampaignServiceRepositories {
@@ -107,8 +111,17 @@ export class CampaignService {
     private readonly repos: CampaignServiceRepositories,
     access?: AccessGuard,
     private readonly hooks: ServiceHooks = ServiceHooks.none,
+    /** Sender checks where the host restricts senders; `defaultFromEmail` is what a trigger without one sends from. */
+    private readonly senders: { policy: SenderPolicy; defaultFromEmail: string } | null = null,
   ) {
     this.access = access ?? new AccessGuard(repos.projects);
+  }
+
+  /** Why the project's sends from `fromEmail` would be refused; null when they would not (or nothing restricts senders). */
+  private async senderWarning(projectId: number, fromEmail: string | null | undefined): Promise<string | null> {
+    if (!this.senders) return null;
+    const domains = await this.senders.policy.verifiedDomains(projectId);
+    return senderDomainWarning(fromEmail, this.senders.defaultFromEmail, domains);
   }
 
   /** Triggers go into the audit log (who created or changed one, through the UI or the API). */
@@ -140,10 +153,11 @@ export class CampaignService {
   /** Null when the campaign's template is gone. */
   async getDetails(userId: string, campaignId: number): Promise<CampaignDetails | null> {
     const { campaign, project } = await this.requireCampaign(userId, campaignId, "read");
-    const [template, eventStats, sendStats] = await Promise.all([
+    const [template, eventStats, sendStats, senderWarning] = await Promise.all([
       this.repos.templates.findById(campaign.templateId),
       this.repos.campaigns.getEventStatsByCampaign(campaignId),
       this.repos.sendLogs.getStatsByCampaign(campaignId),
+      this.senderWarning(project.id, campaign.fromEmail),
     ]);
     if (!template) return null;
     return {
@@ -151,6 +165,7 @@ export class CampaignService {
       project,
       template,
       stats: { ...sendStats, opens: eventStats.opens, clicks: eventStats.clicks },
+      senderWarning,
     };
   }
 
@@ -280,7 +295,10 @@ export class CampaignService {
     const input = parseApiInput(ApiCreateTriggerSchema, rawInput);
     const templates = await this.requireApiTemplates(projectId, input.templateId, input.localeTemplates);
     await requireBelowCap("triggers", () => this.repos.campaigns.countTriggered(projectId));
-    if (dryRun) return { valid: true, warnings: triggerVariableWarnings(templates, input.variablesSchema) };
+    if (dryRun) {
+      const sender = await this.senderWarning(projectId, input.fromEmail);
+      return { valid: true, warnings: [...triggerVariableWarnings(templates, input.variablesSchema), ...(sender ? [sender] : [])] };
+    }
 
     const created = await this.repos.campaigns.create({
       name: input.name,
@@ -320,7 +338,11 @@ export class CampaignService {
         ...Object.values(locales ?? {}),
       ]);
       const schema = input.variablesSchema !== undefined ? input.variablesSchema : campaign.variablesSchema;
-      return { valid: true, warnings: triggerVariableWarnings(templates, schema as Record<string, unknown> | null) };
+      const sender = await this.senderWarning(campaign.projectId, input.fromEmail !== undefined ? input.fromEmail : campaign.fromEmail);
+      return {
+        valid: true,
+        warnings: [...triggerVariableWarnings(templates, schema as Record<string, unknown> | null), ...(sender ? [sender] : [])],
+      };
     }
 
     const updated = await this.repos.campaigns.update(campaignId, {

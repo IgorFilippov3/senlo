@@ -491,7 +491,7 @@ describe("TemplateService", () => {
       service["repos"].templates.findById = async (id: number) => (id === 12 ? tpl(12, 3, { designJson: EMPTY_EMAIL_DESIGN }) : null);
       const r = await service.sendTestFromApi(agent, 12, { to: "alice@x.io" });
       expect(r).toMatchObject({ to: "alice@x.io", messageId: "sb-1", sandbox: { remaining: 29 } });
-      expect(r.sandbox!.next).toContain("connect your own email provider");
+      expect(r.sandbox!.next).toContain("verify your sending domain");
     });
   });
 

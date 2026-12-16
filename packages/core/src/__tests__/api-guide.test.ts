@@ -98,7 +98,7 @@ describe("API v1 guide", () => {
   // Version 7 (IHO-25): with no provider the agent sends the first test through the sandbox instead of asking for one.
   it("says a workspace with no provider tests through the sandbox, and what to tell the user", () => {
     expect(guide.guide).toContain("Senlo's sandbox");
-    expect(guide.guide).toContain("Do not ask the user to set up a provider before the first test");
+    expect(guide.guide).toContain("Do not ask the user to set up a domain before the first test");
     expect(guide.guide).toContain("SANDBOX_LIMIT_REACHED");
     // Version 8: automation test runs too.
     expect(guide.guide).toContain("Automation test runs (\`test-runs\`) work the same way");

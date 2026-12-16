@@ -113,6 +113,15 @@ export type KeyCheck =
  * in the footer, and counts them against its limit. Absent (self-hosted), a
  * test without a provider is refused as before.
  */
+/**
+ * Which domains a workspace may send from: managed's verified Senlo sending
+ * domains of its organization. `null`: any sender (the user's provider
+ * decides). Only used to warn before a send would be refused.
+ */
+export interface SenderPolicy {
+  verifiedDomains(projectId: number): Promise<string[] | null>;
+}
+
 export interface TestSandbox {
   /** The only addresses a sandbox test may go to, from the editor too. */
   recipients(project: Project): Promise<string[]>;
