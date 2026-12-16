@@ -38,6 +38,7 @@ export * from "./hooks";
 export * from "./outbound";
 export * from "./base-url";
 export * from "./sending-setup";
+export * from "./sender-domains";
 export * from "./provider-channels";
 export * from "./phone";
 export * from "./workflow-graph";

@@ -12,6 +12,7 @@ import {
   TabsContent,
 } from "@senlo/ui";
 import {
+  AlertTriangle,
   Send,
   Eye,
   MousePointer2,
@@ -100,6 +101,10 @@ export interface TriggerDetailsViewProps {
   deliveryLogs: React.ReactNode;
   /** Contents of the "Analytics" tab. */
   analytics: React.ReactNode;
+  /** Why this trigger's emails would be refused (sender not on a verified domain), shown above the tabs. */
+  senderWarning?: string | null;
+  /** A link to where the warning is fixed (the Domains page), when the host has one. */
+  renderDomainsLink?: (children: React.ReactNode) => React.ReactNode;
 }
 
 export function TriggerDetailsView({
@@ -114,6 +119,8 @@ export function TriggerDetailsView({
   onEdit,
   deliveryLogs,
   analytics,
+  senderWarning,
+  renderDomainsLink,
 }: TriggerDetailsViewProps) {
   const badge = "bg-zinc-900 text-white border-none font-bold py-1.5 px-3";
 
@@ -145,6 +152,25 @@ export function TriggerDetailsView({
           </div>
         }
       />
+
+      {senderWarning && (
+        <div role="alert" className="mb-6 flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          <AlertTriangle size={18} className="mt-0.5 flex-shrink-0" />
+          <div>
+            <p>{senderWarning}</p>
+            {(onEdit || renderDomainsLink) && (
+              <p className="mt-2 flex gap-4 font-semibold">
+                {onEdit && (
+                  <button type="button" className="underline underline-offset-2" onClick={onEdit}>
+                    Change the sender
+                  </button>
+                )}
+                {renderDomainsLink?.(<span className="underline underline-offset-2">Open Domains</span>)}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
 
       <Tabs defaultValue="delivery" className="w-full">
         <TabsList className="mb-8">

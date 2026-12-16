@@ -32,6 +32,7 @@ import type {
   IPhoneSuppressionRepository,
   TestSandbox,
   HostedSending,
+  SenderPolicy,
 } from "./ports";
 import type { AutomationJobData, EmailJobData } from "./queue/types";
 import { AudienceService } from "./services/audienceService";
@@ -160,6 +161,7 @@ export function createServices({
   sandbox,
   hostedSending,
   customProviders = true,
+  senders,
 }: {
   repositories: Repositories;
   queues: ServiceQueues;
@@ -199,6 +201,8 @@ export function createServices({
    * and a new workspace uses the host's `SENLO` provider. Default: true.
    */
   customProviders?: boolean;
+  /** Domains a workspace may send from (managed: verified Senlo sending domains); triggers warn about any other sender. Default: none, any sender. */
+  senders?: SenderPolicy;
 }): Services {
   const guard = new AccessGuard(r.projects, access, r.users);
   const hooks = new ServiceHooks({ usage, quota, audit, retention }, logger);
@@ -242,7 +246,7 @@ export function createServices({
   );
 
   const audience = new AudienceService(r.suppressions, r.contacts, r.workflows, automation, r.projects, guard, hooks);
-  const campaign = new CampaignService(r, guard, hooks);
+  const campaign = new CampaignService(r, guard, hooks, senders ? { policy: senders, defaultFromEmail: settings.defaultFromEmail } : null);
 
   return {
     trigger,

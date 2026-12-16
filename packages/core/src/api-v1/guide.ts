@@ -176,7 +176,7 @@ export const EXAMPLE_PASSWORD_RESET_DESIGN: EmailDesignDocument = {
 
 const GUIDE_TEXT = `# Senlo for coding agents
 
-Senlo sends transactional email through the user's own provider. You create the content through API v1 (or the Senlo MCP server, which wraps it); the user's code sends it with one call. Everything you make opens in Senlo's visual editor, where anyone on the team can change it later, so build it the way the editor builds it.
+Senlo sends transactional email: on Senlo Cloud through Senlo sending, from the user's own verified domain; self-hosted through the user's own provider. You create the content through API v1 (or the Senlo MCP server, which wraps it); the user's code sends it with one call. Everything you make opens in Senlo's visual editor, where anyone on the team can change it later, so build it the way the editor builds it.
 
 ## The usual order
 
@@ -200,14 +200,16 @@ Reading, creating or changing one template or automation (and a \`?dryRun=true\`
 
 ## Test sends
 
-Test emails and automation test runs go only to allowed addresses, and they are real emails through the user's provider:
+Test emails and automation test runs go only to allowed addresses, and they are real emails through the workspace's sending (Senlo sending on Senlo Cloud, the user's provider self-hosted):
 
 - **Senlo Cloud:** the members of the workspace's organization. Another address must be invited to the organization first.
 - **Self-hosted:** the project owner's address only. There are no organizations to add anyone to.
 
 A refused address answers \`RECIPIENT_NOT_ALLOWED\` with the allowed addresses in \`details.allowed\`. To reach any other address, the user's code sends through the trigger (\`POST /api/triggered\`): a real send, not a test.
 
-**No provider yet (Senlo Cloud).** A workspace with no email provider still gets test emails: they go through Senlo's sandbox, from Senlo's own address (\`from\` is ignored), to members of the organization with a confirmed address, at most 30 per organization. Do not ask the user to set up a provider before the first test; send it. The answer then has \`sandbox\`: \`remaining\` (tests left) and \`next\`, the next step to tell the user: production email to customers needs their own provider (Settings → Email Provider). When the allowance is used up the answer is \`SANDBOX_LIMIT_REACHED\`; retrying does not help. Automation test runs (\`test-runs\`) work the same way: their emails go through the sandbox, to the same members, and count against the same 30. Triggers from code and live automations still need a provider. Self-hosted has no sandbox.
+**No verified domain yet (Senlo Cloud).** A workspace that cannot send yet still gets test emails: they go through Senlo's sandbox, from Senlo's own address (\`from\` is ignored), to members of the organization with a confirmed address, at most 30 per organization. Do not ask the user to set up a domain before the first test; send it. The answer then has \`sandbox\`: \`remaining\` (tests left) and \`next\`, the next step to tell the user: production email to customers needs a verified sending domain (the Domains page). When the allowance is used up the answer is \`SANDBOX_LIMIT_REACHED\`; retrying does not help. Automation test runs (\`test-runs\`) work the same way: their emails go through the sandbox, to the same members, and count against the same 30. Triggers from code and live automations still need it. Self-hosted has no sandbox.
+
+**Sender address (Senlo Cloud).** Email goes out only from a verified domain of the workspace's organization. A trigger's \`fromEmail\` must be an address on one of them; a trigger without one would send from Senlo's default address and be refused. A trigger's dry run (\`?dryRun=true\`) warns about such a sender: fix \`fromEmail\`, or tell the user which domain to verify.
 
 Test sends and test runs are limited per workspace, by the minute and by the hour. Send one, let the user check it, fix and send again; never send tests in a loop. Over the limit the answer is \`RATE_LIMITED\`, and its hint says how many seconds to wait.
 
