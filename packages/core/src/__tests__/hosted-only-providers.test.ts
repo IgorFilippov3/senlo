@@ -17,8 +17,13 @@ function providerRepo(seed: EmailProvider[]) {
     rows,
     findById: async (id: number) => rows.get(id) ?? null,
     findAll: async () => [...rows.values()],
-    listForUser: async (userId: string) => [...rows.values()].filter((p) => p.userId === userId),
-    listForOrganization: async (o: string) => [...rows.values()].filter((p) => p.organizationId === o),
+    // Methods that read `this`, as the real (class) repository's do: a service that calls them detached fails here too.
+    listForUser(this: { rows: Map<number, EmailProvider> }, userId: string) {
+      return Promise.resolve([...this.rows.values()].filter((p) => p.userId === userId));
+    },
+    listForOrganization(this: { rows: Map<number, EmailProvider> }, o: string) {
+      return Promise.resolve([...this.rows.values()].filter((p) => p.organizationId === o));
+    },
     create: async (data: Omit<EmailProvider, "id" | "createdAt" | "updatedAt">) => ({ ...data, id: 100, createdAt: at, updatedAt: at }),
     update: async (id: number, data: Partial<EmailProvider>) => {
       const p = rows.get(id);
