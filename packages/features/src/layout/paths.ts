@@ -13,6 +13,8 @@ export interface SenloPaths {
   home(): string;
   workspaces(): string;
   providers(): string;
+  /** Sending domains: where "set up sending" leads when the host sends all email (`customProviders: false`). */
+  domains(): string;
   apiDocs(): string;
   /** A workspace's home page. */
   dashboard(workspaceId: number): string;
@@ -44,6 +46,7 @@ export const defaultSenloPaths: SenloPaths = {
   home: () => "/home",
   workspaces: () => "/workspaces",
   providers: () => "/providers",
+  domains: () => "/domains",
   apiDocs: () => "/api-docs",
   dashboard: (id) => `${ws(id)}/dashboard`,
   templates: (id) => `${ws(id)}/templates`,

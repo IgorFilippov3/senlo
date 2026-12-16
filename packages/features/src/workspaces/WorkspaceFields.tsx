@@ -49,6 +49,8 @@ export interface WorkspaceFieldsProps {
   emailProviders: PublicEmailProvider[];
   /** Link to the providers page, shown when there are none. */
   renderProvidersLink: (children: React.ReactNode) => React.ReactNode;
+  /** False where the host sends all email: no provider pickers (`SenloSendingMode`). Default: true. */
+  customProviders?: boolean;
   autoFocus?: boolean;
 }
 
@@ -106,6 +108,7 @@ export function WorkspaceFields({
   onChange,
   emailProviders,
   renderProvidersLink,
+  customProviders = true,
   autoFocus,
 }: WorkspaceFieldsProps) {
   const set = (patch: Partial<WorkspaceFormValues>) => onChange({ ...values, ...patch });
@@ -134,6 +137,8 @@ export function WorkspaceFields({
         />
       </FormField>
 
+      {customProviders && (
+        <>
       <FormField
         label="Email Provider"
         hint="Used for every trigger and automation in this workspace. Without one, sending is disabled."
@@ -161,6 +166,8 @@ export function WorkspaceFields({
             providers={sms}
           />
         </FormField>
+      )}
+        </>
       )}
     </div>
   );

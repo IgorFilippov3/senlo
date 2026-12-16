@@ -159,6 +159,7 @@ export function createServices({
   tokenVerifiers = [],
   sandbox,
   hostedSending,
+  customProviders = true,
 }: {
   repositories: Repositories;
   queues: ServiceQueues;
@@ -192,6 +193,12 @@ export function createServices({
   sandbox?: TestSandbox;
   /** Mailers of `SENLO` providers, the host's own sending (managed). Default: none, such a provider cannot send. */
   hostedSending?: HostedSending;
+  /**
+   * Whether users add their own providers. False where the host sends all
+   * email through `hostedSending` (Senlo Cloud): providers cannot be added,
+   * and a new workspace uses the host's `SENLO` provider. Default: true.
+   */
+  customProviders?: boolean;
 }): Services {
   const guard = new AccessGuard(r.projects, access, r.users);
   const hooks = new ServiceHooks({ usage, quota, audit, retention }, logger);
@@ -246,8 +253,10 @@ export function createServices({
     auth: new AuthService(r.apiKeys, r.projects, tokenVerifiers),
     campaign,
     dashboard: new DashboardService(r.dashboard, r.projects, guard),
-    emailProvider: new EmailProviderService(r.providers, guard, hooks, r.projects, checkProviderKey(outbound)),
-    project: new ProjectService(r, guard, hooks),
+    emailProvider: new EmailProviderService(r.providers, guard, hooks, r.projects, checkProviderKey(outbound), {
+      customProviders,
+    }),
+    project: new ProjectService(r, guard, hooks, { customProviders }),
     settings: new SettingsService(r.apiKeys, r.projects, guard, hooks),
     savedRow: new SavedRowService(r.savedRows, r.projects, guard),
     // Triggers through the campaign service: the checks of a trigger made by hand.

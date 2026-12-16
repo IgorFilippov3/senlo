@@ -11,7 +11,7 @@ import {
   type EditorLayoutProps,
   type EditorNavigationTarget,
 } from "@senlo/editor";
-import { useSenloNavigation, type ActionTransport } from "@senlo/features";
+import { useSenloNavigation, useSenloSendingMode, type ActionTransport } from "@senlo/features";
 import { createEditorActions } from "./editor-actions";
 
 type HostCallbacks =
@@ -68,6 +68,7 @@ function errorMessage(data: Record<string, unknown>, fallback: string): string {
  */
 export function EditorScreen({ projectId, campaignId, call, endpoints, html, ...props }: EditorScreenProps) {
   const { paths, push } = useSenloNavigation();
+  const hostedSending = !useSenloSendingMode().customProviders;
   const serverActions = useMemo(() => createEditorActions(call), [call]);
   const upload = endpoints?.upload ?? DEFAULT_ENDPOINTS.upload;
 
@@ -75,6 +76,7 @@ export function EditorScreen({ projectId, campaignId, call, endpoints, html, ...
     (target: EditorNavigationTarget) => {
       if (target === "email-settings") push(paths.settings(projectId));
       else if (target === "providers") push(paths.providers());
+      else if (target === "domains") push(paths.domains());
       else if (campaignId) push(paths.trigger(projectId, campaignId));
       else push(paths.templates(projectId));
     },
@@ -108,6 +110,7 @@ export function EditorScreen({ projectId, campaignId, call, endpoints, html, ...
         templatePreheader={props.templatePreheader}
         baseUrl={props.baseUrl}
         sendingSetup={props.sendingSetup}
+        hostedSending={hostedSending}
         previewData={props.previewData}
         onNavigate={onNavigate}
         onSave={onSaveHtml}
@@ -122,6 +125,7 @@ export function EditorScreen({ projectId, campaignId, call, endpoints, html, ...
     <EditorLayout
       {...props}
       {...editorActions}
+      hostedSending={hostedSending}
       onNavigate={onNavigate}
       uploadImage={uploadImage}
     />

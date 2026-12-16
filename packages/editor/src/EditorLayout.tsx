@@ -63,6 +63,7 @@ export const EditorLayout: FC<EditorLayoutProps> = ({
   onDeleteSavedRow,
   baseUrl,
   sendingSetup,
+  hostedSending,
   onNavigate,
   uploadImage,
   previewData,
@@ -160,13 +161,14 @@ export const EditorLayout: FC<EditorLayoutProps> = ({
     () => ({
       baseUrl,
       sendingSetup,
+      hostedSending,
       onNavigate,
       uploadImage,
       previewData,
       listVersions,
       getVersion,
     }),
-    [baseUrl, sendingSetup, onNavigate, uploadImage, previewData, listVersions, getVersion],
+    [baseUrl, sendingSetup, hostedSending, onNavigate, uploadImage, previewData, listVersions, getVersion],
   );
 
   return (

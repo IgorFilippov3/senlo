@@ -19,24 +19,27 @@ export function SendingDisabledNotice({
   href,
   renderLink,
 }: {
-  setup: Exclude<SendingSetup, "ready">;
+  /** `no-domain`: the host sends all email and the organization has no verified domain yet. */
+  setup: Exclude<SendingSetup, "ready"> | "no-domain";
   href: string;
   renderLink: RenderLink;
 }) {
+  const text =
+    setup === "no-domain"
+      ? { title: "No sending domain yet", body: "Add and verify a domain to email your customers. Until then, tests go through Senlo's sandbox.", link: "Add a domain →" }
+      : setup === "no-providers"
+        ? { title: "Sending is disabled", body: "Add an email provider, then select it for this workspace.", link: "Add a provider →" }
+        : { title: "Sending is disabled", body: "No email provider is selected for this workspace.", link: "Choose a provider →" };
   return (
     <div role="status" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
       <div className="flex items-center gap-1.5 font-semibold">
         <MailX size={14} />
-        Sending is disabled
+        {text.title}
       </div>
-      <p className="mt-1 text-amber-800">
-        {setup === "no-providers"
-          ? "Add an email provider, then select it for this workspace."
-          : "No email provider is selected for this workspace."}
-      </p>
+      <p className="mt-1 text-amber-800">{text.body}</p>
       {renderLink(
         href,
-        setup === "no-providers" ? "Add a provider →" : "Choose a provider →",
+        text.link,
         "mt-2 inline-block font-semibold text-amber-900 underline underline-offset-2 hover:text-amber-950",
       )}
     </div>

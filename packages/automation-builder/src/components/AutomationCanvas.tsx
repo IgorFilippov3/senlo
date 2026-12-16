@@ -39,6 +39,8 @@ interface Props {
   historyRetentionDays?: number | null;
   /** Each A/B test step's winner, by node id (from the A/B tests tab). */
   abWinners?: Record<string, string | null>;
+  /** Step types left out of the add menus, e.g. `send_sms` where the host has no SMS. */
+  hiddenStepTypes?: readonly string[];
 }
 
 const NO_FIELDS: BuilderFieldSuggestions = { contact: [], event: [] };
@@ -56,6 +58,7 @@ export const AutomationCanvas = ({
   fieldSuggestions = NO_FIELDS,
   historyRetentionDays,
   abWinners,
+  hiddenStepTypes,
 }: Props) => {
   const { nodes, edges, nodeStats, selectedNodeId, setSelectedNodeId, setNodeStats, validationError, setValidationError } =
     useAutomationStore();
@@ -144,7 +147,7 @@ export const AutomationCanvas = ({
   const closeError = () => setValidationError(null);
 
   return (
-    <BuilderProvider value={{ triggers, eventNames, fieldSuggestions, historyRetentionDays, abWinners }}>
+    <BuilderProvider value={{ triggers, eventNames, fieldSuggestions, historyRetentionDays, abWinners, hiddenStepTypes }}>
       <div className="flex h-full w-full overflow-hidden bg-zinc-50" onKeyDown={onKeyDown}>
         <div ref={containerRef} className="relative flex-1">
           {/* Mounted once the opening viewport is known: never drawn in the wrong place first. */}

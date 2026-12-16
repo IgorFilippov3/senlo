@@ -36,6 +36,8 @@ interface BuilderContextValue {
   nodeStats?: Record<string, WorkflowNodeStats>;
   /** Each A/B test step's winner (by node id); a missing or null one is still splitting. */
   abWinners?: Record<string, string | null>;
+  /** Step types left out of the add menus (the host has no SMS: `send_sms`). Steps already in the graph stay. */
+  hiddenStepTypes?: readonly string[];
 }
 
 const BuilderContext = createContext<BuilderContextValue>({
