@@ -42,7 +42,7 @@ describe("the provider catalog", () => {
 
   it("says which providers report delivery events: the ones Senlo has a webhook route for", () => {
     const withEvents = EMAIL_PROVIDER_OPTIONS.filter((option) => option.events).map((option) => option.type);
-    expect(withEvents.sort()).toEqual(["GROUNDMAIL", "MAILJET", "POSTMARK", "RESEND", "SENDGRID", "SES"]);
+    expect(withEvents.sort()).toEqual(["GROUNDMAIL", "MAILJET", "POSTMARK", "RESEND", "SENDGRID", "SES", "TENEO"]);
     // Twilio reports what became of an SMS through its status callbacks.
     expect(SMS_PROVIDER_OPTIONS.every((option) => option.events)).toBe(true);
   });

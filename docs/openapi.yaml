@@ -586,6 +586,61 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/InternalError"
+  /api/webhooks/teneo:
+    post:
+      operationId: teneo-webhook
+      summary: Teneo webhook
+      description: |
+        Paste this URL into a Teneo webhook endpoint (Configure > Webhooks)
+        and save the endpoint's `whsec_` secret as the webhook secret on the
+        provider in Senlo. The workspace, trigger and contact come from the
+        `X-Metadata` header Teneo returns in each event. The body is a batch of up to
+        100 events. Senlo checks the Standard Webhooks signature (HMAC-SHA256
+        of `<webhook-id>.<webhook-timestamp>.<raw body>`, either of two
+        signatures while a secret is being replaced, timestamp within 5
+        minutes) and applies `message.delivered`, `message.bounced` with
+        `bounce.suppress` true, and `message.complained`. Other events are
+        acknowledged and ignored, and an event id already applied is not
+        applied again.
+      tags: [Provider webhooks]
+      security: []
+      parameters:
+        - name: webhook-id
+          in: header
+          required: true
+          description: The batch id, the same on every retry of that batch.
+          schema:
+            type: string
+        - name: webhook-timestamp
+          in: header
+          required: true
+          description: Unix time in seconds of this attempt.
+          schema:
+            type: string
+        - name: webhook-signature
+          in: header
+          required: true
+          description: "One or more space-separated `v1,<base64 HMAC-SHA256>` signatures, keyed with the webhook secret saved on the Teneo provider in Senlo."
+          schema:
+            type: string
+      requestBody:
+        required: true
+        description: The batch exactly as Teneo sends it.
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          $ref: "#/components/responses/WebhookAccepted"
+        "400":
+          $ref: "#/components/responses/WebhookInvalidPayload"
+        "401":
+          $ref: "#/components/responses/WebhookUnauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
   /api/webhooks/sendgrid:
     post:
       operationId: sendgrid-webhook

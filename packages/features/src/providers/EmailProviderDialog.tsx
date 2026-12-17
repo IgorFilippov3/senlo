@@ -558,6 +558,10 @@ export function EmailProviderDialog({
               "The relay account's password. Teneo shows it once, when the account is created or the password is rotated",
               "••••••••",
             )}
+            {webhookSecret(
+              "Needed for delivery, bounce and complaint events: Senlo ignores Teneo webhooks without it. It is the whsec_ secret the Teneo console shows once when you create the webhook endpoint (Configure → Webhooks).",
+              "whsec_xxxxxxxx",
+            )}
             <p className="text-sm text-zinc-600">
               Senlo connects to tlsrelay.teneo.be on port 587 with STARTTLS; there is nothing else to set.
             </p>

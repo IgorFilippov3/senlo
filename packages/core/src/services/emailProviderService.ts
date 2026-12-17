@@ -134,6 +134,14 @@ const MAILJET_REGIONS: readonly string[] = ["GLOBAL", "US"];
  * the URL, and how Mailjet handles percent-encoding is not documented.
  */
 const URL_SAFE_SECRET = /^[A-Za-z0-9_-]+$/;
+/**
+ * Teneo's signing secret is `whsec_` and the base64 of 32 bytes. A pasted
+ * secret that is cut short or has a stray character would refuse every
+ * event later with nothing to show for it, so the form refuses it now.
+ */
+const TENEO_SECRET = /^(whsec_)?[A-Za-z0-9+/]{32,}={0,2}$/;
+const TENEO_SECRET_ERROR = "Paste the whole secret Teneo shows for the webhook endpoint: it starts with whsec_";
+
 const MAILJET_SECRET_ERROR = "Use letters, digits, - and _ only: the secret goes into the webhook URL";
 
 /** An AWS region code, e.g. `eu-west-1`, `us-gov-west-1`. */
@@ -311,8 +319,13 @@ export function buildProviderConfig(input: EmailProviderInput): ConfigOutcome {
           password: input.password ? undefined : "Teneo password is required",
         });
       }
-      // Host, port and encryption are fixed in the mailer. No webhook secret yet: delivery webhooks are a separate step.
-      return { config: { username: input.username, password: input.password } };
+      if (input.webhookSecret && !TENEO_SECRET.test(input.webhookSecret)) {
+        return missing({ webhookSecret: TENEO_SECRET_ERROR });
+      }
+      // Host, port and encryption are fixed in the mailer.
+      return {
+        config: { username: input.username, password: input.password, webhook_secret: input.webhookSecret || "" },
+      };
 
     case "TWILIO": {
       if (!input.accountSid || !input.authToken || !input.from) {
@@ -442,6 +455,12 @@ export function mergeProviderConfig(
     case "TENEO":
       if (input.username) config.username = input.username;
       if (input.password) config.password = input.password;
+      if (input.webhookSecret && !input.clearWebhookSecret && !TENEO_SECRET.test(input.webhookSecret)) {
+        throw new FormValidationError({ webhookSecret: [TENEO_SECRET_ERROR] });
+      }
+      // A secret stored for another type is not Teneo's: changing the type to Teneo drops it.
+      if (provider.type !== "TENEO") config.webhook_secret = "";
+      applyWebhookSecret(config, input);
       break;
     case "TWILIO":
       if (input.accountSid) {
