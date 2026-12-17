@@ -1,12 +1,14 @@
 ---
 title: Teneo
-description: Send through the Teneo SMTP relay.
+description: Send through the Teneo SMTP relay, and its webhook for delivery events.
 ---
 
 ```text
 Provider type:  Teneo
 Username:       mailclass-orders@tlsrelay.teneo.be
 Password:       ••••••••
+Webhook Secret: whsec_...
+Webhook URL:    https://senlo.io/api/webhooks/teneo
 ```
 
 [Teneo](https://www.teneo.be/) is an SMTP relay hosted in the EU. Senlo connects to `tlsrelay.teneo.be` on port 587 with STARTTLS; you only enter the login of a relay account.
@@ -31,14 +33,32 @@ A new Teneo account already has one relay account. Its login is shown once, when
 2. **Provider Type**: Teneo. **Display Name**: anything, e.g. `Teneo acme.com`.
 3. **Username** and **Password**: the relay account's login. Click **Create Provider**, then select it in your workspace's **Settings**.
 
-Senlo checks the login when you save. Each email carries Senlo's own `List-Unsubscribe` header, and the workspace, trigger and contact ids as the headers `X-Senlo-Project_id`, `X-Senlo-Campaign_id` and `X-Senlo-Contact_id`.
+Senlo checks the login when you save. Each email carries Senlo's own `List-Unsubscribe` header, and the workspace, trigger and contact ids as the headers `X-Senlo-Project_id`, `X-Senlo-Campaign_id` and `X-Senlo-Contact_id`, and again as one JSON header, `X-Metadata`, which is the one Teneo's webhook returns.
 
 ## Limits
 
 A free Teneo account sends 100 messages a day. At the limit Teneo pauses the relay accounts until 00:00 UTC, and Senlo then reports that the username or password was refused. The same message appears when the relay account is locked in the console.
 
+## 5. Connect the webhook
+
+Teneo reports what happened to each message in batches of up to 100 events. Without the webhook Senlo only knows that Teneo accepted the email (`SENT`).
+
+1. In the Teneo console, open **Configure** → **Webhooks** ([console.teneo.be/webhooks](https://console.teneo.be/webhooks)) and click **Add endpoint**.
+2. **URL**: `https://senlo.io/api/webhooks/teneo` (self-hosted: your `APP_URL` + `/api/webhooks/teneo`). It has to be an `https` address on port 443.
+3. **Events**: select **Delivered**, **Bounced** and **Complained**. Other events are acknowledged and ignored.
+4. **Extra headers**: leave empty. Teneo always returns the `X-Metadata` header of a message, and Senlo tells an event's workspace, trigger and contact from it.
+5. Save the endpoint and copy its **secret** (`whsec_...`). Teneo shows it once.
+6. In Senlo, edit the provider and paste it into **Webhook Secret**.
+7. On the endpoint's page, click **Send test event**. Teneo shows the answer it got; a test event carries no Senlo headers, so Senlo answers `200` and records nothing.
+
+One endpoint can serve several workspaces: enter the same secret on the provider of each. When you replace the secret in Teneo, both secrets work for 24 hours, so you can paste the new one in Senlo without losing events.
+
+From now on a delivery shows as `DELIVERED` in the delivery log, and a bounce Teneo advises to suppress (`bounce.suppress`: the mailbox or domain does not exist or is disabled) adds the address to the suppression list. A bounce for any other reason, such as a full mailbox or a receiver that blocks the sender, says nothing about the address, so Senlo ignores it.
+
+A complaint names no recipient: Senlo finds the message by its Message-ID and takes the address from the delivery log. Senlo tells which workspace a complaint belongs to from the `X-Metadata` header, which Teneo takes from the mailbox provider's report. Some providers remove the original headers from their reports; such a complaint is answered `200` without being recorded and stays visible in the Teneo console. Details and the verification: [Provider webhooks](../api/webhooks.mdx) and Teneo's [webhook docs](https://console.teneo.be/docs/webhooks).
+
 ## Delivery status
 
-`SENT` means Teneo accepted the message. Whether it was delivered or bounced is in the Teneo console under **Delivery log**.
+`SENT` means Teneo accepted the message. With the webhook connected, the delivery log then shows `DELIVERED`, `BOUNCED` or `COMPLAINED`. Teneo's own **Delivery log** in the console always shows what happened.
 
-Delivery events (bounces, spam complaints) from Teneo are not read yet. Until they are, a bounced address is not suppressed automatically.
+Senlo does not use Teneo's open and click events; its own tracking counts them, as with the other providers.

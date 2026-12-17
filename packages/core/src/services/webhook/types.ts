@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /** Providers that call back with delivery events. */
-export type WebhookProviderType = "RESEND" | "POSTMARK" | "SENDGRID" | "MAILJET" | "SES" | "GROUNDMAIL";
+export type WebhookProviderType = "RESEND" | "POSTMARK" | "SENDGRID" | "MAILJET" | "SES" | "GROUNDMAIL" | "TENEO";
 
 export type DeliveryEventType =
   | "DELIVERED"
@@ -24,11 +24,18 @@ export interface DeliveryEvent {
   provider: WebhookProviderType;
   type: DeliveryEventType;
   providerMessageId: string;
+  /** Empty when the provider names no recipient (Teneo's complaints): the service then takes it from the send log. */
   email: string;
   campaignId: number | null;
   contactId: number | null;
   /** Clicked link, for CLICK events that carry one. */
   url?: string;
+  /**
+   * The provider's own id for the event, for providers that deliver an event
+   * more than once (Teneo). An event whose id the send log already holds is
+   * not applied again.
+   */
+  eventId?: string;
   /** The provider's payload as received, kept on the log and the event. */
   raw: unknown;
 }

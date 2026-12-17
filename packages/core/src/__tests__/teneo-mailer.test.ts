@@ -86,7 +86,7 @@ describe("TeneoMailer connection", () => {
 });
 
 describe("TeneoMailer.send", () => {
-  it("passes the message, the X-Senlo tags and the unsubscribe headers", async () => {
+  it("passes the message, the X-Senlo tags, the same tags as X-Metadata and the unsubscribe headers", async () => {
     mocks.sendMail.mockResolvedValueOnce({ messageId: "<abc@teneo>" });
 
     const result = await new TeneoMailer({ username: "send@tlsrelay.teneo.be", password: "p" }).send(options);
@@ -103,6 +103,7 @@ describe("TeneoMailer.send", () => {
         "X-Senlo-project_id": "1",
         "X-Senlo-campaign_id": "100",
         "X-Senlo-contact_id": "7",
+        "X-Metadata": '{"project_id":"1","campaign_id":"100","contact_id":"7"}',
         "List-Unsubscribe": "<https://senlo.io/api/unsubscribe/t>",
         "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
       },

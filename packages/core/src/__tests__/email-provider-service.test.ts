@@ -8,6 +8,10 @@ import {
 import { FormValidationError, NotFoundError } from "../errors";
 import type { EmailProvider } from "../domain";
 
+/** A secret made for these tests, shaped like Teneo's: `whsec_` and the base64 of 32 bytes. */
+const TENEO_SECRET = "whsec_" + Buffer.from("senlo-test-secret-for-teneo-hook").toString("base64");
+const TENEO_SECRET_2 = "whsec_" + Buffer.from("senlo-test-another-secret-teneo!").toString("base64");
+
 function provider(over: Partial<EmailProvider> = {}): EmailProvider {
   return {
     id: 1, userId: "alice", name: "Main", channel: "email", type: "RESEND", isActive: true,
@@ -96,8 +100,11 @@ describe("buildProviderConfig", () => {
     });
     // No host, port or encryption: they are fixed in the mailer.
     expect(buildProviderConfig({ name: "x", type: "TENEO", username: "u@tlsrelay.teneo.be", password: "p" })).toEqual({
-      config: { username: "u@tlsrelay.teneo.be", password: "p" },
+      config: { username: "u@tlsrelay.teneo.be", password: "p", webhook_secret: "" },
     });
+    expect(
+      buildProviderConfig({ name: "x", type: "TENEO", username: "u@tlsrelay.teneo.be", password: "p", webhookSecret: TENEO_SECRET }),
+    ).toEqual({ config: { username: "u@tlsrelay.teneo.be", password: "p", webhook_secret: TENEO_SECRET } });
     expect(buildProviderConfig({ name: "x", type: "SMTP", host: "h", port: 25 })).toEqual({
       config: { host: "h", port: 25, encryption: "starttls", username: "", password: "" },
     });
@@ -188,6 +195,22 @@ describe("mergeProviderConfig", () => {
     expect(mergeProviderConfig(tn, { username: "", password: "new" })).toEqual({ username: "u@tlsrelay.teneo.be", password: "new" });
   });
 
+  it("refuses a Teneo webhook secret that is cut short or not base64", () => {
+    const base = { name: "x", type: "TENEO" as const, username: "u@tlsrelay.teneo.be", password: "p" };
+    for (const webhookSecret of ["whsec_abc", "whsec_" + "!".repeat(40), TENEO_SECRET.slice(0, 20)]) {
+      expect(buildProviderConfig({ ...base, webhookSecret })).toEqual({ fieldErrors: { webhookSecret: [expect.any(String)] } });
+      const tn = provider({ type: "TENEO", config: { username: "u", password: "p", webhook_secret: "" } });
+      expect(() => mergeProviderConfig(tn, { webhookSecret })).toThrow(FormValidationError);
+    }
+  });
+
+  it("keeps the Teneo webhook secret on an empty field, replaces it, and clears it only on request", () => {
+    const tn = provider({ type: "TENEO", config: { username: "u@tlsrelay.teneo.be", password: "p", webhook_secret: TENEO_SECRET } });
+    expect(mergeProviderConfig(tn, { name: "renamed", webhookSecret: "" }).webhook_secret).toBe(TENEO_SECRET);
+    expect(mergeProviderConfig(tn, { webhookSecret: TENEO_SECRET_2 }).webhook_secret).toBe(TENEO_SECRET_2);
+    expect(mergeProviderConfig(tn, { clearWebhookSecret: true }).webhook_secret).toBe("");
+  });
+
   it("keeps the webhook secret on an empty field and clears it only on request", () => {
     expect(mergeProviderConfig(provider(), { webhookSecret: "" })).toEqual({ apiKey: "re_1", webhook_secret: "w" });
     expect(mergeProviderConfig(provider(), { clearWebhookSecret: true })).toEqual({ apiKey: "re_1", webhook_secret: "" });
@@ -221,9 +244,13 @@ describe("toPublicEmailProvider", () => {
     const merged = mergeProviderConfig(provider(), { type: "POSTMARK", serverToken: "t", apiKey: "ignored" });
     expect(merged).toEqual({ apiKey: "re_1", webhook_secret: "w", serverToken: "t" });
     // Keys of the old type stay in the stored config; the Teneo mailer reads only the login.
+    // The old type's webhook secret does not: it is not Teneo's, so it is emptied unless a new one is given.
     expect(mergeProviderConfig(provider(), { type: "TENEO", username: "u@tlsrelay.teneo.be", password: "p" })).toEqual({
-      apiKey: "re_1", webhook_secret: "w", username: "u@tlsrelay.teneo.be", password: "p",
+      apiKey: "re_1", webhook_secret: "", username: "u@tlsrelay.teneo.be", password: "p",
     });
+    expect(
+      mergeProviderConfig(provider(), { type: "TENEO", username: "u@tlsrelay.teneo.be", password: "p", webhookSecret: TENEO_SECRET }).webhook_secret,
+    ).toBe(TENEO_SECRET);
   });
 });
 

@@ -14,6 +14,16 @@ export {
   GROUNDMAIL_SIGNATURE_HEADER,
   GROUNDMAIL_TOLERANCE_SECONDS,
 } from "./groundmail";
+export {
+  teneoWebhookAdapter,
+  readTeneoTags,
+  signTeneoPayload,
+  TENEO_ID_HEADER,
+  TENEO_METADATA_HEADER,
+  TENEO_SIGNATURE_HEADER,
+  TENEO_TIMESTAMP_HEADER,
+  TENEO_TOLERANCE_SECONDS,
+} from "./teneo";
 export { mailjetWebhookAdapter, readMailjetPayload, readBasicPassword } from "./mailjet";
 export {
   sendGridWebhookAdapter,

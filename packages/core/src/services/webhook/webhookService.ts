@@ -19,6 +19,7 @@ import { sendGridWebhookAdapter } from "./sendgrid";
 import { mailjetWebhookAdapter } from "./mailjet";
 import { sesWebhookAdapter } from "./ses";
 import { groundmailWebhookAdapter } from "./groundmail";
+import { teneoWebhookAdapter } from "./teneo";
 import type {
   DeliveryEvent,
   WebhookAdapter,
@@ -63,6 +64,7 @@ export class WebhookService {
       mailjetWebhookAdapter,
       sesWebhookAdapter,
       groundmailWebhookAdapter,
+      teneoWebhookAdapter,
     ],
     /** Told after a bounce or spam report suppresses an address (automations end lifecycle runs). */
     private readonly onContactBlocked?: ContactBlockedListener,
@@ -319,6 +321,16 @@ export class WebhookService {
   async apply(projectId: number, event: DeliveryEvent): Promise<void> {
     const { campaign, logEntry, contactId } = await this.scope(projectId, event);
     const rawKey = `${event.provider.toLowerCase()}_event`;
+    // A provider that delivers events more than once names them (`eventId`);
+    // the ids already applied sit on the send log next to the raw event.
+    const idsKey = `${rawKey}_ids`;
+    const appliedIds: string[] = Array.isArray(logEntry?.data?.[idsKey]) ? logEntry.data[idsKey] : [];
+    if (event.eventId && appliedIds.includes(event.eventId)) {
+      this.logger.debug("Webhook event already applied", { projectId, provider: event.provider });
+      return;
+    }
+    // Some providers name no recipient (Teneo's complaints): the log has it.
+    const email = event.email || logEntry?.email || "";
 
     switch (event.type) {
       case "DELIVERED":
@@ -332,26 +344,30 @@ export class WebhookService {
                 : event.type === "SPAM_REPORT"
                   ? "COMPLAINED"
                   : "DELIVERED",
-            data: { ...logEntry.data, [rawKey]: event.raw },
+            data: {
+              ...logEntry.data,
+              [rawKey]: event.raw,
+              ...(event.eventId ? { [idsKey]: [...appliedIds, event.eventId] } : {}),
+            },
           });
         }
-        if (campaign) {
+        if (campaign && email) {
           await this.repos.campaigns.logEvent({
             campaignId: campaign.id,
             contactId,
-            email: event.email,
+            email,
             type: event.type,
             metadata: { [rawKey]: event.raw },
           });
         }
-        if (event.type !== "DELIVERED") {
+        if (event.type !== "DELIVERED" && email) {
           this.logger.info("Suppressing an address after a provider event", {
             projectId,
             reason: event.type,
           });
           await this.suppressOnce(
             projectId,
-            event.email,
+            email,
             event.type === "BOUNCE" ? "BOUNCE" : "SPAM",
           );
         }
@@ -406,7 +422,7 @@ export class WebhookService {
       }
     }
 
-    if (!logEntry && campaign) {
+    if (!logEntry && campaign && event.email) {
       logEntry = await sendLogs.findLatestByCampaignAndEmail(campaign.id, event.email);
     }
 

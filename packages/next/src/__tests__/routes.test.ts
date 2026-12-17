@@ -280,6 +280,32 @@ describe("webhooks", () => {
     expect(handle).toHaveBeenCalledWith("GROUNDMAIL", '{"type":"email.delivered"}', expect.any(Object), {});
   });
 
+  it("passes Teneo's raw body and its signature headers to the webhook service", async () => {
+    const handle = vi.fn(async () => ({ status: "processed" }));
+    const { routes } = fakeHost({ webhook: { handle } });
+    const req = new NextRequest("http://localhost/api/webhooks/teneo", {
+      method: "POST",
+      headers: { "webhook-id": "bat_1", "webhook-timestamp": "1", "webhook-signature": "v1,abc" },
+      body: '{"events":[]}',
+    });
+
+    const response = await routes.webhookTeneo.POST(req);
+
+    expect(response.status).toBe(200);
+    expect(handle).toHaveBeenCalledWith(
+      "TENEO",
+      '{"events":[]}',
+      expect.objectContaining({ "webhook-id": "bat_1", "webhook-signature": "v1,abc" }),
+      {},
+    );
+  });
+
+  it("answers Teneo's batch 401 when the signature does not verify", async () => {
+    const handle = vi.fn(async () => ({ status: "rejected", reason: "invalid_signature" }));
+    const { routes } = fakeHost({ webhook: { handle } });
+    expect((await routes.webhookTeneo.POST(post("/api/webhooks/teneo", { events: [] }))).status).toBe(401);
+  });
+
   it("passes SNS's text/plain body and the URL query to the SES handler", async () => {
     const handle = vi.fn(async () => ({ status: "ignored", reason: "subscription_confirmed" }));
     const { routes } = fakeHost({ webhook: { handle } });

@@ -18,7 +18,10 @@ export interface TeneoConfig {
 /**
  * Teneo is an SMTP relay, so this is the SMTP adapter with the server
  * settings filled in: the user enters a relay account's login and nothing
- * else. Tags travel as X-Senlo-* headers, as with any SMTP provider. No
+ * else. Tags travel as X-Senlo-* headers, as with any SMTP provider, and
+ * also as one X-Metadata header: Teneo returns that header, a JSON object,
+ * in every webhook event without any endpoint setting, while an endpoint
+ * cannot ask for a header name with an underscore (X-Senlo-project_id). No
  * outbound policy: the host is a constant, not an address a user typed.
  */
 export class TeneoMailer implements IMailer {
@@ -39,6 +42,11 @@ export class TeneoMailer implements IMailer {
   }
 
   send(options: SendMailOptions): Promise<SendMailResult> {
-    return this.smtp.send(options);
+    const tags = options.tags ?? {};
+    return this.smtp.send(
+      Object.keys(tags).length === 0
+        ? options
+        : { ...options, headers: { "X-Metadata": JSON.stringify(tags), ...options.headers } },
+    );
   }
 }

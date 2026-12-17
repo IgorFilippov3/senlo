@@ -63,7 +63,7 @@ export const EMAIL_PROVIDER_OPTIONS: EmailProviderOption[] = [
     events: true,
   },
   { type: "MAILTRAP", name: "Mailtrap", description: "Mailtrap's email sending API.", events: false },
-  { type: "TENEO", name: "Teneo", description: "SMTP relay hosted in the EU.", events: false },
+  { type: "TENEO", name: "Teneo", description: "SMTP relay hosted in the EU.", events: true },
   {
     type: "SMTP",
     name: "SMTP server",
