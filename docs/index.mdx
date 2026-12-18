@@ -1,6 +1,6 @@
 ---
 title: What is Senlo
-description: Templates and automations for transactional email, on top of the delivery provider you already use.
+description: Templates, automations and sending for the email your product sends.
 ---
 
 ```bash
@@ -10,24 +10,24 @@ curl -X POST https://senlo.io/api/triggered \
   -d '{ "id": 12, "to": "customer@example.com", "data": { "name": "Ada" } }'
 ```
 
-That request renders a template you designed in Senlo, fills in `{{name}}`, and sends it through your own provider.
+That request renders a template you designed in Senlo, fills in `{{name}}`, and sends it from your own domain.
 
 ## What Senlo does
 
-Senlo is a template and automation layer. It is not an email service provider (ESP): it does not own sending IPs or domains. Delivery stays with **Resend**, **Postmark**, **SendGrid**, **Mailjet**, **Amazon SES**, **Cloudflare Email**, **Groundmail**, **Mailtrap**, **Teneo** or any **SMTP** server you connect.
+Senlo holds the templates and automations of your product's email and sends it. On **Senlo Cloud** it delivers from your verified domain: no provider account, with bounces and complaints handled for you. A **self-hosted** instance sends through a provider you connect: **Resend**, **Postmark**, **SendGrid**, **Mailjet**, **Amazon SES**, **Cloudflare Email**, **Groundmail**, **Mailtrap**, **Teneo** or any **SMTP** server.
 
-On top of that provider, Senlo gives you:
+In both, Senlo gives you:
 
 - **A visual email editor.** Templates are designed in the browser, rendered to email-safe HTML (MJML), with merge tags, conditions and loops.
 - **Triggers.** One API call sends one email from a template. Your code passes data; designers change the email without a deploy.
 - **Automations.** Events from your app (`contact_added`, or your own like `trial_started`, with a payload) start workflows: wait, check a condition, send, update the contact.
-- **Contacts, unsubscribe and suppression.** Every email carries a signed one-click unsubscribe link. Bounces and complaints from your provider suppress the address.
-- **Delivery logs.** Every send, with its status from the provider's webhooks.
+- **Contacts, unsubscribe and suppression.** Every email carries a signed one-click unsubscribe link. Bounces and complaints suppress the address.
+- **Delivery logs.** Every send, with its delivery status.
 
 ## What Senlo does not do
 
 - **No marketing campaigns or newsletters.** Senlo is for transactional and lifecycle email triggered by your product.
-- **No delivery infrastructure.** You need an account with a provider, and a verified sending domain there.
+- **No sending domain of its own for your email.** You bring a domain and verify it: in Senlo on Senlo Cloud, with your provider on a self-hosted instance.
 
 ## Cloud or self-hosted
 
@@ -43,6 +43,6 @@ Senlo is open source (AGPL-3.0). Run it yourself with Docker Compose, or use [Se
 
 ## Next steps
 
-- [Quickstart](./getting-started/quickstart.mdx): send your first email from senlo.io in about five minutes.
+- [Quickstart](./getting-started/quickstart.mdx): send your first test email from senlo.io in about five minutes, then go live from your domain.
 - [Self-hosting](./getting-started/self-hosting.mdx): run Senlo on your own server.
 - [API reference](./api-reference/index.mdx): every endpoint, generated from `openapi.yaml`.
