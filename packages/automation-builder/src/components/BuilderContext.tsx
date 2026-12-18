@@ -42,6 +42,8 @@ interface BuilderContextValue {
   onOpenConnect?: () => void;
   /** Shows the email a step sends (how it looks, where to edit it) under its select; the host draws it. `subject`: the step's own. */
   renderEmail?: (triggerId: number, subject?: string) => React.ReactNode;
+  /** Asks the host for a new email (its form, then `onCreated`); without it the email lists offer only those there are. */
+  onCreateEmail?: (request: { name?: string; onCreated: (email: BuilderTrigger) => void }) => void;
 }
 
 const BuilderContext = createContext<BuilderContextValue>({

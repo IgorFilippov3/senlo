@@ -7,6 +7,7 @@ import type {
   DashboardActivity,
   DashboardEvent,
   DashboardStats,
+  EmailDefaults,
   EmailTemplate,
   FormActionResult,
   MandrillImportReport,
@@ -64,6 +65,14 @@ export type FormValues = Record<string, unknown>;
  * resolves to a result, never throws for a refusal: the hooks turn failures
  * into rejected queries and mutations.
  */
+/** The "New email" form of an automation's step. */
+export interface NewEmailValues {
+  name: string;
+  subject: string;
+  fromName: string;
+  fromEmail: string;
+}
+
 export interface SenloActions {
   workspaces: {
     list(): Promise<ActionResult<Project[]>>;
@@ -108,6 +117,10 @@ export interface SenloActions {
       options: { interval: "hour" | "day"; days?: number },
     ): Promise<ActionResult<TimeSeriesData[]>>;
     createTriggered(values: FormValues): Promise<FormActionResult<Campaign>>;
+    /** The sender a new email starts with, and the domains it must be on. */
+    emailDefaults(projectId: number): Promise<ActionResult<EmailDefaults>>;
+    /** An empty template and the trigger that sends it, in one step (an automation's "New email"). */
+    createEmail(projectId: number, values: NewEmailValues): Promise<FormActionResult<Campaign>>;
     updateTriggered(campaignId: number, values: FormValues): Promise<FormActionResult<Campaign>>;
     delete(campaignId: number): Promise<ActionResult<void>>;
   };

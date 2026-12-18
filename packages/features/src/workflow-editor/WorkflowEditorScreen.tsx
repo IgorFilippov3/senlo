@@ -14,6 +14,7 @@ import { TestRunDialog } from "../automations/RunsPanel";
 import { MessagesTab, OverviewTab, RunsTab, SentTab } from "../automations/WorkflowReportTabs";
 import { AbTestsTab } from "../automations/AbTestsTab";
 import { ConnectTab, WentLiveDialog, isWaitingForFirstEvent } from "../automations/ConnectTab";
+import { NewEmailDialog } from "../automations/NewEmailDialog";
 import { StepEmail } from "../automations/StepEmail";
 import { useApiKeys } from "../data/api-keys";
 import {
@@ -192,6 +193,8 @@ export function WorkflowEditorScreen({
   useEffect(() => setWaiting(nowWaiting), [nowWaiting]);
   const { data: apiKeys } = useApiKeys(tab === "connect" ? workflow.projectId : 0);
   const [wentLive, setWentLive] = useState(false);
+  /** The step that asked for a new email: its name to start with, and what to tell it. */
+  const [newEmail, setNewEmail] = useState<{ name?: string; onCreated: (email: { id: number; name: string }) => void } | null>(null);
 
   // Winners of the A/B tests, for the canvas's cards; only an automation with a test asks.
   const hasAbTest = nodes.some((n) => n.type === "ab_test");
@@ -432,6 +435,7 @@ export function WorkflowEditorScreen({
           abWinners={abWinners}
           hiddenStepTypes={hiddenStepTypes}
           onOpenConnect={() => setTab("connect")}
+          onCreateEmail={setNewEmail}
           renderEmail={(triggerId, subject) => {
             const trigger = triggers.find((t) => t.id === triggerId);
             // Keyed: the open preview belongs to one email, not to the panel.
@@ -527,6 +531,19 @@ export function WorkflowEditorScreen({
               : null
           }
           onOpenRuns={() => setTab("runs")}
+        />
+      )}
+      {newEmail && (
+        <NewEmailDialog
+          projectId={workflow.projectId}
+          name={newEmail.name}
+          onClose={() => setNewEmail(null)}
+          onCreated={(email) => {
+            newEmail.onCreated(email);
+            setNewEmail(null);
+            // The editor in its own tab. A browser that blocks it leaves the step's "Write it in the editor" link.
+            window.open(paths.editor(email.templateId, { campaignId: email.id }), "_blank");
+          }}
         />
       )}
       <WentLiveDialog

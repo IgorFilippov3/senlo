@@ -51,9 +51,14 @@ export function StepEmail({ trigger, subject }: { trigger: Campaign; /** The ste
       ) : error ? (
         <p className="text-xs text-red-600">The email could not be shown: {error.message}</p>
       ) : email?.isEmpty ? (
-        <p className="rounded-lg border border-dashed border-zinc-300 p-4 text-center text-xs text-zinc-500">
-          This email is empty. Open it to write it.
-        </p>
+        <a
+          href={paths.editor(trigger.templateId, { campaignId: trigger.id })}
+          target="_blank"
+          rel="noopener"
+          className="block rounded-lg border border-dashed border-zinc-300 p-6 text-center text-xs text-zinc-600 hover:border-zinc-500 hover:text-zinc-900"
+        >
+          This email is empty. <span className="font-medium underline underline-offset-2">Write it in the editor</span>
+        </a>
       ) : email ? (
         <button
           type="button"
