@@ -18,6 +18,7 @@ import type {
   PublicEmailProvider,
   KeyCheck,
   Suppression,
+  TemplatePreview,
   TimeSeriesData,
   ProjectAutomationSettings,
   Workflow,
@@ -81,6 +82,8 @@ export interface SenloActions {
   };
   templates: {
     list(projectId: number): Promise<ActionResult<EmailTemplate[]>>;
+    /** How a saved template looks, merge tags left in. */
+    preview(templateId: number): Promise<ActionResult<TemplatePreview>>;
     create(projectId: number, values: CreateTemplateValues): Promise<ActionResult<EmailTemplate>>;
     delete(projectId: number, templateId: number): Promise<ActionResult<void>>;
     /** A Mandrill account's templates, read with its API key (never stored). */

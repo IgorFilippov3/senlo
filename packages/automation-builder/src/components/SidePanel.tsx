@@ -43,7 +43,7 @@ interface Props {
 export const SidePanel = ({ triggers = [], onDelete }: Props) => {
   const { selectedNodeId, nodes, updateNodeData, setSelectedNodeId, convertNode } =
     useAutomationStore();
-  const { abWinners } = useBuilderContext();
+  const { abWinners, renderEmail } = useBuilderContext();
 
   const node = nodes.find((n) => n.id === selectedNodeId);
 
@@ -71,7 +71,7 @@ export const SidePanel = ({ triggers = [], onDelete }: Props) => {
         return (
           <div className="space-y-4">
             <FormField>
-              <Label>Select Trigger (Campaign)</Label>
+              <Label>Email</Label>
               <Select
                 value={String(
                   node.data.triggerId || "",
@@ -81,7 +81,7 @@ export const SidePanel = ({ triggers = [], onDelete }: Props) => {
                 }
               >
                 <SelectTrigger>
-                  <SelectValue placeholder="Select trigger" />
+                  <SelectValue placeholder="Choose an email" />
                 </SelectTrigger>
                 <SelectContent>
                   {triggers.length > 0 ? (
@@ -92,17 +92,18 @@ export const SidePanel = ({ triggers = [], onDelete }: Props) => {
                     ))
                   ) : (
                     <SelectItem value="none" disabled>
-                      No triggers found
+                      No emails yet: create a trigger first
                     </SelectItem>
                   )}
                 </SelectContent>
               </Select>
               <p className="text-[10px] text-zinc-500 mt-1">
-                Triggers contain both the email design and sender settings.
+                The workspace's triggers: each has a template and a sender.
               </p>
             </FormField>
+            {Number(node.data.triggerId) > 0 && renderEmail?.(Number(node.data.triggerId))}
             <FormField>
-              <Label>Node Label</Label>
+              <Label>Step name</Label>
               <Input
                 value={(node.data.label as string) || ""}
                 onChange={(e) =>
@@ -180,7 +181,7 @@ export const SidePanel = ({ triggers = [], onDelete }: Props) => {
               </p>
             </FormField>
             <FormField>
-              <Label>Node Label</Label>
+              <Label>Step name</Label>
               <Input
                 value={(node.data.label as string) || ""}
                 onChange={(e) =>

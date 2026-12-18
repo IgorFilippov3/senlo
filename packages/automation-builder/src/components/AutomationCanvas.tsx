@@ -43,6 +43,8 @@ interface Props {
   hiddenStepTypes?: readonly string[];
   /** Opens the code that sends the automation's events (the trigger panel's link). */
   onOpenConnect?: () => void;
+  /** Shows the email a step sends (how it looks, where to edit it) under its select; the host draws it. `subject`: the step's own. */
+  renderEmail?: (triggerId: number, subject?: string) => React.ReactNode;
 }
 
 const NO_FIELDS: BuilderFieldSuggestions = { contact: [], event: [] };
@@ -62,6 +64,7 @@ export const AutomationCanvas = ({
   abWinners,
   hiddenStepTypes,
   onOpenConnect,
+  renderEmail,
 }: Props) => {
   const { nodes, edges, nodeStats, selectedNodeId, setSelectedNodeId, setNodeStats, validationError, setValidationError } =
     useAutomationStore();
@@ -150,7 +153,7 @@ export const AutomationCanvas = ({
   const closeError = () => setValidationError(null);
 
   return (
-    <BuilderProvider value={{ triggers, eventNames, fieldSuggestions, historyRetentionDays, abWinners, hiddenStepTypes, onOpenConnect }}>
+    <BuilderProvider value={{ triggers, eventNames, fieldSuggestions, historyRetentionDays, abWinners, hiddenStepTypes, onOpenConnect, renderEmail }}>
       <div className="flex h-full w-full overflow-hidden bg-zinc-50" onKeyDown={onKeyDown}>
         <div ref={containerRef} className="relative flex-1">
           {/* Mounted once the opening viewport is known: never drawn in the wrong place first. */}

@@ -14,6 +14,7 @@ import { TestRunDialog } from "../automations/RunsPanel";
 import { MessagesTab, OverviewTab, RunsTab, SentTab } from "../automations/WorkflowReportTabs";
 import { AbTestsTab } from "../automations/AbTestsTab";
 import { ConnectTab, WentLiveDialog, isWaitingForFirstEvent } from "../automations/ConnectTab";
+import { StepEmail } from "../automations/StepEmail";
 import { useApiKeys } from "../data/api-keys";
 import {
   WORKFLOW_TABS,
@@ -168,7 +169,7 @@ export function WorkflowEditorScreen({
 
   const save = useSaveWorkflowGraph(workflow.id);
   const changeStatus = useSetWorkflowStatus();
-  const { data: triggers = [] } = useProjectCampaigns(workflow.projectId);
+  const { data: triggers = [] } = useProjectCampaigns(workflow.projectId, { refetchOnFocus: true });
   const { data: eventNames = [] } = useRecentEventNames(workflow.projectId);
   // Payload keys follow the event the trigger listens for, as it is on screen.
   const triggerEvent = (nodes.find((n) => n.type === "trigger")?.data as { event?: unknown } | undefined)?.event;
@@ -431,6 +432,11 @@ export function WorkflowEditorScreen({
           abWinners={abWinners}
           hiddenStepTypes={hiddenStepTypes}
           onOpenConnect={() => setTab("connect")}
+          renderEmail={(triggerId, subject) => {
+            const trigger = triggers.find((t) => t.id === triggerId);
+            // Keyed: the open preview belongs to one email, not to the panel.
+            return trigger ? <StepEmail key={trigger.id} trigger={trigger} subject={subject} /> : null;
+          }}
         />
       )}
       {tab === "ab-tests" && (
