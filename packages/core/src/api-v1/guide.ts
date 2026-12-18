@@ -22,7 +22,7 @@ extendZodWithOpenApi(z);
  */
 
 /** Bumped when the guide changes in a way a client may want to notice. */
-export const API_GUIDE_VERSION = 18;
+export const API_GUIDE_VERSION = 19;
 
 export const AUTOMATION_STEP_TYPES: Array<{ type: string; summary: string; data: string }> = [
   {
@@ -207,7 +207,7 @@ Test emails and automation test runs go only to allowed addresses, and they are 
 
 A refused address answers \`RECIPIENT_NOT_ALLOWED\` with the allowed addresses in \`details.allowed\`. To reach any other address, the user's code sends through the trigger (\`POST /api/triggered\`): a real send, not a test.
 
-**No verified domain yet (Senlo Cloud).** A workspace that cannot send yet still gets test emails: they go through Senlo's sandbox, from Senlo's own address (\`from\` is ignored), to members of the organization with a confirmed address, at most 30 per organization. Do not ask the user to set up a domain before the first test; send it. The answer then has \`sandbox\`: \`remaining\` (tests left) and \`next\`, the next step to tell the user: production email to customers needs a verified sending domain (the Domains page). When the allowance is used up the answer is \`SANDBOX_LIMIT_REACHED\`; retrying does not help. Automation test runs (\`test-runs\`) work the same way: their emails go through the sandbox, to the same members, and count against the same 30. Triggers from code and live automations still need it. Self-hosted has no sandbox.
+**Sending is not on yet (Senlo Cloud).** A workspace cannot send until its domain is verified and Senlo has reviewed the organization (usually within a day). It still gets test emails: they go through Senlo's sandbox, from Senlo's own address (\`from\` is ignored), to members of the organization with a confirmed address, at most 30 per organization. Do not ask the user to set up a domain before the first test; send it. The answer then has \`sandbox\`: \`remaining\` (tests left) and \`next\`, the next step to tell the user: production email to customers needs a verified and reviewed sending domain (the Domains page shows where it stands). When the allowance is used up the answer is \`SANDBOX_LIMIT_REACHED\`; retrying does not help. Automation test runs (\`test-runs\`) work the same way: their emails go through the sandbox, to the same members, and count against the same 30. Triggers from code and live automations still need it. Self-hosted has no sandbox.
 
 **Sender address (Senlo Cloud).** Email goes out only from a verified domain of the workspace's organization. A trigger's \`fromEmail\` must be an address on one of them; a trigger without one would send from Senlo's default address and be refused. A trigger's dry run (\`?dryRun=true\`) warns about such a sender: fix \`fromEmail\`, or tell the user which domain to verify.
 

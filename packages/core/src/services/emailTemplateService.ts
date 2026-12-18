@@ -726,7 +726,7 @@ export class TemplateService {
 
 /** What an agent tells the user after a sandbox test (API v1 `sandbox.next`). */
 export const SANDBOX_NEXT_STEP =
-  "The test went through Senlo's sandbox, which only emails your organization's members. To email your customers, add and verify your sending domain on the Domains page; production email goes out from it.";
+  "The test went through Senlo's sandbox, which only emails your organization's members. To email your customers, add and verify your sending domain on the Domains page; production email goes out from it after a short review.";
 
 /** How long the editor waits for the provider to accept a test email. */
 export const TEST_SEND_TIMEOUT_MS = 15_000;

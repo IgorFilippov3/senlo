@@ -134,9 +134,9 @@ export const TestSendModal = ({ isOpen, onClose, send }: TestSendModalProps) => 
                 <div className={styles.sandboxNotice} role="note">
                   {hostedSending ? (
                     <>
-                      <strong>No verified domain yet.</strong> This test goes through Senlo&apos;s sandbox, from
-                      Senlo&apos;s address, and only to members of your organization. To email anyone else, add and
-                      verify your domain.
+                      <strong>Sending is not on yet.</strong> This test goes through Senlo&apos;s sandbox, from
+                      Senlo&apos;s address, and only to members of your organization. To email anyone else, verify
+                      your domain; we review it, usually within a day.
                     </>
                   ) : (
                     <>
@@ -284,7 +284,7 @@ function SandboxSent({
         </Button>
         {onConnect && (
           <Button type="button" onClick={onConnect}>
-            {hostedSending ? "Add a domain" : "Add a provider"}
+            {hostedSending ? "Open Domains" : "Add a provider"}
           </Button>
         )}
       </div>

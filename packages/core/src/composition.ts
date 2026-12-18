@@ -218,6 +218,7 @@ export function createServices({
     hooks,
     resolveBaseUrl,
     sandbox,
+    customProviders,
   );
   const automation = new AutomationService(
     r.workflows,

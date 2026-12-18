@@ -44,7 +44,7 @@ export function AppSidebar({ onSignOut, ...props }: AppSidebarProps) {
   const workspaceId = paths.workspaceIdFrom(pathname);
   const workspace = projects.find((p) => p.id === workspaceId);
   const setup = workspace && providers ? sendingSetupOf(workspace, providersOfChannel(providers, "email").length) : "ready";
-  // Without custom providers a workspace gets the host's provider once a domain is verified.
+  // Without custom providers a workspace gets the host's provider once a domain is verified and approved.
   const fixHref = !customProviders
     ? paths.domains()
     : setup === "no-providers"

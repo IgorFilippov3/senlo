@@ -213,10 +213,10 @@ export const ApiTestSendResultSchema = z.object({
   sandbox: z
     .object({
       remaining: z.number().int().describe("Sandbox test emails this organization has left."),
-      next: z.string().describe("What to tell the user next: connect a provider to email anyone else."),
+      next: z.string().describe("What to tell the user next: add and verify a sending domain to email anyone else."),
     })
     .optional()
-    .describe("Present when the workspace has no provider and the test went through Senlo's sandbox (Senlo Cloud only)."),
+    .describe("Present when the workspace cannot send from its own domain yet and the test went through Senlo's sandbox (Senlo Cloud only)."),
 });
 
 export const ApiValidationResultSchema = z.object({

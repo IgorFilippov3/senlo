@@ -219,11 +219,11 @@ function buildRegistry(): OpenAPIRegistry {
     operationId: "sendTestTemplate",
     summary: "Send a test",
     description:
-      "Sends the saved template now, through the project's provider, to a member of the project's organization (self-hosted: the project owner). Any other address is refused with RECIPIENT_NOT_ALLOWED and the allowed ones in details.allowed. Senlo Cloud, no provider yet: the test goes through Senlo's sandbox (Senlo's sender, members with a confirmed address only, 30 per organization) and the answer has `sandbox`; the used-up allowance is SANDBOX_LIMIT_REACHED.",
+      "Sends the saved template now, through the project's sending (Senlo Cloud: from its verified domain; self-hosted: its provider), to a member of the project's organization (self-hosted: the project owner). Any other address is refused with RECIPIENT_NOT_ALLOWED and the allowed ones in details.allowed. Senlo Cloud, sending not on yet (domain not verified or still in review): the test goes through Senlo's sandbox (Senlo's sender, members with a confirmed address only, 30 per organization) and the answer has `sandbox`; the used-up allowance is SANDBOX_LIMIT_REACHED.",
     security,
     request: { params: idParam, headers: idempotencyHeader, body: json(ApiTestSendSchema) },
     responses: {
-      200: { description: "Accepted by the provider.", ...json(dataEnvelope(ApiTestSendResultSchema)) },
+      200: { description: "Accepted for delivery.", ...json(dataEnvelope(ApiTestSendResultSchema)) },
       ...invalid,
       ...notFound,
       502: errorResponse("The provider refused the email or did not answer (PROVIDER_ERROR)."),
@@ -423,7 +423,7 @@ function buildRegistry(): OpenAPIRegistry {
     operationId: "testAutomation",
     summary: "Start a test run",
     description:
-      "Runs the saved draft for one contact, with a sample event payload: delays are skipped, a wait for an event lasts at most 60 seconds, emails are real sends. The address must belong to a member of the organization (self-hosted: the project owner); the contact is created if needed. Senlo Cloud, no provider yet: the emails go through Senlo's sandbox, to members with a confirmed address only, counted against the organization's 30 sandbox tests. Poll GET /api/v1/automation-runs/{runId} for the outcome.",
+      "Runs the saved draft for one contact, with a sample event payload: delays are skipped, a wait for an event lasts at most 60 seconds, emails are real sends. The address must belong to a member of the organization (self-hosted: the project owner); the contact is created if needed. Senlo Cloud, sending not on yet (domain not verified or still in review): the emails go through Senlo's sandbox, to members with a confirmed address only, counted against the organization's 30 sandbox tests. Poll GET /api/v1/automation-runs/{runId} for the outcome.",
     security,
     request: { params: idParam, headers: idempotencyHeader, body: json(ApiTestRunDocSchema) },
     responses: {
