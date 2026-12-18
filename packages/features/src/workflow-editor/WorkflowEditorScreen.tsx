@@ -102,7 +102,7 @@ export function WorkflowEditorScreen({
   eventsEndpoint,
   initialTab,
 }: WorkflowEditorScreenProps) {
-  const { back, paths, renderLink } = useSenloNavigation();
+  const { push, paths, renderLink } = useSenloNavigation();
   const { nodes, edges, setNodes, setEdges, setSelectedNodeId, convertNode } = useAutomationStore();
   const sendingMode = useSenloSendingMode();
   const hiddenStepTypes = useMemo(() => hiddenStepTypesFor(sendingMode), [sendingMode]);
@@ -398,7 +398,8 @@ export function WorkflowEditorScreen({
     <WorkflowEditorShell
       name={workflow.name}
       status={status}
-      onBack={back}
+      // Always the list: each tab is a history entry, so "back" would go through the tabs first.
+      onBack={() => push(paths.automations(workflow.projectId))}
       onSave={tab === "workflow" ? () => void saveGraph() : undefined}
       isSaving={save.isPending}
       onToggleStatus={toggleStatus}
