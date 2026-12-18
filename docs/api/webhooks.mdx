@@ -1,21 +1,25 @@
 ---
 title: Provider webhooks
-description: Connect your provider's delivery, bounce and complaint events to Senlo.
+description: Connect your provider's delivery, bounce and complaint events to a self-hosted Senlo.
 ---
 
 ```text
-https://senlo.io/api/webhooks/resend
-https://senlo.io/api/webhooks/postmark
-https://senlo.io/api/webhooks/sendgrid
-https://senlo.io/api/webhooks/mailjet
-https://senlo.io/api/webhooks/groundmail
-https://senlo.io/api/webhooks/ses?provider=<id>
+https://mail.example.com/api/webhooks/resend
+https://mail.example.com/api/webhooks/postmark
+https://mail.example.com/api/webhooks/sendgrid
+https://mail.example.com/api/webhooks/mailjet
+https://mail.example.com/api/webhooks/groundmail
+https://mail.example.com/api/webhooks/ses?provider=<id>
 ```
+
+<Callout type="info" title="Cloud only">
+  There is nothing to set up on Senlo Cloud: Senlo sends the email itself, so deliveries, bounces and complaints reach the delivery log and the suppression list on their own. This page is for a self-hosted instance.
+</Callout>
 
 Your provider calls these URLs when an email is delivered, bounces or is marked as spam. Senlo records the outcome in the delivery log and suppresses addresses that bounce or complain. Without a webhook, Senlo only knows that the provider accepted the email.
 
 <Callout type="info" title="Self-hosted only">
-  Use your own `APP_URL`: `https://mail.example.com/api/webhooks/resend`. The provider has to reach it from the internet, so `localhost` will not work.
+  Replace `https://mail.example.com` with your `APP_URL`. The provider has to reach it from the internet, so `localhost` will not work.
 </Callout>
 
 ## Setup

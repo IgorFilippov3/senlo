@@ -9,6 +9,10 @@ Send SMS step:  Your order {{event.order_id}} has shipped. Track it: {{event.tra
 
 Senlo sends SMS from one place: the **Send SMS** step of an [automation](./triggers-and-automations.mdx#automations). There is no SMS template and no "send one SMS" API call: the text lives in the step.
 
+<Callout type="info" title="Cloud only">
+  SMS is not available on Senlo Cloud yet, so the step is not in the automation editor there. It will come back sent by Senlo, with no Twilio account to connect. Everything below is for a self-hosted instance.
+</Callout>
+
 ## What you need
 
 1. **An SMS provider.** Connect your own [Twilio](../providers/twilio.mdx) account and select it as the workspace's **SMS Provider**. An automation with an SMS step cannot go live without one.
