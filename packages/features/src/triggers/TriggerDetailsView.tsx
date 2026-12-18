@@ -172,7 +172,7 @@ export function TriggerDetailsView({
         </div>
       )}
 
-      <Tabs defaultValue="delivery" className="w-full">
+      <Tabs defaultValue="general" className="w-full">
         <TabsList className="mb-8">
           <TabsTrigger value="general">General</TabsTrigger>
           <TabsTrigger value="analytics">Analytics</TabsTrigger>
