@@ -143,6 +143,9 @@ const handlers: HandlerTable<SenloServerActions> = {
   "templates.list": read((s, userId, projectId: number) =>
     s.template.listProjectTemplates(userId, validateId(projectId, "projectId")),
   ),
+  "templates.preview": read((s, userId, templateId: number) =>
+    s.template.preview(userId, validateId(templateId, "templateId")),
+  ),
   "templates.create": write((s, userId, projectId: number, values) =>
     s.template.create(userId, validateId(projectId, "projectId"), values),
   ),

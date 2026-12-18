@@ -159,7 +159,7 @@ export function HttpRequestConfig({ data, onChange }: Props) {
       />
 
       <FormField>
-        <Label>Node Label</Label>
+        <Label>Step name</Label>
         <Input
           value={(data.label as string) || ""}
           onChange={(e) => onChange({ label: e.target.value })}

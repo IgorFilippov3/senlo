@@ -7,12 +7,14 @@ import { useSenloActions } from "./provider";
 import { queryKeys } from "./query-keys";
 import { unwrap, unwrapForm } from "./result";
 
-export function useProjectCampaigns(projectId: number) {
+/** The workspace's triggers; `refetchOnFocus` where they are edited in another browser tab. */
+export function useProjectCampaigns(projectId: number, options?: { refetchOnFocus?: boolean }) {
   const actions = useSenloActions();
   return useQuery({
     queryKey: queryKeys.campaigns.byProject(projectId),
     queryFn: async () => unwrap(await actions.campaigns.listForProject(projectId)),
     enabled: !!projectId,
+    ...(options?.refetchOnFocus ? { refetchOnWindowFocus: "always" as const } : {}),
   });
 }
 

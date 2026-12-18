@@ -11,7 +11,7 @@ import type { MailSettings } from "../config";
 import { EMPTY_EMAIL_DESIGN } from "../constants";
 import type { Campaign, EmailProvider, EmailProviderType, Project } from "../domain";
 import type { EmailDesignDocument } from "../emailDesign";
-import { MAX_HTML_TEMPLATE_LENGTH, isHtmlTemplate } from "../emailTemplate";
+import { MAX_HTML_TEMPLATE_LENGTH, isHtmlTemplate, type TemplatePreview } from "../emailTemplate";
 import type {
   EmailTemplate,
   EmailTemplateVersion,
@@ -43,6 +43,7 @@ import type {
 import { htmlToPlainText } from "../renderer/htmlToText";
 import { renderEmailDesign } from "../renderer/renderEmailDesign";
 import { sanitizeUrlsInHtml } from "../renderer/escape";
+import { migrateEmailDesign } from "../migrations";
 import { parseInput } from "../validation";
 
 export const CreateTemplateSchema = z.object({
@@ -155,6 +156,25 @@ interface TemplateContent {
   preheader: string | null;
 }
 
+/**
+ * The design with its conditions and loops taken off. Without a recipient's
+ * data a condition hides its part and a loop renders nothing, so an email
+ * made of variants would look empty.
+ */
+function withoutConditions(design: EmailDesignDocument): { design: EmailDesignDocument; hasConditions: boolean } {
+  let hasConditions = false;
+  const strip = <T extends object>(item: T): T => {
+    const { condition, loop, ...rest } = item as T & { condition?: unknown; loop?: unknown };
+    if (condition || loop) hasConditions = true;
+    return rest as T;
+  };
+  const rows = design.rows.map((row) => ({
+    ...strip(row),
+    columns: row.columns.map((column) => ({ ...column, blocks: column.blocks.map(strip) })),
+  }));
+  return { design: { ...design, rows }, hasConditions };
+}
+
 function contentOf(template: Pick<EmailTemplate, "designJson" | "html" | "subject" | "preheader">): TemplateContent {
   return {
     design: template.designJson ?? EMPTY_EMAIL_DESIGN,
@@ -249,6 +269,21 @@ export class TemplateService {
   async listProjectTemplates(caller: Caller, projectId: number): Promise<EmailTemplate[]> {
     await this.access.requireProject(caller, projectId, "read");
     return this.repos.templates.findByProject(projectId);
+  }
+
+  /** How the saved template looks, for a place that shows it without its editor (an automation's email step). */
+  async preview(caller: Caller, templateId: number): Promise<TemplatePreview> {
+    const { template, project } = await this.requireTemplate(caller, templateId, "read");
+    const { name, subject } = template;
+    if (!template.designJson) {
+      return { name, subject, html: sanitizeUrlsInHtml(template.html), isEmpty: template.html.trim() === "", hasConditions: false };
+    }
+    const { design, hasConditions } = withoutConditions(migrateEmailDesign(template.designJson));
+    const html = renderEmailDesign(design, {
+      baseUrl: await resolveProjectBaseUrl(this.resolveBaseUrl, project.id),
+      title: subject,
+    });
+    return { name, subject, html, isEmpty: design.rows.length === 0, hasConditions };
   }
 
   /** A new, empty template from form fields. */

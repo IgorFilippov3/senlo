@@ -40,6 +40,8 @@ interface BuilderContextValue {
   hiddenStepTypes?: readonly string[];
   /** Opens the code that sends the automation's events; without it the trigger panel only names the endpoint. */
   onOpenConnect?: () => void;
+  /** Shows the email a step sends (how it looks, where to edit it) under its select; the host draws it. `subject`: the step's own. */
+  renderEmail?: (triggerId: number, subject?: string) => React.ReactNode;
 }
 
 const BuilderContext = createContext<BuilderContextValue>({

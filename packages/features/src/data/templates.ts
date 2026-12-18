@@ -15,6 +15,17 @@ export function useProjectTemplates(projectId: number) {
   });
 }
 
+/** How a template looks. Read again when the user comes back to the tab: it is edited in another one. */
+export function useTemplatePreview(templateId: number) {
+  const actions = useSenloActions();
+  return useQuery({
+    queryKey: queryKeys.templates.preview(templateId),
+    queryFn: async () => unwrap(await actions.templates.preview(templateId)),
+    enabled: !!templateId,
+    refetchOnWindowFocus: "always",
+  });
+}
+
 export function useCreateTemplate() {
   const actions = useSenloActions();
   const queryClient = useQueryClient();

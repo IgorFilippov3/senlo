@@ -11,6 +11,7 @@ export const queryKeys = {
     all: ["templates"] as const,
     lists: () => [...queryKeys.templates.all, "list"] as const,
     byProject: (projectId: number) => [...queryKeys.templates.lists(), projectId] as const,
+    preview: (id: number) => [...queryKeys.templates.all, "preview", id] as const,
   },
   campaigns: {
     all: ["campaigns"] as const,
