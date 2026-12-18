@@ -1,0 +1,31 @@
+---
+title: Cloud or self-host
+description: What Senlo Cloud runs for you, and what you run yourself when you host Senlo on your own servers.
+---
+
+Senlo is one product in two places: [Senlo Cloud](https://senlo.io), hosted by us, and your own servers, under the AGPL-3.0 license. Templates, automations, the editor, the API and the MCP server are the same in both. What differs is who runs the servers and who sends the email.
+
+| | Senlo Cloud | Self-hosted |
+| --- | --- | --- |
+| Servers, Postgres, Redis, the worker | We run them | You run them (`docker compose up`) |
+| Backups and upgrades | Ours | Yours, see [Upgrading](/docs/self-hosting/upgrading) |
+| Sending email | Senlo sends it from your verified domain | Through your own provider: Amazon SES, Postmark, Resend, SendGrid, Mailgun, SMTP and others, see [Amazon SES](/docs/providers/ses) or [SMTP](/docs/providers/smtp) |
+| Domain setup | Add your domain, paste its DNS records; Senlo checks them for you | Set up the domain with your provider |
+| Bounces, complaints, suppressions | Handled by Senlo | Reported by your provider's events into Senlo |
+| SMS | Later, sent by Senlo | Your own Twilio account, see [SMS](/docs/concepts/sms) |
+| Price | Plans by messages a month, see [pricing](https://senlo.io/pricing) | Free; you pay your servers and your provider |
+
+## Pick Senlo Cloud when
+
+- You want the automations running today, without a server or a sending provider to set up.
+- Nobody on the team wants to look after deliverability: DNS, bounces, suppressions and warm-up are part of the service.
+
+## Self-host when
+
+- Your data must stay on your own infrastructure.
+- You already have a sending provider with a warm reputation and want to keep it.
+- You are fine running Postgres, Redis and the worker, with backups and upgrades.
+
+The [API](/docs/api/events) and the MCP server work the same way in both, so your code does not change with the choice.
+
+Next: [Configuration](/docs/self-hosting/configuration) lists every setting of a self-hosted instance, and the [production checklist](/docs/self-hosting/production-checklist) what to check before you send real email.
