@@ -1,0 +1,337 @@
+// SPDX-FileCopyrightText: 2026 Igor Filippov <https://github.com/IgorFilippov3>
+//
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+"use client";
+
+import React, { useState } from "react";
+import {
+  connectPrompt,
+  eventSnippet,
+  type AutomationEventInfo,
+  type AutomationEventRole,
+  type WorkflowStatus,
+} from "@senlo/core";
+import { Button, Card, Dialog } from "@senlo/ui";
+import { Check, Copy } from "lucide-react";
+
+const ROLE_TEXT: Record<AutomationEventRole, string> = {
+  trigger: "Starts the automation",
+  wait: "A step waits for it",
+  goal: "The goal: ends the run",
+  history: "A step checks if it happened",
+};
+
+/** "just now", "5 minutes ago", "3 days ago". */
+export function timeAgo(at: Date | string, now: Date = new Date()): string {
+  const minutes = Math.floor((now.getTime() - new Date(at).getTime()) / 60_000);
+  if (minutes < 1) return "just now";
+  const [n, unit] =
+    minutes < 60 ? [minutes, "minute"] : minutes < 1440 ? [Math.floor(minutes / 60), "hour"] : [Math.floor(minutes / 1440), "day"];
+  return `${n} ${unit}${n === 1 ? "" : "s"} ago`;
+}
+
+export const triggerEventOf = (events: readonly AutomationEventInfo[] | undefined) =>
+  events?.find((e) => e.roles.includes("trigger"));
+
+/**
+ * The automation is ready and only the app's first event is missing: nothing
+ * ran and the event is not in the log. One of Senlo's own events may come by
+ * itself, so nothing waits for the app then. A run counts as proof: the log
+ * forgets events after the workspace's retention, runs stay.
+ */
+export function isWaitingForFirstEvent(status: WorkflowStatus, events: readonly AutomationEventInfo[] | undefined, runsStarted: number | undefined): boolean {
+  const trigger = triggerEventOf(events);
+  return status === "ACTIVE" && !!trigger && !trigger.system && trigger.lastSeenAt === null && runsStarted === 0;
+}
+
+type CodeView = "curl" | "node" | "prompt";
+const VIEWS: { id: CodeView; label: string }[] = [
+  { id: "curl", label: "curl" },
+  { id: "node", label: "Node" },
+  { id: "prompt", label: "Prompt for an AI agent" },
+];
+
+/** One event's request in curl or Node, or a prompt that connects every event, with a copy button. */
+function ConnectCode({
+  automationName,
+  endpoint,
+  event,
+  events,
+}: {
+  automationName: string;
+  endpoint: string;
+  event: AutomationEventInfo;
+  events: readonly AutomationEventInfo[];
+}) {
+  const [view, setView] = useState<CodeView>("curl");
+  const [copied, setCopied] = useState<string | null>(null);
+  const code = view === "prompt" ? connectPrompt(automationName, endpoint, events) : eventSnippet(view, endpoint, event);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(code);
+    } catch {
+      // Clipboard refused (permissions): the code is on screen to copy by hand.
+    }
+  };
+
+  return (
+    <div className="space-y-3 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-1.5">
+          {VIEWS.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              aria-pressed={view === v.id}
+              onClick={() => setView(v.id)}
+              className={`h-9 rounded-lg border px-3 text-sm font-medium ${
+                view === v.id ? "border-zinc-400 bg-zinc-100 text-zinc-900" : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300"
+              }`}
+            >
+              {v.label}
+            </button>
+          ))}
+        </div>
+        <Button size="sm" onClick={() => void copy()}>
+          {copied === code ? <Check size={14} className="mr-1.5" /> : <Copy size={14} className="mr-1.5" />}
+          {copied === code ? "Copied" : "Copy"}
+        </Button>
+      </div>
+      <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-zinc-900 p-4 font-mono text-xs leading-relaxed text-zinc-100">
+        {code}
+      </pre>
+    </div>
+  );
+}
+
+export interface ConnectTabProps {
+  automationName: string;
+  status: WorkflowStatus;
+  /** The saved automation's events (`useWorkflowConnect`). */
+  events: AutomationEventInfo[] | undefined;
+  isLoading: boolean;
+  error?: Error | null;
+  /** Full URL of `POST /api/events`, from the server's configured app URL. */
+  endpoint: string;
+  /** Runs started so far, tests left out; undefined while loading. */
+  runsStarted: number | undefined;
+  /** Days the event log is kept; null: forever, undefined: unknown. */
+  retentionDays?: number | null;
+  /** The canvas has events the saved automation does not: the tab shows the saved ones. */
+  hasUnsavedEvents: boolean;
+  /** Where to create an API key, shown while the workspace has none that may send events. */
+  apiKeyLink: React.ReactNode | null;
+  onOpenRuns: () => void;
+}
+
+/** What the app sends for this automation to run: each event, whether it has come, and the code that sends it. */
+export function ConnectTab({
+  automationName,
+  status,
+  events,
+  isLoading,
+  error,
+  endpoint,
+  runsStarted,
+  retentionDays,
+  hasUnsavedEvents,
+  apiKeyLink,
+  onOpenRuns,
+}: ConnectTabProps) {
+  const [selected, setSelected] = useState<string | null>(null);
+  if (error) return <p className="text-sm text-red-600">{error.message}</p>;
+  if (isLoading || !events) return <div className="h-64 rounded-lg bg-zinc-100 animate-pulse" />;
+
+  const event = events.find((e) => e.name === selected) ?? events[0];
+  if (!event) {
+    return (
+      <Card className="p-6 border-zinc-200 text-sm text-zinc-600">
+        This automation listens for no event yet. Choose what starts it in the trigger step, then save: the code to send the
+        event appears here.
+      </Card>
+    );
+  }
+
+  const seen = (e: AutomationEventInfo) => {
+    if (e.lastSeenAt) return `Received ${timeAgo(e.lastSeenAt)}`;
+    // Once runs exist, an empty log may only mean the event is older than the log.
+    return (runsStarted ?? 0) > 0 && retentionDays ? `None in the last ${retentionDays} ${retentionDays === 1 ? "day" : "days"}` : "Not received yet";
+  };
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-5">
+      <ConnectStatus
+        status={status}
+        trigger={triggerEventOf(events)}
+        waiting={isWaitingForFirstEvent(status, events, runsStarted)}
+        runsStarted={runsStarted}
+        onOpenRuns={onOpenRuns}
+      />
+      {hasUnsavedEvents && (
+        <p className="text-sm text-zinc-600">The canvas has unsaved changes to its events. Save the automation to see them here.</p>
+      )}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
+        <Card className="p-5 border-zinc-200 space-y-3">
+          <div>
+            <h3 className="text-sm font-semibold text-zinc-900">Events your app sends</h3>
+            <p className="mt-1 text-xs text-zinc-500">Taken from this automation&apos;s steps. Pick one to see its code.</p>
+          </div>
+          {events.map((e) => (
+            <button
+              key={e.name}
+              type="button"
+              aria-pressed={e.name === event.name}
+              onClick={() => setSelected(e.name)}
+              className={`block w-full space-y-1 rounded-lg border p-3 text-left ${
+                e.name === event.name ? "border-zinc-900 bg-zinc-50" : "border-zinc-200 bg-white hover:border-zinc-300"
+              }`}
+            >
+              <span className="block break-all font-mono text-sm text-zinc-900">{e.name}</span>
+              <span className="block text-xs text-zinc-600">{e.roles.map((r) => ROLE_TEXT[r]).join(" · ")}</span>
+              <span className={`block text-xs font-medium ${e.lastSeenAt ? "text-green-700" : "text-amber-800"}`}>{seen(e)}</span>
+            </button>
+          ))}
+        </Card>
+        <Card className="p-5 border-zinc-200 space-y-4 lg:col-span-2 min-w-0">
+          <ConnectCode automationName={automationName} endpoint={endpoint} event={event} events={events} />
+          <p className="text-xs leading-relaxed text-zinc-600">
+            {event.name === "contact_added" && "Senlo also fires this event by itself when a contact is created. "}
+            {event.fields.length > 0 && "Replace the sample payload values with your own. "}
+            Put the person&apos;s address in <code>email</code>, and send from your server, so the key stays secret.
+          </p>
+          {apiKeyLink && (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 pt-4">
+              <div>
+                <p className="text-sm font-semibold text-zinc-900">This workspace has no API key that can send events</p>
+                <p className="text-xs text-zinc-500">Your app needs one. It is shown once, when you create it.</p>
+              </div>
+              {apiKeyLink}
+            </div>
+          )}
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+/** The line on top: what the automation is waiting for, or when its event last came. */
+function ConnectStatus({
+  status,
+  trigger,
+  waiting,
+  runsStarted,
+  onOpenRuns,
+}: {
+  status: WorkflowStatus;
+  trigger: AutomationEventInfo | undefined;
+  waiting: boolean;
+  runsStarted: number | undefined;
+  onOpenRuns: () => void;
+}) {
+  if (!trigger) return null;
+  const name = <code className="font-mono">{trigger.name}</code>;
+  if (status !== "ACTIVE") {
+    return (
+      <Banner tone="plain" title={status === "PAUSED" ? "This automation is paused" : "This automation is a draft"}>
+        You can connect your app now. {name} starts runs once the automation is live.
+      </Banner>
+    );
+  }
+  if (waiting) {
+    return (
+      <Banner tone="waiting" title={<>Waiting for the first {name}</>}>
+        The automation is live and starts when your app sends this event. This page updates by itself.
+      </Banner>
+    );
+  }
+  if (!trigger.lastSeenAt) return null;
+  return (
+    <Banner
+      tone="received"
+      title={
+        <>
+          {name} received {timeAgo(trigger.lastSeenAt)}
+        </>
+      }
+      action={
+        runsStarted ? (
+          <Button variant="outline" size="sm" onClick={onOpenRuns}>
+            See runs
+          </Button>
+        ) : undefined
+      }
+    >
+      {runsStarted === 0
+        ? "No run has started yet: an event sent before the automation went live, or one the trigger's filter leaves out, starts nothing."
+        : "Your app is connected."}
+    </Banner>
+  );
+}
+
+const TONES = {
+  plain: "border-zinc-200 bg-white",
+  waiting: "border-amber-200 bg-amber-50",
+  received: "border-green-200 bg-green-50",
+} as const;
+
+function Banner({ tone, title, action, children }: { tone: keyof typeof TONES; title: React.ReactNode; action?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div role="status" className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-5 py-4 ${TONES[tone]}`}>
+      <div className="space-y-1">
+        <p className="text-sm font-semibold text-zinc-900">{title}</p>
+        <p className="text-sm text-zinc-600">{children}</p>
+      </div>
+      {action}
+    </div>
+  );
+}
+
+/** Right after Go Live, while the event that starts the automation has never come: the code to send it. */
+export function WentLiveDialog({
+  isOpen,
+  onClose,
+  onOpenConnect,
+  automationName,
+  endpoint,
+  events,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  onOpenConnect: () => void;
+  automationName: string;
+  endpoint: string;
+  events: AutomationEventInfo[] | undefined;
+}) {
+  const trigger = triggerEventOf(events);
+  if (!isOpen || !events || !trigger) return null;
+  const others = events.length - 1;
+  return (
+    <Dialog
+      isOpen
+      onClose={onClose}
+      size="lg"
+      title={`${automationName} is live`}
+      description={`It starts when your app sends ${trigger.name}. Add this call where that happens.`}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Later
+          </Button>
+          <Button variant="outline" onClick={onOpenConnect}>
+            Open Connect
+          </Button>
+        </>
+      }
+    >
+      <ConnectCode automationName={automationName} endpoint={endpoint} event={trigger} events={events} />
+      {others > 0 && (
+        <p className="mt-3 text-xs text-zinc-500">
+          {others} more {others === 1 ? "event is" : "events are"} in the Connect tab.
+        </p>
+      )}
+    </Dialog>
+  );
+}

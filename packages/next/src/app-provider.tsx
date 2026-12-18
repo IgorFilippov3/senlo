@@ -20,6 +20,7 @@ export function SenloAppProvider({
   actions,
   paths,
   customProviders,
+  inReview,
   children,
 }: {
   actions: SenloActions;
@@ -27,11 +28,13 @@ export function SenloAppProvider({
   paths?: Partial<SenloPaths>;
   /** False where the host sends all email (`SenloSendingMode`); the same value as `createServices`. Default: true. */
   customProviders?: boolean;
+  /** The user's domain is verified and the host still reviews the organization: the sidebar says so. */
+  inReview?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <NextNavigationProvider paths={paths}>
-      <SenloDataProvider actions={actions} customProviders={customProviders}>
+      <SenloDataProvider actions={actions} customProviders={customProviders} inReview={inReview}>
         {children}
         <SenloDialogHost />
       </SenloDataProvider>

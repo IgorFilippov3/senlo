@@ -117,7 +117,7 @@ export interface WorkflowPageProps {
 }
 
 /** The tabs of an automation's page (`WORKFLOW_TABS` in `@senlo/features`), checked here on the server. */
-const WORKFLOW_PAGE_TABS = ["overview", "workflow", "messages", "ab-tests", "runs", "sent"] as const;
+const WORKFLOW_PAGE_TABS = ["overview", "workflow", "messages", "ab-tests", "runs", "sent", "connect"] as const;
 
 /**
  * An automation's page: the workflow, its saved graph, the address its test
@@ -142,6 +142,7 @@ export async function loadWorkflowPage(
     return {
       ...graph,
       testEmail: defaults.email,
+      eventsEndpoint: `${host.getConfig().appUrl}/api/events`,
       ...(tab ? { initialTab: tab as NonNullable<WorkflowEditorScreenProps["initialTab"]> } : {}),
     };
   });

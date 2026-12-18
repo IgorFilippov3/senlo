@@ -38,6 +38,8 @@ interface BuilderContextValue {
   abWinners?: Record<string, string | null>;
   /** Step types left out of the add menus (the host has no SMS: `send_sms`). Steps already in the graph stay. */
   hiddenStepTypes?: readonly string[];
+  /** Opens the code that sends the automation's events; without it the trigger panel only names the endpoint. */
+  onOpenConnect?: () => void;
 }
 
 const BuilderContext = createContext<BuilderContextValue>({

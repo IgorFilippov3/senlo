@@ -200,6 +200,7 @@ describe("loadWorkflowPage", () => {
     expect(await loadWorkflowPage(fakeHost({ workflow: { getGraph }, automationRuns }), page("9"))).toEqual({
       ...graph,
       testEmail: "u1@example.com",
+      eventsEndpoint: "https://app.example/api/events",
     });
     expect(getGraph).toHaveBeenCalledWith("u1", 9);
     expect(automationRuns.testRunDefaults).toHaveBeenCalledWith("u1", 9);
@@ -211,6 +212,7 @@ describe("loadWorkflowPage", () => {
     const host = fakeHost({ workflow: { getGraph }, automationRuns });
     const withTab = (tab: string) => ({ params: Promise.resolve({ id: "7", workflowId: "9", tab }) });
     expect(await loadWorkflowPage(host, withTab("runs"))).toMatchObject({ initialTab: "runs" });
+    expect(await loadWorkflowPage(host, withTab("connect"))).toMatchObject({ initialTab: "connect" });
     expect(await loadWorkflowPage(host, page("9"))).not.toHaveProperty("initialTab");
     await expect(loadWorkflowPage(host, withTab("billing"))).rejects.toBeInstanceOf(NotFoundSignal);
   });

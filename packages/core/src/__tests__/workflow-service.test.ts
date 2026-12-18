@@ -182,6 +182,27 @@ describe("WorkflowService", () => {
     await expect(service.recentEventNames("alice", 2)).rejects.toBeInstanceOf(NotFoundError);
   });
 
+  it("tells the Connect tab which events the automation needs, their fields and when they last came", async () => {
+    const { service, contactEvents } = fakes({
+      nodes: [
+        { id: "t", type: "trigger", data: { event: "trial_started" } },
+        { id: "w", type: "wait_event", data: { event: "project_created" } },
+      ],
+    });
+    expect(await service.connectInfo("alice", 10)).toEqual([
+      { name: "trial_started", system: false, roles: ["trigger"], fields: ["plan", "trial_ends_at"], lastSeenAt: new Date("2026-12-01T00:00:00Z") },
+      { name: "project_created", system: false, roles: ["wait"], fields: [], lastSeenAt: null },
+    ]);
+    expect(contactEvents.eventStats).toHaveBeenCalledWith(1, { names: ["trial_started", "project_created"], limit: 2 });
+    await expect(service.connectInfo("alice", 20)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("asks the event log nothing for an automation with no event yet", async () => {
+    const { service, contactEvents } = fakes({ nodes: [{ id: "t", type: "trigger", data: { event: "" } }] });
+    expect(await service.connectInfo("alice", 10)).toEqual([]);
+    expect(contactEvents.eventStats).not.toHaveBeenCalled();
+  });
+
   it("creates a draft with a trigger node", async () => {
     const { service, workflows } = fakes();
     await expect(service.create("alice", 1, { name: " " })).rejects.toBeInstanceOf(FormValidationError);

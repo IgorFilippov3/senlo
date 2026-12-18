@@ -15,6 +15,8 @@ import React, { createContext, useContext } from "react";
  */
 export interface SenloSendingMode {
   customProviders: boolean;
+  /** The host sends all email and has a verified domain of the user's, but still reviews the organization: there is nothing to set up, only to wait. */
+  inReview?: boolean;
 }
 
 const SendingModeContext = createContext<SenloSendingMode>({ customProviders: true });

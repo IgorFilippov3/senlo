@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useState } from "react";
+import React, { createContext, useContext, useMemo, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { SenloActions } from "./actions";
 import { SenloSendingModeProvider, type SenloSendingMode } from "./sending-mode";
@@ -34,6 +34,7 @@ export function SenloDataProvider({
   actions,
   queryClient,
   customProviders = true,
+  inReview = false,
   children,
 }: {
   actions: SenloActions;
@@ -41,10 +42,12 @@ export function SenloDataProvider({
   queryClient?: QueryClient;
   /** See `SenloSendingMode`. Default: true, as self-hosted. */
   customProviders?: boolean;
+  /** See `SenloSendingMode`. */
+  inReview?: boolean;
   children: React.ReactNode;
 }) {
   const [client] = useState(() => queryClient ?? createQueryClient());
-  const [mode] = useState<SenloSendingMode>(() => ({ customProviders }));
+  const mode = useMemo<SenloSendingMode>(() => ({ customProviders, inReview }), [customProviders, inReview]);
   return (
     <ActionsContext.Provider value={actions}>
       <SenloSendingModeProvider value={mode}>

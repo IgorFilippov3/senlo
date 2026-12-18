@@ -6,13 +6,15 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import type { Workflow, WorkflowEdge, WorkflowNode, WorkflowReportPeriod, WorkflowSettings } from "@senlo/core";
-import { MESSAGE_STEP_CHANNELS, validateWorkflowGraph } from "@senlo/core";
+import { MESSAGE_STEP_CHANNELS, automationEvents, validateWorkflowGraph } from "@senlo/core";
 import { AutomationBuilder, WorkflowSettingsForm, abTestToEmail, useAutomationStore } from "@senlo/automation-builder";
 import { Button, Dialog } from "@senlo/ui";
 import { WorkflowEditorShell } from "../automations/WorkflowEditorShell";
 import { TestRunDialog } from "../automations/RunsPanel";
 import { MessagesTab, OverviewTab, RunsTab, SentTab } from "../automations/WorkflowReportTabs";
 import { AbTestsTab } from "../automations/AbTestsTab";
+import { ConnectTab, WentLiveDialog, isWaitingForFirstEvent } from "../automations/ConnectTab";
+import { useApiKeys } from "../data/api-keys";
 import {
   WORKFLOW_TABS,
   WORKFLOW_TAB_LABELS,
@@ -32,6 +34,7 @@ import {
   useExportWorkflow,
   useStartTestRun,
   useWorkflowAbTests,
+  useWorkflowConnect,
   useWorkflowReport,
   useWorkflowRunStats,
   useSetWorkflowStatus,
@@ -46,6 +49,8 @@ export interface WorkflowEditorScreenProps {
   edges: WorkflowEdge[];
   /** What the test run dialog's contact email starts with: the user's own address, when a test may use it. */
   testEmail?: string | null;
+  /** Full URL of `POST /api/events`, for the code in the Connect tab. */
+  eventsEndpoint: string;
   /** The tab the address names; without one, Overview (`defaultWorkflowTab`). */
   initialTab?: WorkflowTab;
 }
@@ -80,7 +85,7 @@ function readQuery(): { period: WorkflowReportPeriod; run: number | null } {
 }
 
 /**
- * An automation's page: its tabs (Overview, Workflow, Messages, Runs, Sent)
+ * An automation's page: its tabs (Overview, Workflow, Messages, Runs, Sent, Connect)
  * under one header with save, go live or pause, test run and settings.
  * Switching tabs changes the address without leaving the page, so the
  * canvas keeps unsaved changes. Its own entry
@@ -92,9 +97,10 @@ export function WorkflowEditorScreen({
   nodes: savedNodes,
   edges: savedEdges,
   testEmail,
+  eventsEndpoint,
   initialTab,
 }: WorkflowEditorScreenProps) {
-  const { back, paths } = useSenloNavigation();
+  const { back, paths, renderLink } = useSenloNavigation();
   const { nodes, edges, setNodes, setEdges, setSelectedNodeId, convertNode } = useAutomationStore();
   const sendingMode = useSenloSendingMode();
   const hiddenStepTypes = useMemo(() => hiddenStepTypesFor(sendingMode), [sendingMode]);
@@ -176,6 +182,16 @@ export function WorkflowEditorScreen({
     refetchInterval: status === "ACTIVE" ? 10000 : undefined,
   });
 
+  // Asked often only while something is to be seen: the app's first event on its way in.
+  const [waiting, setWaiting] = useState(false);
+  const connect = useWorkflowConnect(workflow.id, {
+    refetchInterval: tab === "connect" ? 5000 : waiting ? 15000 : undefined,
+  });
+  const nowWaiting = isWaitingForFirstEvent(status, connect.data, runStats?.started);
+  useEffect(() => setWaiting(nowWaiting), [nowWaiting]);
+  const { data: apiKeys } = useApiKeys(tab === "connect" ? workflow.projectId : 0);
+  const [wentLive, setWentLive] = useState(false);
+
   // Winners of the A/B tests, for the canvas's cards; only an automation with a test asks.
   const hasAbTest = nodes.some((n) => n.type === "ab_test");
   const abTests = useWorkflowAbTests(hasAbTest ? workflow.id : 0, { refetchInterval: status === "ACTIVE" ? 30000 : undefined });
@@ -191,6 +207,7 @@ export function WorkflowEditorScreen({
     setSettingsErrors(null);
     try {
       setSettings(await saveSettings.mutateAsync(settingsDraft));
+      void connect.refetch();
       setSettingsDraft(null);
     } catch (error) {
       setSettingsErrors(error instanceof WorkflowNotReadyError ? error.reasons : [(error as Error).message]);
@@ -284,7 +301,11 @@ export function WorkflowEditorScreen({
       setStatus(await changeStatus.mutateAsync({ id: workflow.id, status: "ACTIVE" }));
     } catch (error) {
       if (error instanceof WorkflowNotReadyError) showReasons(error.reasons);
+      return;
     }
+    // "And now?": the code to send the event, unless the app already does.
+    const { data } = await connect.refetch();
+    if (tab !== "connect" && isWaitingForFirstEvent("ACTIVE", data, runStats?.started)) setWentLive(true);
   };
 
   /**
@@ -311,6 +332,12 @@ export function WorkflowEditorScreen({
     }
   };
 
+  // Compared by what each event is for, so a new step with the same event is no change.
+  const eventsKey = (events: readonly { name: string; roles: readonly string[] }[]) =>
+    events.map((e) => `${e.name}:${[...e.roles].sort().join()}`).sort().join("|");
+  const onCanvas = automationEvents({ nodes: nodes as never, edges: edges as never }, settings);
+  const hasUnsavedEvents = !!connect.data && nodes.length > 0 && eventsKey(onCanvas) !== eventsKey(connect.data);
+
   const failure = save.error ?? changeStatus.error ?? exportWorkflow.error;
   const nodeStats = status === "DRAFT" ? [] : report.data?.nodes ?? [];
   // The channels this automation sends on, for the Overview's filter.
@@ -334,6 +361,9 @@ export function WorkflowEditorScreen({
             }`}
           >
             {WORKFLOW_TAB_LABELS[t]}
+            {t === "connect" && nowWaiting && (
+              <span role="img" aria-label="Waiting for the first event" className="ml-1.5 inline-block h-2 w-2 rounded-full bg-amber-500" />
+            )}
           </button>
         ))}
       </nav>
@@ -400,6 +430,7 @@ export function WorkflowEditorScreen({
           historyRetentionDays={retention?.days}
           abWinners={abWinners}
           hiddenStepTypes={hiddenStepTypes}
+          onOpenConnect={() => setTab("connect")}
         />
       )}
       {tab === "ab-tests" && (
@@ -469,6 +500,40 @@ export function WorkflowEditorScreen({
           onOpenRun={(runId) => setTab("runs", runId)}
         />
       )}
+      {tab === "connect" && (
+        <ConnectTab
+          automationName={workflow.name}
+          status={status}
+          events={connect.data}
+          isLoading={connect.isLoading}
+          error={connect.error}
+          endpoint={eventsEndpoint}
+          runsStarted={runStats?.started}
+          retentionDays={retention?.days}
+          hasUnsavedEvents={hasUnsavedEvents}
+          apiKeyLink={
+            apiKeys && !apiKeys.some((k) => k.permissions.includes("send"))
+              ? renderLink(
+                  paths.apiKeys(workflow.projectId),
+                  "Create API key",
+                  "inline-flex h-10 items-center rounded-lg border border-zinc-900 px-4 text-sm font-semibold text-zinc-900 hover:bg-zinc-50",
+                )
+              : null
+          }
+          onOpenRuns={() => setTab("runs")}
+        />
+      )}
+      <WentLiveDialog
+        isOpen={wentLive}
+        onClose={() => setWentLive(false)}
+        onOpenConnect={() => {
+          setWentLive(false);
+          setTab("connect");
+        }}
+        automationName={workflow.name}
+        endpoint={eventsEndpoint}
+        events={connect.data}
+      />
       <TestRunDialog
         isOpen={testOpen}
         onClose={() => setTestOpen(false)}
