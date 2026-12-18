@@ -194,7 +194,7 @@ export class PermissionRequiredError extends AppError {
 /**
  * Whose addresses a test may go to: the organization's members (managed),
  * the project owner (self-hosted), or, for a test through the host's
- * sandbox (no provider yet), members with a confirmed address.
+ * sandbox (no verified sending domain yet), members with a confirmed address.
  */
 export type TestRecipientScope = "organization" | "owner" | "sandbox";
 
@@ -214,7 +214,7 @@ export class RecipientNotAllowedError extends AppError {
       scope === "owner"
         ? "Tests go only to the project owner's address."
         : scope === "sandbox"
-          ? "This workspace has no email provider yet, so tests go through Senlo's sandbox, and only to members of the organization with a confirmed address."
+          ? "This workspace has no verified sending domain yet, so tests go through Senlo's sandbox, and only to members of the organization with a confirmed address."
           : "Tests go only to members of the workspace's organization.",
       { allowed, scope },
       403,
@@ -231,8 +231,8 @@ export class RecipientNotAllowedError extends AppError {
     }
     if (scope === "sandbox") {
       return allowed.length
-        ? `Send the test to one of: ${allowed.join(", ")}. To email any other address, connect an email provider to the workspace (Settings → Email Provider).`
-        : "No member of this organization has a confirmed address yet. Confirm the email, or connect an email provider to the workspace (Settings → Email Provider).";
+        ? `Send the test to one of: ${allowed.join(", ")}. To test on another address, invite it to the organization and have it confirmed. To email your customers, add and verify your sending domain on the Domains page.`
+        : "No member of this organization has a confirmed address yet. Confirm your email address, then send the test again.";
     }
     return allowed.length
       ? `Send the test to one of: ${allowed.join(", ")}. To test on another address, invite it to the organization first.`
@@ -305,8 +305,8 @@ export class LimitReachedError extends AppError {
 }
 
 /**
- * The host's sandbox (test emails for a workspace with no provider) has
- * sent all it allows for this organization. Only a provider helps now.
+ * The host's sandbox (test emails for a workspace that cannot send yet) has
+ * sent all it allows for this organization. Only a verified domain helps now.
  */
 export class SandboxLimitError extends AppError {
   constructor(public readonly limit: number) {
@@ -315,7 +315,7 @@ export class SandboxLimitError extends AppError {
       `This organization has used all ${limit} test emails of Senlo's sandbox.`,
       { limit },
       403,
-      "Connect an email provider to the workspace (Settings → Email Provider); tests and real sends then go through it. Retrying does not help.",
+      "Add and verify your sending domain on the Domains page; once sending is on, tests and real sends go out from it. Retrying does not help.",
     );
     this.name = "SandboxLimitError";
   }
