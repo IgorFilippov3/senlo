@@ -20,7 +20,7 @@ describe("RecipientNotAllowedError", () => {
 
   it("in the sandbox names the members and the Domains page, never a provider", () => {
     const e = new RecipientNotAllowedError(["olga@acme.io"], "sandbox");
-    expect(e.message).toContain("no verified sending domain yet");
+    expect(e.message).toContain("cannot send from its own domain yet");
     expect(e.hint).toContain("Send the test to one of: olga@acme.io.");
     expect(e.hint).toContain("verify your sending domain on the Domains page");
 

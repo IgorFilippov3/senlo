@@ -50,12 +50,12 @@ Success is `{ "data": ... }`. A failure is:
 | `402` | `QUOTA_EXCEEDED` | Cloud: a plan limit is reached. |
 | `403` | `PERMISSION_REQUIRED` | The key has no `manage` permission. |
 | `403` | `RECIPIENT_NOT_ALLOWED` | A test send to an address outside the organization (below). |
-| `403` | `SANDBOX_LIMIT_REACHED` | Cloud, no provider yet: the organization's 30 sandbox tests are used (below). |
+| `403` | `SANDBOX_LIMIT_REACHED` | Cloud, sending not on yet: the organization's 30 sandbox tests are used (below). |
 | `404` | `NOT_FOUND` | No such record in the key's project. |
 | `409` | `IDEMPOTENCY_KEY_REUSED`, `IDEMPOTENCY_IN_PROGRESS` | See Idempotency below. |
 | `409` | `NOT_PUBLISHABLE` | An automation cannot run as it is; `details.reasons` lists why. |
 | `429` | `RATE_LIMITED` | More than 300 requests a minute for this key; wait `Retry-After` seconds. |
-| `502` | `PROVIDER_ERROR` | The email provider refused a test send; its reason is in the message. |
+| `502` | `PROVIDER_ERROR` | The test email was refused for delivery (self-hosted: by your provider); the reason is in the message. |
 | `500` | `INTERNAL_ERROR` | Something failed on Senlo's side; retry with backoff. |
 
 ## Checking without saving
@@ -74,12 +74,12 @@ Events and fields are compared with the project's event log, so a new project, w
 ## Test sends
 
 <Callout type="warning" title="Only to your organization">
-  Test emails through the API go **only to members of the project's organization**. On a self-hosted instance that is the project owner's address. Any other address is refused with `403 RECIPIENT_NOT_ALLOWED`: `details.allowed` lists the addresses that work, and `details.scope` says whose they are (`"organization"` or `"owner"`). An agent therefore cannot mail your customers or strangers. Test sends from the editor are not limited.
+  Test emails through the API go **only to members of the project's organization**. On a self-hosted instance that is the project owner's address. Any other address is refused with `403 RECIPIENT_NOT_ALLOWED`: `details.allowed` lists the addresses that work, and `details.scope` says whose they are (`"organization"`, `"owner"` or `"sandbox"`). An agent therefore cannot mail your customers or strangers. Test sends from the editor are not limited.
 </Callout>
 
-A test is a real send through the project's provider: it counts toward the plan like any email.
+A test is a real send, from your verified domain on Senlo Cloud or through your provider on a self-hosted instance: it counts toward the plan like any email.
 
-**No provider yet (Senlo Cloud).** A project with no email provider still gets test sends: they go through Senlo's sandbox, from Senlo's address (`from` is ignored), only to members of the organization with a confirmed email, 30 per organization in total. The answer then has `sandbox: { "remaining", "next" }`. When they are used up, the answer is `403 SANDBOX_LIMIT_REACHED`; connect a provider. Self-hosted instances have no sandbox.
+**Sending is not on yet (Senlo Cloud).** Until your domain is verified and we have reviewed your organization, usually within a day, a project still gets test sends: they go through Senlo's sandbox, from Senlo's address (`from` is ignored), only to members of the organization with a confirmed email, 30 per organization in total. The answer then has `sandbox: { "remaining", "next" }`. When they are used up, the answer is `403 SANDBOX_LIMIT_REACHED`; add and verify your domain on the **Domains** page. Self-hosted instances have no sandbox.
 
 ## Idempotency
 

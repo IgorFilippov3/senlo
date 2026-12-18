@@ -19,14 +19,14 @@ export function SendingDisabledNotice({
   href,
   renderLink,
 }: {
-  /** `no-domain`: the host sends all email and the organization has no verified domain yet. */
+  /** `no-domain`: the host sends all email and the organization has no verified and approved domain yet. */
   setup: Exclude<SendingSetup, "ready"> | "no-domain";
   href: string;
   renderLink: RenderLink;
 }) {
   const text =
     setup === "no-domain"
-      ? { title: "No sending domain yet", body: "Add and verify a domain to email your customers. Until then, tests go through Senlo's sandbox.", link: "Add a domain →" }
+      ? { title: "Sending is not on yet", body: "To email your customers, verify a domain; we review it, usually within a day. Until then, tests go through Senlo's sandbox.", link: "Open Domains →" }
       : setup === "no-providers"
         ? { title: "Sending is disabled", body: "Add an email provider, then select it for this workspace.", link: "Add a provider →" }
         : { title: "Sending is disabled", body: "No email provider is selected for this workspace.", link: "Choose a provider →" };
