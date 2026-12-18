@@ -37,7 +37,7 @@ interface Props {
  * as suggestions. A "Tag added" trigger can be narrowed to one tag.
  */
 export function TriggerConfig({ data, onChange }: Props) {
-  const { eventNames } = useBuilderContext();
+  const { eventNames, historyRetentionDays, onOpenConnect } = useBuilderContext();
   const nameId = useId();
   const event = typeof data.event === "string" ? data.event : "";
   const mode = isSystemEvent(event) ? event : CUSTOM;
@@ -91,6 +91,8 @@ export function TriggerConfig({ data, onChange }: Props) {
             <p className="text-[10px] text-red-600 mt-1">
               Lowercase letters, digits and _ . : -, starting with a letter or digit, up to 64 characters.
             </p>
+          ) : onOpenConnect && event !== "" ? (
+            <EventStatus received={eventNames.includes(event)} retentionDays={historyRetentionDays} onOpenConnect={onOpenConnect} />
           ) : (
             <p className="text-[10px] text-gray-400 mt-1">
               Send it as <code>event</code> to <code>POST /api/events</code>. Its <code>payload</code> is{" "}
@@ -153,6 +155,33 @@ export function TriggerConfig({ data, onChange }: Props) {
           </div>
         )}
       </FormField>
+    </div>
+  );
+}
+
+/** Whether the app has sent the event (within the log's retention), and the way to the code that sends it. */
+function EventStatus({
+  received,
+  retentionDays,
+  onOpenConnect,
+}: {
+  received: boolean;
+  retentionDays?: number | null;
+  onOpenConnect: () => void;
+}) {
+  return (
+    <div className={`mt-2 space-y-1 rounded-lg border p-3 text-xs ${received ? "border-green-200 bg-green-50" : "border-amber-200 bg-amber-50"}`}>
+      <p className="font-semibold text-gray-900">
+        {received
+          ? "Your app sends this event"
+          : retentionDays
+            ? `Not received in the last ${retentionDays} ${retentionDays === 1 ? "day" : "days"}`
+            : "Not received yet"}
+      </p>
+      {!received && <p className="text-gray-600">Your app sends this event to start the automation.</p>}
+      <button type="button" onClick={onOpenConnect} className="font-semibold text-gray-900 underline underline-offset-2">
+        See the code in Connect
+      </button>
     </div>
   );
 }

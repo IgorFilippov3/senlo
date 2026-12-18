@@ -38,7 +38,7 @@ export function AppSidebar({ onSignOut, ...props }: AppSidebarProps) {
   const { data: projects = [] } = useProjects();
   const { data: providers } = useProviders();
   const { setWorkspaceId } = useRememberedWorkspace();
-  const { customProviders } = useSenloSendingMode();
+  const { customProviders, inReview } = useSenloSendingMode();
 
   // Shown only once both lists are in: a guess while loading would flash.
   const workspaceId = paths.workspaceIdFrom(pathname);
@@ -54,7 +54,7 @@ export function AppSidebar({ onSignOut, ...props }: AppSidebarProps) {
         : null;
   const workspaceNotice =
     setup !== "ready" && fixHref && pathname !== fixHref ? (
-      <SendingDisabledNotice setup={customProviders ? setup : "no-domain"} href={fixHref} renderLink={renderLink} />
+      <SendingDisabledNotice setup={customProviders ? setup : inReview ? "in-review" : "no-domain"} href={fixHref} renderLink={renderLink} />
     ) : null;
 
   return (

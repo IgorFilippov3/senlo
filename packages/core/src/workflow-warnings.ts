@@ -105,6 +105,26 @@ export function automationEventNames(graph: WorkflowGraphSnapshot, settings: Wor
   return [...names].filter((n) => !isSystemEvent(n)).sort();
 }
 
+/** The top-level payload fields the automation reads from each event (rules, delays, texts and the emails it sends), sorted. */
+export function automationEventFields(
+  graph: WorkflowGraphSnapshot,
+  settings: WorkflowSettings,
+  emails?: ReadonlyMap<string, AutomationEmail>,
+): Map<string, string[]> {
+  const fields = new Map<string, Set<string>>();
+  collect(
+    graph,
+    settings,
+    (id) => id,
+    {
+      event: () => {},
+      field: ({ event, field }) => fields.set(event, (fields.get(event) ?? new Set()).add(field)),
+    },
+    emails,
+  );
+  return new Map([...fields].map(([event, names]) => [event, [...names].sort()]));
+}
+
 interface Collector {
   event: (name: string, where: string) => void;
   field: (use: FieldUse) => void;

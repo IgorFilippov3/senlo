@@ -235,6 +235,7 @@ const handlers: HandlerTable<SenloServerActions> = {
     return s.automation.getRunStats(workflowId);
   }),
   "workflows.eventNames": read((s, userId, projectId: number) => s.workflow.recentEventNames(userId, projectId)),
+  "workflows.connect": read((s, userId, workflowId: number) => s.workflow.connectInfo(userId, workflowId)),
   "workflows.fieldSuggestions": read((s, userId, projectId: number, eventName: string | null) =>
     s.workflow.fieldSuggestions(userId, projectId, eventName),
   ),

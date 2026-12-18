@@ -31,7 +31,8 @@ import { validateWorkflowGraph } from "../workflow-graph";
 import { abVariantTriggerId, abVariants } from "../workflow-ab";
 import { validateWorkflowSettings } from "../workflow-settings";
 import { SYSTEM_EVENT_TYPES, isSystemEvent, isValidEventName } from "../workflow-events";
-import { automationEventNames, automationWarnings, type AutomationEmail } from "../workflow-warnings";
+import { automationEventFields, automationEventNames, automationWarnings, type AutomationEmail } from "../workflow-warnings";
+import { automationEvents, type AutomationEventInfo } from "../workflow-connect";
 import type { HttpStepHeader } from "../workflow-http";
 import { secretStepOf } from "../workflow-webhook-steps";
 import { channelSetupReasons } from "../sending-setup";
@@ -267,6 +268,36 @@ export class WorkflowService {
           lastSeenAt: stat?.lastSeenAt ?? null,
           fields: stat ? await this.repos.contactEvents.payloadKeys(projectId, name, FIELD_SUGGESTION_SAMPLE) : [],
         };
+      }),
+    );
+  }
+
+  /**
+   * The events the saved automation listens for, as its Connect tab shows
+   * them: what each is for, the payload fields to send, and when the last one
+   * came (within the project's log retention).
+   */
+  async connectInfo(caller: Caller, id: number): Promise<AutomationEventInfo[]> {
+    const workflow = await this.requireWorkflow(caller, id, "read");
+    const { projectId } = workflow;
+    const settings = workflow.settings ?? {};
+    const [nodes, edges] = await Promise.all([this.repos.workflows.getNodes(id), this.repos.workflows.getEdges(id)]);
+    const snapshot = { nodes, edges };
+    const events = automationEvents(snapshot, settings);
+    if (events.length === 0) return [];
+    const [stats, emails] = await Promise.all([
+      this.repos.contactEvents.eventStats(projectId, { names: events.map((e) => e.name), limit: events.length }),
+      this.emailsOf(projectId, snapshot),
+    ]);
+    const seen = new Map(stats.map((s) => [s.name, s.lastSeenAt]));
+    const read = automationEventFields(snapshot, settings, emails);
+    return Promise.all(
+      events.map(async (e) => {
+        const lastSeenAt = seen.get(e.name) ?? null;
+        const fields =
+          read.get(e.name) ??
+          (lastSeenAt ? await this.repos.contactEvents.payloadKeys(projectId, e.name, FIELD_SUGGESTION_SAMPLE) : []);
+        return { ...e, fields, lastSeenAt };
       }),
     );
   }
@@ -713,6 +744,31 @@ export class WorkflowService {
       ),
     );
 
+    const emails = await this.emailsOf(projectId, snapshot);
+
+    // Looked up only for an automation that texts: most do not.
+    let sms: { hasProvider: boolean; contactsHavePhones: boolean } | undefined;
+    if (snapshot.nodes.some((n) => n.type === "send_sms")) {
+      const project = await this.repos.projects.findById(projectId);
+      sms = {
+        hasProvider: !!project?.smsProviderId,
+        // A repository that cannot say counts as "has some": no warning on a guess.
+        contactsHavePhones: (await this.repos.contacts.anyWithPhone?.(projectId)) ?? true,
+      };
+    }
+
+    return automationWarnings({
+      graph: snapshot,
+      settings,
+      seenEvents,
+      emails,
+      sms,
+      label,
+    });
+  }
+
+  /** The email steps' triggers and the templates they send, by node id. */
+  private async emailsOf(projectId: number, snapshot: WorkflowGraphSnapshot): Promise<Map<string, AutomationEmail>> {
     // A template's design, or for an HTML template (no design) its code, where its tags are.
     const contents = new Map<number, { design: unknown; html: string | null } | undefined>();
     const contentOf = async (templateId: number) => {
@@ -744,26 +800,7 @@ export class WorkflowService {
       }
       emails.set(node.id, { triggerId, triggerName: trigger.name, templates });
     }
-
-    // Looked up only for an automation that texts: most do not.
-    let sms: { hasProvider: boolean; contactsHavePhones: boolean } | undefined;
-    if (snapshot.nodes.some((n) => n.type === "send_sms")) {
-      const project = await this.repos.projects.findById(projectId);
-      sms = {
-        hasProvider: !!project?.smsProviderId,
-        // A repository that cannot say counts as "has some": no warning on a guess.
-        contactsHavePhones: (await this.repos.contacts.anyWithPhone?.(projectId)) ?? true,
-      };
-    }
-
-    return automationWarnings({
-      graph: snapshot,
-      settings,
-      seenEvents,
-      emails,
-      sms,
-      label,
-    });
+    return emails;
   }
 
   /** Going live through the API, with the builder's checks. */
