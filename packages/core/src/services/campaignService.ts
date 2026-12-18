@@ -9,12 +9,14 @@ import type {
   Campaign,
   CampaignStats,
   CampaignEvent,
+  EmailDefaults,
   LinkStat,
   Project,
   TimeSeriesData,
 } from "../domain";
 import type { EmailTemplate } from "../emailTemplate";
-import { NotFoundError, ValidationError } from "../errors";
+import { EMPTY_EMAIL_DESIGN, EMPTY_EMAIL_HTML } from "../constants";
+import { FormValidationError, NotFoundError, ValidationError } from "../errors";
 import { ServiceHooks } from "../hooks";
 import { requireBelowCap } from "../project-caps";
 import type {
@@ -29,7 +31,7 @@ import { parseApiInput } from "../api-issues";
 import { pageOf, type Page, type PageRequest } from "../api-v1/pagination";
 import { ApiCreateTriggerSchema, ApiUpdateTriggerSchema, type ApiValidationResult } from "../api-v1/schemas";
 import { triggerVariableWarnings } from "../template-variables";
-import { senderDomainWarning } from "../sender-domains";
+import { senderDomainOf, senderDomainWarning } from "../sender-domains";
 import { jsonObjectError } from "../json-object";
 
 const optionalId = z.preprocess(
@@ -78,6 +80,14 @@ export const UpdateTriggeredCampaignSchema = z.object({
   fromEmail: optionalEmail,
   variablesSchema: jsonField,
   localeTemplates: jsonField,
+});
+
+/** An email made in one step from an automation: a template and the trigger that sends it. */
+export const CreateEmailSchema = z.object({
+  name: z.string().trim().min(1, "Name is required").max(255),
+  subject: z.string().trim().min(1, "Subject is required").max(255),
+  fromName: z.string().trim().max(255).optional(),
+  fromEmail: optionalEmail,
 });
 
 export type CreateTriggeredCampaignInput = z.infer<typeof CreateTriggeredCampaignSchema>;
@@ -232,6 +242,65 @@ export class CampaignService {
     });
     await this.audit(caller, "created", created, { name: created.name });
     return created;
+  }
+
+  /**
+   * The sender a new email most likely has: the one of the workspace's latest
+   * email that may still send, else `hello@` the first verified domain.
+   */
+  async emailDefaults(userId: string, projectId: number): Promise<EmailDefaults> {
+    const project = await this.access.requireProject(userId, projectId, "read");
+    const domains = this.senders ? await this.senders.policy.verifiedDomains(projectId) : null;
+    const allowed = (email: string) => !domains || domains.includes(senderDomainOf(email) ?? "");
+    const latest = (await this.repos.campaigns.findByProject(projectId))
+      .filter((c) => c.type === "TRIGGERED" && c.fromEmail && allowed(c.fromEmail))
+      .sort((a, b) => b.id - a.id)[0];
+    if (latest) return { fromName: latest.fromName ?? "", fromEmail: latest.fromEmail!, domains };
+    return { fromName: project.name, fromEmail: domains?.[0] ? `hello@${domains[0]}` : "", domains };
+  }
+
+  /**
+   * A new, empty template and its trigger, together: what an automation's
+   * step needs to send an email that does not exist yet. A sender off the
+   * verified domains is refused here, where it is easy to correct; with no
+   * domain verified yet it may be left out.
+   */
+  async createEmail(userId: string, projectId: number, rawInput: unknown): Promise<Campaign> {
+    await this.access.requireProject(userId, projectId, "write");
+    const input = parseInput(CreateEmailSchema, rawInput);
+    const domains = this.senders ? await this.senders.policy.verifiedDomains(projectId) : null;
+    if (domains?.length && !domains.includes(senderDomainOf(input.fromEmail ?? "") ?? "")) {
+      throw new FormValidationError({ fromEmail: [`Use an address on ${domains.join(" or ")}: other senders are refused.`] });
+    }
+
+    const template = await this.repos.templates.create({
+      projectId,
+      name: input.name,
+      subject: input.subject,
+      locale: "en",
+      html: EMPTY_EMAIL_HTML,
+      designJson: EMPTY_EMAIL_DESIGN,
+    });
+    let trigger: Campaign;
+    try {
+      trigger = await this.createTriggered(userId, {
+        name: input.name,
+        projectId,
+        templateId: template.id,
+        fromName: input.fromName || undefined,
+        fromEmail: input.fromEmail,
+      });
+    } catch (error) {
+      // Half an email is of no use in a step, and a retry would leave a second one.
+      await this.repos.templates.delete(template.id);
+      throw error;
+    }
+    await this.hooks.audit({
+      actor: auditActor(userId),
+      action: "template.created",
+      target: { type: "template", id: template.id, projectId },
+    });
+    return trigger;
   }
 
   async updateTriggered(caller: Caller, campaignId: number, rawInput: unknown): Promise<Campaign> {

@@ -17,6 +17,7 @@ export const queryKeys = {
     all: ["campaigns"] as const,
     lists: () => [...queryKeys.campaigns.all, "list"] as const,
     byProject: (projectId: number) => [...queryKeys.campaigns.lists(), "project", projectId] as const,
+    emailDefaults: (projectId: number) => [...queryKeys.campaigns.all, "emailDefaults", projectId] as const,
     detail: (id: number) => [...queryKeys.campaigns.all, "detail", id] as const,
     events: (campaignId: number, params: Record<string, unknown>) =>
       [...queryKeys.campaigns.detail(campaignId), "events", params] as const,

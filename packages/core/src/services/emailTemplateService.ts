@@ -8,7 +8,7 @@ import { AccessGuard, type AccessAction } from "../access";
 import { ServiceHooks } from "../hooks";
 import { fixedBaseUrl, resolveProjectBaseUrl, type ResolveBaseUrl } from "../base-url";
 import type { MailSettings } from "../config";
-import { EMPTY_EMAIL_DESIGN } from "../constants";
+import { EMPTY_EMAIL_DESIGN, EMPTY_EMAIL_HTML } from "../constants";
 import type { Campaign, EmailProvider, EmailProviderType, Project } from "../domain";
 import type { EmailDesignDocument } from "../emailDesign";
 import { MAX_HTML_TEMPLATE_LENGTH, isHtmlTemplate, type TemplatePreview } from "../emailTemplate";
@@ -128,7 +128,6 @@ export interface EditorData {
  */
 const SINGLE_ADDRESS = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/;
 
-const HTML_PLACEHOLDER = "<p>Empty template</p>";
 
 export interface TemplateServiceRepositories {
   templates: IEmailTemplateRepository;
@@ -295,7 +294,7 @@ export class TemplateService {
       name: input.name,
       subject: input.subject,
       locale: input.locale,
-      html: HTML_PLACEHOLDER,
+      html: EMPTY_EMAIL_HTML,
       designJson: EMPTY_EMAIL_DESIGN,
     });
     await this.audit(caller, "created", template.id, projectId);

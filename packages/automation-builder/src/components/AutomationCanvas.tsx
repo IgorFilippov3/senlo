@@ -45,6 +45,8 @@ interface Props {
   onOpenConnect?: () => void;
   /** Shows the email a step sends (how it looks, where to edit it) under its select; the host draws it. `subject`: the step's own. */
   renderEmail?: (triggerId: number, subject?: string) => React.ReactNode;
+  /** Asks the host for a new email (its form, then `onCreated`); without it the email lists offer only those there are. */
+  onCreateEmail?: (request: { name?: string; onCreated: (email: BuilderTrigger) => void }) => void;
 }
 
 const NO_FIELDS: BuilderFieldSuggestions = { contact: [], event: [] };
@@ -65,6 +67,7 @@ export const AutomationCanvas = ({
   hiddenStepTypes,
   onOpenConnect,
   renderEmail,
+  onCreateEmail,
 }: Props) => {
   const { nodes, edges, nodeStats, selectedNodeId, setSelectedNodeId, setNodeStats, validationError, setValidationError } =
     useAutomationStore();
@@ -153,7 +156,7 @@ export const AutomationCanvas = ({
   const closeError = () => setValidationError(null);
 
   return (
-    <BuilderProvider value={{ triggers, eventNames, fieldSuggestions, historyRetentionDays, abWinners, hiddenStepTypes, onOpenConnect, renderEmail }}>
+    <BuilderProvider value={{ triggers, eventNames, fieldSuggestions, historyRetentionDays, abWinners, hiddenStepTypes, onOpenConnect, renderEmail, onCreateEmail }}>
       <div className="flex h-full w-full overflow-hidden bg-zinc-50" onKeyDown={onKeyDown}>
         <div ref={containerRef} className="relative flex-1">
           {/* Mounted once the opening viewport is known: never drawn in the wrong place first. */}

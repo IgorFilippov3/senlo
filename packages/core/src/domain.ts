@@ -95,6 +95,15 @@ export interface Campaign {
   updatedAt: Date;
 }
 
+/** What a new email's form starts with (`CampaignService.emailDefaults`). */
+export interface EmailDefaults {
+  fromName: string;
+  /** Empty when there is nothing sure to suggest. */
+  fromEmail: string;
+  /** The only domains a sender may be on; null where any goes (self-hosted). */
+  domains: string[] | null;
+}
+
 export type CampaignEventType =
   | "SENT"
   | "DELIVERED"

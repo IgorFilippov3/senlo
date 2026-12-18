@@ -173,6 +173,12 @@ const handlers: HandlerTable<SenloServerActions> = {
     s.campaign.getTimeSeriesStats(userId, campaignId, options),
   ),
   "campaigns.createTriggered": form((s, userId, values) => s.campaign.createTriggered(userId, values)),
+  "campaigns.emailDefaults": read((s, userId, projectId: number) => s.campaign.emailDefaults(userId, validateId(projectId, "projectId"))),
+  // The automation editor keeps its canvas; refreshing the page under it would reset it.
+  "campaigns.createEmail": {
+    ...form((s, userId, projectId: number, values) => s.campaign.createEmail(userId, validateId(projectId, "projectId"), values)),
+    refresh: false,
+  },
   "campaigns.updateTriggered": form((s, userId, campaignId: number, values) =>
     s.campaign.updateTriggered(userId, campaignId, values),
   ),

@@ -32,16 +32,25 @@ function campaign(over: Partial<Campaign>): Campaign {
   return { id: 100, projectId: 1, name: "c", type: "TRIGGERED", status: "DRAFT", templateId: 10, listId: null, createdAt: new Date(), updatedAt: new Date(), ...over } as Campaign;
 }
 
-function fakes(seed: Campaign[], audit: AuditEntry[] = []) {
+function fakes(seed: Campaign[], audit: AuditEntry[] = [], domains?: string[]) {
   const rows = new Map(seed.map((c) => [c.id, c]));
   const updates: { id: number; data: Partial<Campaign> }[] = [];
+  const newTemplates: EmailTemplate[] = [];
   const repos = {
     projects: {
       findById: async (id: number) => [p1, p2, p3].find((p) => p.id === id) ?? null,
       listForUser: async (u: string) => [p1, p2, p3].filter((p) => p.userId === u),
       listForOrganization: async (o: string) => [p1, p2, p3].filter((p) => p.organizationId === o),
     },
-    templates: { findById: async (id: number) => [t1, t2, t3, t4].find((t) => t.id === id) ?? null },
+    templates: {
+      findById: async (id: number) => [t1, t2, t3, t4, ...newTemplates].find((t) => t.id === id) ?? null,
+      create: vi.fn(async (d: Partial<EmailTemplate>) => {
+        const t = { ...d, id: 50 } as EmailTemplate;
+        newTemplates.push(t);
+        return t;
+      }),
+      delete: vi.fn(async (_id: number) => {}),
+    },
     campaigns: {
       findById: async (id: number) => rows.get(id) ?? null,
       findByProject: async (pid: number) => [...rows.values()].filter((c) => c.projectId === pid),
@@ -73,7 +82,12 @@ function fakes(seed: Campaign[], audit: AuditEntry[] = []) {
     sendLogs: { getStatsByCampaign: async () => ({ sent: 10, delivered: 9, errors: 1 }) },
   };
   const hooks = new ServiceHooks({ audit: { record: async (entry) => void audit.push(entry) } });
-  const service = new CampaignService(repos as never, undefined, hooks);
+  const service = new CampaignService(
+    repos as never,
+    undefined,
+    hooks,
+    domains ? { policy: { verifiedDomains: async () => domains }, defaultFromEmail: "hello@senlo.io" } : null,
+  );
   return { service, rows, updates, audit, repos };
 }
 
@@ -104,6 +118,65 @@ describe("CampaignService access", () => {
     const d = await service.getDetails("alice", 100);
     expect(d?.template.id).toBe(10);
     expect(d?.stats).toEqual({ sent: 10, delivered: 9, errors: 1, opens: { unique: 1, total: 2 }, clicks: { unique: 3, total: 4 } });
+  });
+});
+
+describe("CampaignService.createEmail", () => {
+  const values = { name: " Trial ends ", subject: "3 days left", fromName: "Ada", fromEmail: "ada@acme.com" };
+
+  it("makes an empty template and the trigger that sends it", async () => {
+    const { service, repos, audit } = fakes([], [], ["acme.com"]);
+    const email = await service.createEmail("alice", 1, values);
+    expect(repos.templates.create).toHaveBeenCalledWith(expect.objectContaining({ projectId: 1, name: "Trial ends", subject: "3 days left" }));
+    expect(email).toMatchObject({ name: "Trial ends", projectId: 1, templateId: 50, type: "TRIGGERED", fromName: "Ada", fromEmail: "ada@acme.com" });
+    expect(audit.map((e) => e.action).sort()).toEqual(["template.created", "trigger.created"]);
+  });
+
+  it("refuses a sender off the verified domains, or none, before it makes anything", async () => {
+    const { service, repos } = fakes([], [], ["acme.com"]);
+    for (const fromEmail of ["ada@gmail.com", ""]) {
+      const e = await service.createEmail("alice", 1, { ...values, fromEmail }).catch((x) => x);
+      expect(e).toBeInstanceOf(FormValidationError);
+      expect(e.fieldErrors.fromEmail[0]).toContain("acme.com");
+    }
+    const e = await service.createEmail("alice", 1, { ...values, name: "", subject: " " }).catch((x) => x);
+    expect(Object.keys(e.fieldErrors).sort()).toEqual(["name", "subject"]);
+    expect(repos.templates.create).not.toHaveBeenCalled();
+  });
+
+  it("lets the sender wait while no domain is verified, and where any sender goes", async () => {
+    expect((await fakes([], [], []).service.createEmail("alice", 1, { ...values, fromEmail: "" })).fromEmail).toBeNull();
+    expect((await fakes([]).service.createEmail("alice", 1, { ...values, fromEmail: "" })).fromEmail).toBeNull();
+  });
+
+  it("leaves no template behind when the trigger cannot be made", async () => {
+    const { service, repos } = fakes([]);
+    repos.campaigns.create = async () => {
+      throw new Error("db down");
+    };
+    await expect(service.createEmail("alice", 1, values)).rejects.toThrow("db down");
+    expect(repos.templates.delete).toHaveBeenCalledWith(50);
+  });
+
+  it("is for the user's own project", async () => {
+    const { service } = fakes([]);
+    await expect(service.createEmail("alice", 2, values)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(service.emailDefaults("alice", 2)).rejects.toBeInstanceOf(NotFoundError);
+  });
+});
+
+describe("CampaignService.emailDefaults", () => {
+  const sender = (id: number, fromEmail: string | null) => campaign({ id, fromName: `n${id}`, fromEmail });
+
+  it("suggests the latest sender that may still send", async () => {
+    const { service } = fakes([sender(100, "a@acme.com"), sender(101, "b@acme.com"), sender(102, "old@gmail.com"), sender(103, null)], [], ["acme.com"]);
+    expect(await service.emailDefaults("alice", 1)).toEqual({ fromName: "n101", fromEmail: "b@acme.com", domains: ["acme.com"] });
+  });
+
+  it("else hello@ the verified domain, else nothing", async () => {
+    expect(await fakes([], [], ["acme.com"]).service.emailDefaults("alice", 1)).toEqual({ fromName: "A", fromEmail: "hello@acme.com", domains: ["acme.com"] });
+    expect(await fakes([], [], []).service.emailDefaults("alice", 1)).toEqual({ fromName: "A", fromEmail: "", domains: [] });
+    expect(await fakes([]).service.emailDefaults("alice", 1)).toEqual({ fromName: "A", fromEmail: "", domains: null });
   });
 });
 

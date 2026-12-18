@@ -17,16 +17,12 @@ import {
   FormField,
   Input,
   Label,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   cn,
 } from "@senlo/ui";
 import { Plus, Trash2 } from "lucide-react";
 import { useBuilderContext, type BuilderTrigger } from "./BuilderContext";
 import { AB_VARIANT_TONES } from "./nodes/AbTestNode";
+import { EmailSelect } from "./EmailSelect";
 import { OnErrorField } from "./OnErrorField";
 
 interface Props {
@@ -97,27 +93,13 @@ export function AbTestConfig({ data, triggers, onChange, onEndTest, winner }: Pr
           </div>
           <FormField>
             <Label>Email</Label>
-            <Select
-              value={variant.triggerId !== undefined ? String(variant.triggerId) : ""}
-              onValueChange={(val) => update(variant.id, { triggerId: val })}
-            >
-              <SelectTrigger>
-                <SelectValue placeholder={variant.emailRef ?? "Choose an email"} />
-              </SelectTrigger>
-              <SelectContent>
-                {triggers.length > 0 ? (
-                  triggers.map((t) => (
-                    <SelectItem key={t.id} value={String(t.id)}>
-                      {t.name}
-                    </SelectItem>
-                  ))
-                ) : (
-                  <SelectItem value="none" disabled>
-                    No emails yet: create a trigger first
-                  </SelectItem>
-                )}
-              </SelectContent>
-            </Select>
+            <EmailSelect
+              value={variant.triggerId}
+              triggers={triggers}
+              placeholder={variant.emailRef ?? undefined}
+              suggestedName={variant.label}
+              onChange={(triggerId) => update(variant.id, { triggerId })}
+            />
           </FormField>
           {Number(variant.triggerId) > 0 && renderEmail?.(Number(variant.triggerId), variant.subject)}
           <FormField>

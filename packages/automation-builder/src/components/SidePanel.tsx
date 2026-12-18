@@ -5,11 +5,6 @@ import {
   Button,
   Input,
   Label,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   FormField,
   Textarea,
 } from "@senlo/ui";
@@ -26,6 +21,7 @@ import { SendTeamsConfig } from "./SendTeamsConfig";
 import { SendTelegramConfig } from "./SendTelegramConfig";
 import { SendSmsConfig } from "./SendSmsConfig";
 import { AbTestConfig } from "./AbTestConfig";
+import { EmailSelect } from "./EmailSelect";
 import { useBuilderContext } from "./BuilderContext";
 import { abTestToEmail, emailToAbTest } from "../store/graphOps";
 
@@ -72,31 +68,15 @@ export const SidePanel = ({ triggers = [], onDelete }: Props) => {
           <div className="space-y-4">
             <FormField>
               <Label>Email</Label>
-              <Select
-                value={String(
-                  node.data.triggerId || "",
-                )}
-                onValueChange={(val) =>
-                  updateNodeData(node.id, { triggerId: val })
+              <EmailSelect
+                value={node.data.triggerId || undefined}
+                triggers={triggers}
+                suggestedName={node.data.label as string | undefined}
+                onChange={(triggerId, created) =>
+                  // A step nobody named takes the new email's name.
+                  updateNodeData(node.id, { triggerId, ...(created && !node.data.label ? { label: created } : {}) })
                 }
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Choose an email" />
-                </SelectTrigger>
-                <SelectContent>
-                  {triggers.length > 0 ? (
-                    triggers.map((t) => (
-                      <SelectItem key={t.id} value={String(t.id)}>
-                        {t.name}
-                      </SelectItem>
-                    ))
-                  ) : (
-                    <SelectItem value="none" disabled>
-                      No emails yet: create a trigger first
-                    </SelectItem>
-                  )}
-                </SelectContent>
-              </Select>
+              />
               <p className="text-[10px] text-zinc-500 mt-1">
                 The workspace's triggers: each has a template and a sender.
               </p>
