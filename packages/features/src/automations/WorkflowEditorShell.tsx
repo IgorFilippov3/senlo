@@ -71,7 +71,7 @@ export function WorkflowEditorShell({
         <div className="border border-gray-200 bg-white z-10 shadow-sm rounded-xl mb-6 flex-shrink-0">
         <div className="h-16 flex items-center justify-between px-6">
           <div className="flex items-center gap-4">
-            <Button variant="ghost" size="icon" className="hover:bg-gray-100" onClick={onBack}>
+            <Button variant="ghost" size="icon" className="hover:bg-gray-100" onClick={onBack} aria-label="All automations" title="All automations">
               <ChevronLeft size={20} className="text-gray-500" />
             </Button>
             <div>
