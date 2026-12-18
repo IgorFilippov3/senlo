@@ -455,7 +455,7 @@ describe("TemplateService", () => {
       expect(e).toBeInstanceOf(RecipientNotAllowedError);
       expect(e.details).toEqual({ allowed: ["alice@x.io"], scope: "sandbox" });
       expect(e.message).toContain("sandbox");
-      expect(e.hint).toContain("connect an email provider");
+      expect(e.hint).toContain("verify your sending domain");
       expect(sandbox.send).not.toHaveBeenCalled();
     });
 

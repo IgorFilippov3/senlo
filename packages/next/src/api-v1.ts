@@ -57,7 +57,7 @@ export const DEFAULT_HINTS: Record<ApiV1ErrorCode, string> = {
   PERMISSION_REQUIRED: "Use an API key that has the permission named in details.permission.",
   FORBIDDEN: "This key may read the record but not change it.",
   RECIPIENT_NOT_ALLOWED: "Send the test to one of the addresses in details.allowed.",
-  SANDBOX_LIMIT_REACHED: "Connect an email provider to the workspace; retrying does not help.",
+  SANDBOX_LIMIT_REACHED: "Add and verify a sending domain on the Domains page; retrying does not help.",
   IDEMPOTENCY_KEY_REUSED: "Use a new Idempotency-Key for a new request.",
   IDEMPOTENCY_IN_PROGRESS: "Wait a second and retry with the same Idempotency-Key.",
   NOT_PUBLISHABLE: "Fix every problem in details.reasons, then try again.",
