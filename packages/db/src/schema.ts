@@ -843,6 +843,33 @@ export const contactEvents = pgTable(
   }),
 );
 
+/**
+ * The events a project described: what they mean, where they come from, their
+ * payload fields. An event may come without a row here; Senlo's system events
+ * never have one.
+ */
+export const eventDefinitions = pgTable(
+  "event_definitions",
+  {
+    id: serial("id").primaryKey(),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    /** `EventSource`: server, browser, integration. */
+    source: text("source").notNull(),
+    description: text("description"),
+    /** `EventField[]`. */
+    fields: jsonb("fields").notNull().default([]),
+    /** Kept here because `contact_events` is trimmed by the retention job. Written at most once per interval (`markSeen`). */
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    projectNameUnq: unique("event_definitions_project_name_unq").on(t.projectId, t.name),
+  }),
+);
+
 export const workflows = pgTable(
   "workflows",
   {

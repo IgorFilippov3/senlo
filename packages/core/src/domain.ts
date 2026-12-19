@@ -148,6 +148,37 @@ export interface ContactEvent {
   createdAt: Date;
 }
 
+/**
+ * Where a described event comes from: the user's server (`POST /api/events`),
+ * their website, or a connected service (Stripe, ...). Senlo's system events
+ * are not described in the registry, so they have no source here.
+ */
+export const EVENT_SOURCES = ["server", "browser", "integration"] as const;
+export type EventSource = (typeof EVENT_SOURCES)[number];
+
+export const EVENT_FIELD_TYPES = ["string", "number", "boolean", "date", "array", "object"] as const;
+export type EventFieldType = (typeof EVENT_FIELD_TYPES)[number];
+
+/** A payload field as the user described it. A hint for people and the builder: payloads are not checked against it. */
+export interface EventField {
+  name: string;
+  type: EventFieldType;
+  description?: string;
+}
+
+/** An event the project described (`event_definitions`). Its name does not change: automations and the user's code refer to it. */
+export interface EventDefinition {
+  id: number;
+  projectId: number;
+  name: string;
+  source: EventSource;
+  description: string | null;
+  fields: EventField[];
+  /** When the event last came, give or take an hour. Outlives the event log, which the retention job trims. */
+  lastSeenAt: Date | null;
+  createdAt: Date;
+}
+
 export interface Workflow {
   id: number;
   projectId: number;
