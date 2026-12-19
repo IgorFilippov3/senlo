@@ -8,6 +8,7 @@ import React, { useState } from "react";
 import type { Campaign } from "@senlo/core";
 import { Dialog } from "@senlo/ui";
 import { ArrowUpRight, Maximize2 } from "lucide-react";
+import { useEmailDefaults } from "../data/campaigns";
 import { useTemplatePreview } from "../data/templates";
 import { useSenloSendingMode } from "../data/sending-mode";
 import { useSenloNavigation } from "../layout/navigation-context";
@@ -38,11 +39,11 @@ export function StepEmail({ trigger, subject }: { trigger: Campaign; /** The ste
   const [isOpen, setIsOpen] = useState(false);
 
   const shownSubject = subject?.trim() || email?.subject;
-  const sender = trigger.fromEmail
-    ? trigger.fromName
-      ? `${trigger.fromName} <${trigger.fromEmail}>`
-      : trigger.fromEmail
-    : null;
+  // Asked only where the host picks the default sender; 0 turns the query off.
+  const defaults = useEmailDefaults(customProviders || trigger.fromEmail ? 0 : trigger.projectId);
+  const address = trigger.fromEmail || defaults.data?.defaultSender;
+  const sender = address ? (trigger.fromName ? `${trigger.fromName} <${address}>` : address) : null;
+  const notSet = !sender && !customProviders && !defaults.isLoading;
 
   return (
     <div className="space-y-3">
@@ -95,8 +96,15 @@ export function StepEmail({ trigger, subject }: { trigger: Campaign; /** The ste
         </div>
         <div className="flex gap-2">
           <dt className="w-12 shrink-0 text-zinc-500">From</dt>
-          <dd className={`min-w-0 break-all ${sender || customProviders ? "text-zinc-900" : "text-red-600"}`}>
-            {sender ?? (customProviders ? "The server's default sender" : "Not set: this email will not be sent")}
+          <dd className={`min-w-0 break-all ${notSet ? "text-red-600" : "text-zinc-900"}`}>
+            {sender ??
+              (customProviders
+                ? "The server's default sender"
+                : defaults.isLoading
+                  ? "…"
+                  : defaults.error
+                    ? "Could not be loaded"
+                    : "Not set: verify your domain to send this email")}
           </dd>
         </div>
       </dl>

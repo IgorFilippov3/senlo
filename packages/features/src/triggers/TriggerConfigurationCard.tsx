@@ -9,8 +9,8 @@ export interface TriggerConfigurationCardProps {
   campaign: Campaign;
   project: Project;
   template: EmailTemplate;
-  /** Sender address used when the trigger sets none (server config). */
-  defaultFromEmail: string;
+  /** Sender address used when the trigger sets none; null when there is none yet (no verified domain). */
+  defaultFromEmail: string | null;
   onEdit?: () => void;
   /** Wraps a template row in a link to the editor. */
   renderTemplateLink: (templateId: number, children: React.ReactNode) => React.ReactNode;
@@ -72,9 +72,11 @@ export function TriggerConfigurationCard({
               <div className="w-5 h-5 flex items-center justify-center text-zinc-400">
                 <Mail size={14} />
               </div>
-              <span className="text-sm text-zinc-600 font-mono">
-                {campaign.fromEmail || defaultFromEmail}
-              </span>
+              {campaign.fromEmail || defaultFromEmail ? (
+                <span className="text-sm text-zinc-600 font-mono">{campaign.fromEmail || defaultFromEmail}</span>
+              ) : (
+                <span className="text-sm text-zinc-600">Not set: no domain is verified yet</span>
+              )}
             </div>
           </div>
         </div>

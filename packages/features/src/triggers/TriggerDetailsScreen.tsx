@@ -24,8 +24,8 @@ export interface TriggerDetailsScreenProps {
   details: CampaignDetails;
   /** Full URL of the send endpoint, from the server's configured app URL. */
   apiEndpointUrl: string;
-  /** Sender address used when the trigger sets none (server config). */
-  defaultFromEmail: string;
+  /** Sender address used when the trigger sets none; null when there is none yet (no verified domain). */
+  defaultFromEmail: string | null;
 }
 
 /** One trigger: configuration, API snippet, delivery logs, analytics. */

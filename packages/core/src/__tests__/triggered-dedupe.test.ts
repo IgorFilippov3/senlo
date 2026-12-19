@@ -7,7 +7,7 @@ import { TriggerService } from "../services/triggerService";
 
 type LogInput = Omit<TriggeredSendLog, "id" | "sentAt">;
 
-function setup({ quotaLeft = true } = {}) {
+function setup({ quotaLeft = true, campaign = {}, domains }: { quotaLeft?: boolean; campaign?: Partial<Campaign>; domains?: string[] } = {}) {
   const rows: Array<TriggeredSendLog & { dedupeKey?: string }> = [];
   const add = (data: LogInput, dedupeKey?: string) => {
     const log = { ...data, id: rows.length + 1, sentAt: new Date(), dedupeKey };
@@ -27,7 +27,7 @@ function setup({ quotaLeft = true } = {}) {
     check: vi.fn(async () => (quotaLeft ? { allowed: true as const } : { allowed: false as const, reason: "Out of sends" })),
   };
   const trigger = new TriggerService(
-    { findById: async () => ({ id: 5, projectId: 1, type: "TRIGGERED", templateId: 9 }) as Campaign } as never,
+    { findById: async () => ({ id: 5, projectId: 1, type: "TRIGGERED", templateId: 9, ...campaign }) as Campaign } as never,
     { findById: async () => ({ id: 9, projectId: 1, subject: "Hi" }) as EmailTemplate } as never,
     { findById: async () => ({ id: 7, type: "RESEND" }) as EmailProvider } as never,
     { findById: async () => ({ id: 1, name: "P", providerId: 7 }) as Project } as never,
@@ -35,6 +35,10 @@ function setup({ quotaLeft = true } = {}) {
     queue as never,
     { linkSigningSecret: "s".repeat(32), defaultFromEmail: "a@x.test", appUrl: "https://app.test" },
     new ServiceHooks({ quota } as never),
+    undefined,
+    undefined,
+    undefined,
+    domains ? { verifiedDomains: async () => domains } : undefined,
   );
   return { trigger, logs, queue, rows, quota };
 }
@@ -81,6 +85,24 @@ describe("deduplicated triggered sends", () => {
     await expect(trigger.sendTriggeredEmail({ ...send, dedupeKey: "wf-1-mail" })).resolves.toMatchObject({ duplicate: true });
     await expect(trigger.sendTriggeredEmail({ ...send, dedupeKey: "wf-2-mail" })).rejects.toThrow(QuotaExceededError);
     expect(queue.add).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("the sender of a trigger that names none", () => {
+  const fromOf = async (options: Parameters<typeof setup>[0]) => {
+    const { trigger, queue } = setup(options);
+    await trigger.sendTriggeredEmail(send);
+    return (queue.add.mock.calls[0][1] as { from: string }).from;
+  };
+
+  it("is on the workspace's verified domain where the host restricts senders", async () => {
+    expect(await fromOf({ domains: ["acme.com"] })).toBe("hello@acme.com");
+    expect(await fromOf({ domains: ["acme.com"], campaign: { fromName: "Ada" } })).toBe("Ada <hello@acme.com>");
+  });
+
+  it("is the server's default elsewhere; a trigger's own sender always wins", async () => {
+    expect(await fromOf({})).toBe("a@x.test");
+    expect(await fromOf({ domains: ["acme.com"], campaign: { fromEmail: "ada@acme.com" } })).toBe("ada@acme.com");
   });
 });
 

@@ -91,8 +91,8 @@ export interface TriggerDetailsViewProps {
   stats: CampaignStats;
   /** Full URL of the send endpoint, from the server's configured app URL. */
   apiEndpointUrl: string;
-  /** Sender address used when the trigger sets none (server config). */
-  defaultFromEmail: string;
+  /** Sender address used when the trigger sets none; null when there is none yet (no verified domain). */
+  defaultFromEmail: string | null;
   /** Wraps the "Back to Triggers" label in a link to the list. */
   renderBackLink: (children: React.ReactNode) => React.ReactNode;
   renderTemplateLink: (templateId: number, children: React.ReactNode) => React.ReactNode;

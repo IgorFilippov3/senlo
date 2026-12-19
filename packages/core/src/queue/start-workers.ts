@@ -16,7 +16,7 @@ import { fixedBaseUrl, type ResolveBaseUrl } from "../base-url";
 import { createServices, type Repositories } from "../composition";
 import { consoleLogger, type Logger } from "../logger";
 import { allowAllOutbound, type OutboundPolicy } from "../outbound";
-import type { HostedSending, TestSandbox } from "../ports";
+import type { HostedSending, SenderPolicy, TestSandbox } from "../ports";
 import { LogRetentionService } from "../services/logRetentionService";
 import {
   createMaintenanceQueue,
@@ -57,6 +57,7 @@ export function startWorkers({
   outbound = allowAllOutbound,
   sandbox,
   hostedSending,
+  senders,
 }: {
   repositories: Repositories;
   connection: QueueConnection;
@@ -81,6 +82,8 @@ export function startWorkers({
   sandbox?: TestSandbox;
   /** See `createServices`; the email worker sends through `SENLO` providers with it. */
   hostedSending?: HostedSending;
+  /** See `createServices`; automations' emails without a sender go out from the workspace's own domain. */
+  senders?: SenderPolicy;
 }): RunningWorkers {
   const queues = createQueues(connection);
   const services = createServices({
@@ -97,6 +100,7 @@ export function startWorkers({
     outbound,
     sandbox,
     hostedSending,
+    senders,
   });
 
   const emailProcessor = new EmailWorkerProcessor(

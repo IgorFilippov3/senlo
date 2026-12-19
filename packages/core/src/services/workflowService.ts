@@ -25,6 +25,7 @@ import type {
   IEmailTemplateRepository,
   IProjectRepository,
   IWorkflowRepository,
+  SenderPolicy,
 } from "../ports";
 import { parseInput } from "../validation";
 import { validateWorkflowGraph } from "../workflow-graph";
@@ -36,6 +37,7 @@ import { automationEvents, type AutomationEventInfo } from "../workflow-connect"
 import type { HttpStepHeader } from "../workflow-http";
 import { secretStepOf } from "../workflow-webhook-steps";
 import { channelSetupReasons } from "../sending-setup";
+import { senderDomainOf } from "../sender-domains";
 import {
   buildWorkflowExport,
   exportEmailRefs,
@@ -202,6 +204,8 @@ export class WorkflowService {
     private readonly repos: WorkflowServiceRepositories,
     access?: AccessGuard,
     private readonly hooks: ServiceHooks = ServiceHooks.none,
+    /** Where the host restricts senders (Senlo Cloud): an automation whose emails would be refused does not go live. */
+    private readonly senders: SenderPolicy | null = null,
   ) {
     this.access = access ?? new AccessGuard(repos.projects);
   }
@@ -551,6 +555,42 @@ export class WorkflowService {
   private async channelReasons(projectId: number, graph: WorkflowGraphSnapshot): Promise<string[]> {
     if (!graph.nodes.some((n) => n.type === "send_sms")) return [];
     return channelSetupReasons(await this.repos.projects.findById(projectId), graph.nodes);
+  }
+
+  /**
+   * Why the host would refuse the graph's emails: the workspace cannot send
+   * yet, or an email's own sender is off its verified domains. Checked when
+   * going live only: a live automation stays editable if a domain is lost.
+   */
+  private async senderReasons(projectId: number, graph: WorkflowGraphSnapshot): Promise<string[]> {
+    if (!this.senders) return [];
+    const triggerIds = new Set<number>();
+    for (const node of graph.nodes) {
+      const ids =
+        node.type === "action"
+          ? [actionCampaignId(node as GraphNode)]
+          : node.type === "ab_test"
+            ? abVariants(node.data).map(abVariantTriggerId)
+            : [];
+      for (const id of ids) if (id !== null) triggerIds.add(id);
+    }
+    if (triggerIds.size === 0) return [];
+
+    const domains = await this.senders.verifiedDomains(projectId);
+    if (domains === null) return [];
+    if (domains.length === 0) {
+      return ["This workspace cannot send emails yet: add and verify your sending domain on the Domains page."];
+    }
+    const project = await this.repos.projects.findById(projectId);
+    if (!project?.providerId) {
+      return ["This workspace cannot send emails yet: your domain is verified and waits for our review. Test runs work meanwhile."];
+    }
+    const emails = await Promise.all([...triggerIds].map((id) => this.repos.campaigns.findById(id)));
+    return emails.flatMap((email) =>
+      email?.projectId === projectId && email.fromEmail && !domains.includes(senderDomainOf(email.fromEmail) ?? "")
+        ? [`The email "${email.name}" is sent from ${email.fromEmail}, which is not on your verified domain (${domains.join(", ")}). Change it in the email's sender settings.`]
+        : [],
+    );
   }
 
   /**
@@ -975,7 +1015,7 @@ export class WorkflowService {
       graph,
       workflow.settings,
       "This automation cannot go live yet.",
-      await this.channelReasons(workflow.projectId, graph),
+      [...(await this.channelReasons(workflow.projectId, graph)), ...(await this.senderReasons(workflow.projectId, graph))],
     );
     // The version first: an ACTIVE workflow always has one to start runs on.
     await this.publishIfChanged(workflow, graph);

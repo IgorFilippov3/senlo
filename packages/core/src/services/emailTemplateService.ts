@@ -20,7 +20,8 @@ import type {
 } from "../emailTemplate";
 import { sameJson } from "../canonical-json";
 import { FormValidationError, NotFoundError, ProviderError, RecipientNotAllowedError, ValidationError } from "../errors";
-import type { SendMailOptions, SendMailResult, TestSandbox } from "../ports";
+import type { SendMailOptions, SendMailResult, SenderPolicy, TestSandbox } from "../ports";
+import { resolveSender } from "../sender-domains";
 import { auditActor, isApiCaller, type Caller } from "../caller";
 import { replaceMergeTags, type MergeTag } from "../merge-tags";
 import { parseApiInput } from "../api-issues";
@@ -245,6 +246,8 @@ export class TemplateService {
     private readonly resolveBaseUrl: ResolveBaseUrl = fixedBaseUrl(settings.appUrl),
     /** Tests for a workspace with no provider (managed); absent, such a test is refused. */
     private readonly sandbox?: TestSandbox,
+    /** Where the host restricts senders: a test without one goes out from the workspace's own domain. */
+    private readonly senders?: SenderPolicy,
   ) {
     this.access = access ?? new AccessGuard(repos.projects);
   }
@@ -725,10 +728,13 @@ export class TemplateService {
       tags: { project_id: String(project.id), campaign_id: "0", contact_id: "0" },
       stream: "transactional",
     };
+    const from = sandbox
+      ? null
+      : await resolveSender(input.from, { projectId: project.id, defaultFromEmail: this.settings.defaultFromEmail, senders: this.senders });
     const result: (SendMailResult & { remaining?: number }) | null = await withTimeout<SendMailResult & { remaining?: number }>(
       sandbox
         ? sandbox.send(project, mail)
-        : this.mailerFor(provider!).send({ from: input.from || this.settings.defaultFromEmail, ...mail }),
+        : this.mailerFor(provider!).send({ from: from!, ...mail }),
       TEST_SEND_TIMEOUT_MS,
     );
 

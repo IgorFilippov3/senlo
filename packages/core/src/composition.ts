@@ -201,7 +201,12 @@ export function createServices({
    * and a new workspace uses the host's `SENLO` provider. Default: true.
    */
   customProviders?: boolean;
-  /** Domains a workspace may send from (managed: verified Senlo sending domains); triggers warn about any other sender. Default: none, any sender. */
+  /**
+   * Domains a workspace may send from (managed: verified Senlo sending
+   * domains): an email without a sender goes out from the first one, and
+   * triggers warn about any other sender. Give it to the worker too, which
+   * sends automations' emails. Default: none, any sender.
+   */
   senders?: SenderPolicy;
 }): Services {
   const guard = new AccessGuard(r.projects, access, r.users);
@@ -219,6 +224,7 @@ export function createServices({
     resolveBaseUrl,
     sandbox,
     customProviders,
+    senders,
   );
   const automation = new AutomationService(
     r.workflows,
@@ -247,7 +253,7 @@ export function createServices({
   );
 
   const audience = new AudienceService(r.suppressions, r.contacts, r.workflows, automation, r.projects, guard, hooks);
-  const campaign = new CampaignService(r, guard, hooks, senders ? { policy: senders, defaultFromEmail: settings.defaultFromEmail } : null);
+  const campaign = new CampaignService(r, guard, hooks, senders ?? null);
 
   return {
     trigger,
@@ -274,6 +280,7 @@ export function createServices({
       hooks,
       resolveBaseUrl,
       sandbox,
+      senders,
     ),
     tracking: new TrackingService(r, settings),
     unsubscribe: new UnsubscribeService(r, settings, automation.onContactBlocked, logger),
@@ -285,7 +292,7 @@ export function createServices({
       settings.appUrl,
       logger,
     ),
-    workflow: new WorkflowService(r, guard, hooks),
+    workflow: new WorkflowService(r, guard, hooks, senders ?? null),
     idempotency: new ApiIdempotency(r.idempotencyKeys),
   };
 }

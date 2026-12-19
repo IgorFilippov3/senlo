@@ -86,7 +86,7 @@ function fakes(seed: Campaign[], audit: AuditEntry[] = [], domains?: string[]) {
     repos as never,
     undefined,
     hooks,
-    domains ? { policy: { verifiedDomains: async () => domains }, defaultFromEmail: "hello@senlo.io" } : null,
+    domains ? { verifiedDomains: async () => domains } : null,
   );
   return { service, rows, updates, audit, repos };
 }
@@ -118,6 +118,31 @@ describe("CampaignService access", () => {
     const d = await service.getDetails("alice", 100);
     expect(d?.template.id).toBe(10);
     expect(d?.stats).toEqual({ sent: 10, delivered: 9, errors: 1, opens: { unique: 1, total: 2 }, clicks: { unique: 3, total: 4 } });
+  });
+});
+
+describe("CampaignService.getDetails: the sender a trigger without one has", () => {
+  const details = async (domains?: string[], fromEmail: string | null = null) =>
+    (await fakes([campaign({ id: 100, fromEmail })], [], domains).service.getDetails("alice", 100))!;
+
+  it("is hello@ the verified domain, with no warning", async () => {
+    expect(await details(["acme.com"])).toMatchObject({ defaultFromEmail: "hello@acme.com", senderWarning: null });
+  });
+
+  it("is none while no domain is verified, and the warning says so", async () => {
+    const d = await details([]);
+    expect(d.defaultFromEmail).toBeNull();
+    expect(d.senderWarning).toMatch(/No sending domain is verified/);
+  });
+
+  it("is left to the server's config where any sender goes", async () => {
+    const d = await details();
+    expect(d.defaultFromEmail).toBeUndefined();
+    expect(d.senderWarning).toBeNull();
+  });
+
+  it("still warns about a sender off the domain", async () => {
+    expect((await details(["acme.com"], "hi@other.com")).senderWarning).toContain("hi@other.com");
   });
 });
 
@@ -170,13 +195,13 @@ describe("CampaignService.emailDefaults", () => {
 
   it("suggests the latest sender that may still send", async () => {
     const { service } = fakes([sender(100, "a@acme.com"), sender(101, "b@acme.com"), sender(102, "old@gmail.com"), sender(103, null)], [], ["acme.com"]);
-    expect(await service.emailDefaults("alice", 1)).toEqual({ fromName: "n101", fromEmail: "b@acme.com", domains: ["acme.com"] });
+    expect(await service.emailDefaults("alice", 1)).toEqual({ fromName: "n101", fromEmail: "b@acme.com", domains: ["acme.com"], defaultSender: "hello@acme.com" });
   });
 
   it("else hello@ the verified domain, else nothing", async () => {
-    expect(await fakes([], [], ["acme.com"]).service.emailDefaults("alice", 1)).toEqual({ fromName: "A", fromEmail: "hello@acme.com", domains: ["acme.com"] });
-    expect(await fakes([], [], []).service.emailDefaults("alice", 1)).toEqual({ fromName: "A", fromEmail: "", domains: [] });
-    expect(await fakes([]).service.emailDefaults("alice", 1)).toEqual({ fromName: "A", fromEmail: "", domains: null });
+    expect(await fakes([], [], ["acme.com"]).service.emailDefaults("alice", 1)).toEqual({ fromName: "A", fromEmail: "hello@acme.com", domains: ["acme.com"], defaultSender: "hello@acme.com" });
+    expect(await fakes([], [], []).service.emailDefaults("alice", 1)).toEqual({ fromName: "A", fromEmail: "", domains: [], defaultSender: null });
+    expect(await fakes([]).service.emailDefaults("alice", 1)).toEqual({ fromName: "A", fromEmail: "", domains: null, defaultSender: null });
   });
 });
 

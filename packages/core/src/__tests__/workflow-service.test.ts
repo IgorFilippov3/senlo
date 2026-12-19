@@ -22,7 +22,7 @@ const campaigns = {
     Object.values(campaignRows).filter((c) => c.projectId === projectId) as Campaign[],
 };
 
-function fakes(graph: { nodes?: any[]; edges?: any[] } = {}) {
+function fakes(graph: { nodes?: any[]; edges?: any[] } = {}, domains?: string[]) {
   const rows = new Map<number, Workflow>([
     [10, { id: 10, projectId: 1, name: "w", status: "DRAFT", createdAt: new Date(), updatedAt: new Date() }],
     [20, { id: 20, projectId: 2, name: "w", status: "DRAFT", createdAt: new Date(), updatedAt: new Date() }],
@@ -90,7 +90,12 @@ function fakes(graph: { nodes?: any[]; edges?: any[] } = {}) {
   };
   const templates = { findById: vi.fn(async (_id: number) => null as EmailTemplate | null) };
   return {
-    service: new WorkflowService({ workflows, projects, campaigns, contactEvents, contacts, templates }),
+    service: new WorkflowService(
+      { workflows, projects, campaigns, contactEvents, contacts, templates },
+      undefined,
+      undefined,
+      domains ? { verifiedDomains: async () => domains } : null,
+    ),
     templates,
     workflows,
     contactEvents,
@@ -797,6 +802,68 @@ describe("WorkflowService: events and warnings for agents", () => {
     templates.findById.mockResolvedValue({ id: 199, projectId: 2, designJson: offerDesign } as unknown as EmailTemplate);
     const { warnings } = await service.createFromApi(agent, 1, { workflow: winBack }, { dryRun: true });
     expect(warnings.join("\n")).not.toContain("The email of step");
+  });
+});
+
+describe("going live where the host restricts senders", () => {
+  const graphOf = (...steps: any[]) => ({
+    nodes: [{ id: "t", type: "trigger", data: { event: "trial_started" } }, ...steps],
+    edges: steps.map((s, i) => ({ id: `e${i}`, sourceNodeId: i ? steps[i - 1].id : "t", targetNodeId: s.id, sourceHandle: null })),
+  });
+  const email = (id: string, triggerId: number) => ({ id, type: "action", data: { triggerId } });
+  const reasonsOf = (service: WorkflowService) =>
+    service.setStatus("alice", 10, "ACTIVE").then(
+      () => [] as string[],
+      (e) => e.details.reasons as string[],
+    );
+  const withProject = async (project: Partial<Project>, run: () => Promise<void>) => {
+    const spy = vi.spyOn(projects, "findById").mockResolvedValue({ id: 1, userId: "alice", ...project } as Project);
+    try {
+      await run();
+    } finally {
+      spy.mockRestore();
+    }
+  };
+  const withSender = async (fromEmail: string | null, run: () => Promise<void>) => {
+    const before = campaignRows[100];
+    campaignRows[100] = { ...before, fromEmail };
+    try {
+      await run();
+    } finally {
+      campaignRows[100] = before;
+    }
+  };
+
+  it("is refused before a domain is verified, and while it waits for review", async () => {
+    const { service, workflows } = fakes(graphOf(email("a", 100)), []);
+    expect(await reasonsOf(service)).toEqual([expect.stringContaining("verify your sending domain")]);
+    expect(workflows.update).not.toHaveBeenCalled();
+    expect(await reasonsOf(fakes(graphOf(email("a", 100)), ["acme.com"]).service)).toEqual([expect.stringContaining("waits for our review")]);
+  });
+
+  it("is allowed for an email without a sender: it goes out from the verified domain", async () => {
+    await withProject({ providerId: 3 }, async () => {
+      expect(await reasonsOf(fakes(graphOf(email("a", 100)), ["acme.com"]).service)).toEqual([]);
+    });
+  });
+
+  it("names each email whose sender is off the domain, an A/B variant's too", async () => {
+    const test = { id: "ab", type: "ab_test", data: { variants: [{ id: "A", weight: 50, triggerId: 100 }, { id: "B", weight: 50, triggerId: 101 }] } };
+    await withProject({ providerId: 3 }, () =>
+      withSender("hi@other.com", async () => {
+        for (const step of [email("a", 100), test]) {
+          const reasons = await reasonsOf(fakes(graphOf(step), ["acme.com"]).service);
+          expect(reasons).toEqual([expect.stringMatching(/"Welcome email" is sent from hi@other\.com.*acme\.com/)]);
+        }
+      }),
+    );
+  });
+
+  it("does not matter to an automation without emails, or where any sender goes", async () => {
+    expect(await reasonsOf(fakes(graphOf({ id: "x", type: "exit", data: {} }), []).service)).toEqual([]);
+    await withSender("hi@other.com", async () => {
+      expect(await reasonsOf(fakes(graphOf(email("a", 100))).service)).toEqual([]);
+    });
   });
 });
 

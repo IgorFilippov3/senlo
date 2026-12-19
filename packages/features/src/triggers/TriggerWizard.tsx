@@ -143,7 +143,7 @@ export function TriggerWizard({
                 <Input
                   value={form.fromEmail}
                   onChange={(e) => update("fromEmail", e.target.value)}
-                  placeholder="e.g. hello@senlo.io"
+                  placeholder="e.g. hello@acme.com"
                 />
               </FormField>
             </div>

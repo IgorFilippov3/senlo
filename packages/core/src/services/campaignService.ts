@@ -31,7 +31,7 @@ import { parseApiInput } from "../api-issues";
 import { pageOf, type Page, type PageRequest } from "../api-v1/pagination";
 import { ApiCreateTriggerSchema, ApiUpdateTriggerSchema, type ApiValidationResult } from "../api-v1/schemas";
 import { triggerVariableWarnings } from "../template-variables";
-import { senderDomainOf, senderDomainWarning } from "../sender-domains";
+import { defaultSenderOf, senderDomainOf, senderDomainWarning } from "../sender-domains";
 import { jsonObjectError } from "../json-object";
 
 const optionalId = z.preprocess(
@@ -100,6 +100,12 @@ export interface CampaignDetails {
   stats: CampaignStats;
   /** Why this trigger's emails would be refused (its sender is not on a verified domain); null or absent when they would not. */
   senderWarning?: string | null;
+  /**
+   * What the trigger sends from when it names no sender, where the host
+   * restricts senders; null while no domain is verified. Absent elsewhere:
+   * the server's default.
+   */
+  defaultFromEmail?: string | null;
 }
 
 export interface CampaignServiceRepositories {
@@ -108,6 +114,9 @@ export interface CampaignServiceRepositories {
   templates: IEmailTemplateRepository;
   sendLogs: ITriggeredSendLogRepository;
 }
+
+/** `defaultSenderOf` where the host restricts senders: the server's default is never an answer there. */
+const domainSender = (domains: string[]) => defaultSenderOf("", domains);
 
 /**
  * Campaigns and triggers as the UI works with them: everything checks that
@@ -121,17 +130,20 @@ export class CampaignService {
     private readonly repos: CampaignServiceRepositories,
     access?: AccessGuard,
     private readonly hooks: ServiceHooks = ServiceHooks.none,
-    /** Sender checks where the host restricts senders; `defaultFromEmail` is what a trigger without one sends from. */
-    private readonly senders: { policy: SenderPolicy; defaultFromEmail: string } | null = null,
+    /** Sender checks where the host restricts senders. */
+    private readonly senders: SenderPolicy | null = null,
   ) {
     this.access = access ?? new AccessGuard(repos.projects);
   }
 
+  /** The domains the project may send from; null when nothing restricts senders. */
+  private async senderDomains(projectId: number): Promise<string[] | null> {
+    return this.senders ? this.senders.verifiedDomains(projectId) : null;
+  }
+
   /** Why the project's sends from `fromEmail` would be refused; null when they would not (or nothing restricts senders). */
   private async senderWarning(projectId: number, fromEmail: string | null | undefined): Promise<string | null> {
-    if (!this.senders) return null;
-    const domains = await this.senders.policy.verifiedDomains(projectId);
-    return senderDomainWarning(fromEmail, this.senders.defaultFromEmail, domains);
+    return senderDomainWarning(fromEmail, await this.senderDomains(projectId));
   }
 
   /** Triggers go into the audit log (who created or changed one, through the UI or the API). */
@@ -163,11 +175,11 @@ export class CampaignService {
   /** Null when the campaign's template is gone. */
   async getDetails(userId: string, campaignId: number): Promise<CampaignDetails | null> {
     const { campaign, project } = await this.requireCampaign(userId, campaignId, "read");
-    const [template, eventStats, sendStats, senderWarning] = await Promise.all([
+    const [template, eventStats, sendStats, domains] = await Promise.all([
       this.repos.templates.findById(campaign.templateId),
       this.repos.campaigns.getEventStatsByCampaign(campaignId),
       this.repos.sendLogs.getStatsByCampaign(campaignId),
-      this.senderWarning(project.id, campaign.fromEmail),
+      this.senderDomains(project.id),
     ]);
     if (!template) return null;
     return {
@@ -175,7 +187,8 @@ export class CampaignService {
       project,
       template,
       stats: { ...sendStats, opens: eventStats.opens, clicks: eventStats.clicks },
-      senderWarning,
+      senderWarning: senderDomainWarning(campaign.fromEmail, domains),
+      ...(domains ? { defaultFromEmail: domainSender(domains) } : {}),
     };
   }
 
@@ -250,13 +263,14 @@ export class CampaignService {
    */
   async emailDefaults(userId: string, projectId: number): Promise<EmailDefaults> {
     const project = await this.access.requireProject(userId, projectId, "read");
-    const domains = this.senders ? await this.senders.policy.verifiedDomains(projectId) : null;
+    const domains = await this.senderDomains(projectId);
+    const defaultSender = domains && domainSender(domains);
     const allowed = (email: string) => !domains || domains.includes(senderDomainOf(email) ?? "");
     const latest = (await this.repos.campaigns.findByProject(projectId))
       .filter((c) => c.type === "TRIGGERED" && c.fromEmail && allowed(c.fromEmail))
       .sort((a, b) => b.id - a.id)[0];
-    if (latest) return { fromName: latest.fromName ?? "", fromEmail: latest.fromEmail!, domains };
-    return { fromName: project.name, fromEmail: domains?.[0] ? `hello@${domains[0]}` : "", domains };
+    if (latest) return { fromName: latest.fromName ?? "", fromEmail: latest.fromEmail!, domains, defaultSender };
+    return { fromName: project.name, fromEmail: defaultSender ?? "", domains, defaultSender };
   }
 
   /**
@@ -268,7 +282,7 @@ export class CampaignService {
   async createEmail(userId: string, projectId: number, rawInput: unknown): Promise<Campaign> {
     await this.access.requireProject(userId, projectId, "write");
     const input = parseInput(CreateEmailSchema, rawInput);
-    const domains = this.senders ? await this.senders.policy.verifiedDomains(projectId) : null;
+    const domains = await this.senderDomains(projectId);
     if (domains?.length && !domains.includes(senderDomainOf(input.fromEmail ?? "") ?? "")) {
       throw new FormValidationError({ fromEmail: [`Use an address on ${domains.join(" or ")}: other senders are refused.`] });
     }

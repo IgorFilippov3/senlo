@@ -102,6 +102,11 @@ export interface EmailDefaults {
   fromEmail: string;
   /** The only domains a sender may be on; null where any goes (self-hosted). */
   domains: string[] | null;
+  /**
+   * What an email without a sender goes out from, where the host decides
+   * it (`domains` is not null); null otherwise, and while no domain is verified.
+   */
+  defaultSender: string | null;
 }
 
 export type CampaignEventType =
