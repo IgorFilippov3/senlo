@@ -13,6 +13,7 @@ import { consoleLogger, type Logger } from "./logger";
 import type {
   ContactRepository,
   IContactEventRepository,
+  IEventDefinitionRepository,
   IDashboardRepository,
   IApiKeyRepository,
   ICampaignRepository,
@@ -70,6 +71,7 @@ export interface Repositories {
   campaigns: ICampaignRepository;
   contacts: ContactRepository;
   contactEvents: IContactEventRepository;
+  eventDefinitions: IEventDefinitionRepository;
   dashboard: IDashboardRepository;
   executions: IWorkflowExecutionRepository;
   projects: IProjectRepository;

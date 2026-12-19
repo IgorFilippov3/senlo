@@ -4,6 +4,7 @@ import type {
   Project,
   Contact,
   ContactEvent,
+  EventDefinition,
   Campaign,
   CampaignEvent,
   EmailProvider,
@@ -411,6 +412,32 @@ export interface EventStat {
   name: string;
   count: number;
   lastSeenAt: Date;
+}
+
+/** The events a project described (`event_definitions`), by name. */
+export interface IEventDefinitionRepository {
+  /** Sorted by name. */
+  findByProject(projectId: number): Promise<EventDefinition[]>;
+  findByName(projectId: number, name: string): Promise<EventDefinition | null>;
+  /** Null when the project already has a definition with this name; that one is left as it is. */
+  create(
+    data: Pick<EventDefinition, "projectId" | "name" | "source"> &
+      Partial<Pick<EventDefinition, "description" | "fields" | "lastSeenAt">>,
+  ): Promise<EventDefinition | null>;
+  /** Changes the given parts; null when there is no such definition. */
+  update(
+    projectId: number,
+    name: string,
+    data: Partial<Pick<EventDefinition, "source" | "description" | "fields">>,
+  ): Promise<EventDefinition | null>;
+  /** Whether there was one to delete. The events in the log stay. */
+  delete(projectId: number, name: string): Promise<boolean>;
+  /**
+   * Notes that the event came at `at`. Writes only when the stored time is
+   * more than `minIntervalMs` older, so a busy event does not rewrite its row
+   * on every request. An event nobody described is left alone.
+   */
+  markSeen(projectId: number, name: string, at: Date, minIntervalMs: number): Promise<void>;
 }
 
 export interface IApiKeyRepository {
