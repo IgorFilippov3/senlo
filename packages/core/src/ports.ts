@@ -116,7 +116,8 @@ export type KeyCheck =
 /**
  * Which domains a workspace may send from: managed's verified Senlo sending
  * domains of its organization. `null`: any sender (the user's provider
- * decides). Only used to warn before a send would be refused.
+ * decides). Oldest first: an email without a sender goes out from `hello@`
+ * the first one. Also used to warn before a send would be refused.
  */
 export interface SenderPolicy {
   verifiedDomains(projectId: number): Promise<string[] | null>;

@@ -11,7 +11,7 @@ import type { OutboundPolicy } from "../outbound";
 import { consoleLogger, type Logger } from "../logger";
 import { createRedisConnection } from "../redis";
 import { startWorkers, type RunningWorkers } from "./start-workers";
-import type { HostedSending, TestSandbox } from "../ports";
+import type { HostedSending, SenderPolicy, TestSandbox } from "../ports";
 
 export interface RunSenloWorkerOptions {
   /** The checked config (`loadSenloConfig`): Redis URL, queue prefix, mail settings. */
@@ -34,6 +34,8 @@ export interface RunSenloWorkerOptions {
   sandbox?: TestSandbox;
   /** See `startWorkers`: mailers of `SENLO` providers (managed). */
   hostedSending?: HostedSending;
+  /** See `startWorkers`: the domains a workspace may send from (managed). */
+  senders?: SenderPolicy;
 }
 
 /** Signals that stop the worker gracefully: SIGTERM from Docker / systemd, SIGINT from Ctrl+C. */

@@ -108,7 +108,12 @@ export async function loadTriggerPage(
     host.getServices().campaign.getDetails(await host.requireUserId(), triggerId),
   );
   const { appUrl, defaultFromEmail } = host.getConfig();
-  return { details, apiEndpointUrl: `${appUrl}/api/triggered`, defaultFromEmail };
+  return {
+    details,
+    apiEndpointUrl: `${appUrl}/api/triggered`,
+    // Where the host restricts senders the service knows better than the server's config.
+    defaultFromEmail: details.defaultFromEmail === undefined ? defaultFromEmail : details.defaultFromEmail,
+  };
 }
 
 export interface WorkflowPageProps {

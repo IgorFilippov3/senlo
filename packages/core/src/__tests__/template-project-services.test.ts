@@ -549,6 +549,23 @@ describe("TemplateService", () => {
     expect(record).toHaveBeenCalledWith({ type: "email.sent", projectId: 1, campaignId: null, provider: "RESEND", test: true });
   });
 
+  it("sendTest without a sender goes out from the workspace's verified domain where the host restricts senders", async () => {
+    const { repos } = templateFakes();
+    const mailer = { send: vi.fn(async (_mail: unknown): Promise<SendMailResult> => ({ success: true, messageId: "m-1" })) };
+    const service = new TemplateService(
+      repos,
+      () => mailer,
+      { appUrl: "https://app.test", defaultFromEmail: "hello@app.test" },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { verifiedDomains: async () => ["acme.com"] },
+    );
+    await service.sendTest("alice", 10, { to: "a@b.co", from: "", design: EMPTY_EMAIL_DESIGN });
+    expect(mailer.send.mock.calls[0][0]).toMatchObject({ from: "hello@acme.com" });
+  });
+
   it("sendTest returns the provider's refusal as a ProviderError", async () => {
     const { service, mailer } = templateFakes();
     mailer.send.mockResolvedValueOnce({ success: false, error: "API key is invalid", permanent: true });

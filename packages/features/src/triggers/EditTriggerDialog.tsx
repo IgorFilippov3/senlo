@@ -132,7 +132,7 @@ export function EditTriggerDialog({
                   fromEmail: e.target.value,
                 }))
               }
-              placeholder="e.g. hello@senlo.io"
+              placeholder="e.g. hello@acme.com"
             />
           </FormField>
         </div>

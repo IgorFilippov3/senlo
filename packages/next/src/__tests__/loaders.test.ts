@@ -175,6 +175,14 @@ describe("loadTriggerPage", () => {
     });
   });
 
+  it("prefers the workspace's own default sender, none included, to the server's", async () => {
+    for (const defaultFromEmail of ["hello@acme.com", null]) {
+      const getDetails = vi.fn(async () => ({ campaign: { id: 4 }, defaultFromEmail }));
+      const props = await loadTriggerPage(fakeHost({ campaign: { getDetails } }), page("4"));
+      expect(props.defaultFromEmail).toBe(defaultFromEmail);
+    }
+  });
+
   it("is a 404 when the template is gone (null details)", async () => {
     const getDetails = vi.fn(async () => null);
     await expect(

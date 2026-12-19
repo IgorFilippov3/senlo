@@ -21,10 +21,13 @@ interface TestSendModalProps {
 
 const STORAGE_KEY = "senlo_last_test_email";
 const FROM_STORAGE_KEY = "senlo_last_test_from_email";
+/** Self-hosted's first suggestion. Where the host sends all email it is the host's address, which it refuses. */
+const SUGGESTED_FROM = "hello@senlo.io";
 
 export const TestSendModal = ({ isOpen, onClose, send }: TestSendModalProps) => {
+  const { sendingSetup, hostedSending = false } = useEditorHost();
   const [email, setEmail] = useState("");
-  const [fromEmail, setFromEmail] = useState("hello@senlo.io");
+  const [fromEmail, setFromEmail] = useState(hostedSending ? "" : SUGGESTED_FROM);
   const [status, setStatus] = useState<
     "idle" | "sending" | "success" | "error"
   >("idle");
@@ -36,7 +39,6 @@ export const TestSendModal = ({ isOpen, onClose, send }: TestSendModalProps) => 
   const templateId = useEditorStore((s) => s.templateId);
   const subject = useEditorStore((s) => s.templateSubject);
   const onSendTest = useEditorStore((s) => s.onSendTest);
-  const { sendingSetup, hostedSending = false } = useEditorHost();
   const leave = useLeaveEditor();
   // No provider yet, and the host tests through its sandbox: Senlo's sender, members only.
   const sandbox = sendingSetup === "sandbox";
@@ -48,18 +50,18 @@ export const TestSendModal = ({ isOpen, onClose, send }: TestSendModalProps) => 
         setEmail(lastEmail);
       }
       const lastFromEmail = localStorage.getItem(FROM_STORAGE_KEY);
-      if (lastFromEmail) {
+      if (lastFromEmail && !(hostedSending && lastFromEmail === SUGGESTED_FROM)) {
         setFromEmail(lastFromEmail);
       }
       setStatus("idle");
       setErrorMessage(null);
       setSandboxRemaining(null);
     }
-  }, [isOpen]);
+  }, [isOpen, hostedSending]);
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email || (!sandbox && !fromEmail)) return;
+    if (!email || (!sandbox && !hostedSending && !fromEmail)) return;
     if (!send && (!onSendTest || !templateId)) return;
 
     setStatus("sending");
@@ -149,14 +151,18 @@ export const TestSendModal = ({ isOpen, onClose, send }: TestSendModalProps) => 
               ) : (
                 <FormField
                   label="From Email"
-                  description="The email address that will appear as the sender."
+                  description={
+                    hostedSending
+                      ? "An address on your verified domain. Empty: hello@ that domain."
+                      : "The email address that will appear as the sender."
+                  }
                 >
                   <Input
                     type="email"
                     placeholder="sender@example.com"
                     value={fromEmail}
                     onChange={(e) => setFromEmail(e.target.value)}
-                    required
+                    required={!hostedSending}
                     disabled={status === "sending"}
                   />
                 </FormField>
