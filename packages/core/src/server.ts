@@ -20,6 +20,7 @@ export * from "./services/emailTemplateService";
 export * from "./services/templateImportService";
 export * from "./import/mandrill";
 export * from "./services/eventIngestionService";
+export * from "./services/eventRegistryService";
 export * from "./services/logRetentionService";
 export * from "./services/projectService";
 export * from "./services/savedRowService";

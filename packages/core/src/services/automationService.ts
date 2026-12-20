@@ -4,6 +4,7 @@ import {
   IWorkflowExecutionRepository,
   ContactRepository,
   IContactEventRepository,
+  IEventDefinitionRepository,
   ITriggeredSendLogRepository,
   ISuppressionRepository,
   ContactBlockedListener,
@@ -31,7 +32,7 @@ import type {
 } from "../domain";
 import { buildStepData } from "../workflow-step-data";
 import { isBranchingType } from "../workflow-graph";
-import type { WorkflowEvent } from "../workflow-events";
+import { isSystemEvent, type WorkflowEvent } from "../workflow-events";
 import {
   asDate,
   contactValue,
@@ -116,6 +117,9 @@ const WAIT_CLOCK_SLACK_MS = 1000;
 
 /** Events a Wait for event step looks back through for one passing its filters. */
 const WAIT_LOOKBACK_LIMIT = 50;
+
+/** A described event's `lastSeenAt` is written at most this often. */
+export const EVENT_SEEN_INTERVAL_MS = 60 * 60 * 1000;
 
 type LazyContact = () => Promise<ConditionSnapshot["contact"] | null>;
 
@@ -315,6 +319,8 @@ export class AutomationService {
     private readonly limits: AutomationLimits = {},
     /** The SMS step's provider lookup, log and sender; see `AutomationSms`. */
     private readonly sms: AutomationSms | null = null,
+    /** The described events: each keeps when it last came, past the event log's retention. */
+    private readonly eventDefinitions: Pick<IEventDefinitionRepository, "markSeen"> | null = null,
   ) {
     for (const handler of this.builtinHandlers()) this.handlers.set(handler.type, handler);
   }
@@ -547,6 +553,7 @@ export class AutomationService {
       idempotencyKey: options.idempotencyKey ?? null,
     });
     if (!event) return { event: null, duplicate: true };
+    await this.markEventSeen(projectId, name, event.createdAt);
 
     // The contact is read once, and only when a goal, wait or trigger has filters.
     const contact = lazyContact(() => this.contactSnapshot(contactId));
@@ -556,6 +563,20 @@ export class AutomationService {
     if (listening > 0) return { event, duplicate: false };
     const idleAutomations = await this.workflowRepo.findIdleByTrigger(projectId, name);
     return { event, duplicate: false, ...(idleAutomations.length > 0 ? { idleAutomations } : {}) };
+  }
+
+  /** For the Events page only: a failure is logged and the event goes on. */
+  private async markEventSeen(projectId: number, name: string, at: Date): Promise<void> {
+    if (!this.eventDefinitions || isSystemEvent(name)) return;
+    try {
+      await this.eventDefinitions.markSeen(projectId, name, at, EVENT_SEEN_INTERVAL_MS);
+    } catch (error) {
+      this.logger.warn("Could not note when an event last came", {
+        projectId,
+        event: name,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   /**

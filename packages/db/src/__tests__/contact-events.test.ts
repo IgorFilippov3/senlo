@@ -90,6 +90,26 @@ describe("contact events", () => {
     expect(await events.recentNames(projectId, 1)).toEqual(["old"]);
   });
 
+  it("counts each event over the last 7 and 30 days", async () => {
+    const { projectId, contactId } = await seedContact();
+    const other = await seedContact();
+    const add = async (name: string, days: number) => {
+      const e = await events.record({ projectId, contactId, name, payload: {} });
+      await age(e!.id, days);
+    };
+    for (const days of [1, 6, 8, 29, 31]) await add("paid", days);
+    await add("old", 90);
+    await events.record({ ...other, name: "elsewhere", payload: {} });
+
+    expect(await events.eventActivity(projectId, { limit: 10, now: NOW })).toEqual([
+      { name: "paid", last7Days: 2, last30Days: 4, lastSeenAt: daysAgo(1) },
+      { name: "old", last7Days: 0, last30Days: 0, lastSeenAt: daysAgo(90) },
+    ]);
+    expect((await events.eventActivity(projectId, { limit: 1, now: NOW })).map((a) => a.name)).toEqual(["paid"]);
+    expect((await events.eventActivity(projectId, { names: ["old", "nope"], limit: 10, now: NOW })).map((a) => a.name)).toEqual(["old"]);
+    expect(await events.eventActivity(projectId, { names: [], limit: 10, now: NOW })).toEqual([]);
+  });
+
   it("counts the project's events by name, most recently seen first, optionally only some names", async () => {
     const { projectId, contactId } = await seedContact();
     const other = await seedContact();

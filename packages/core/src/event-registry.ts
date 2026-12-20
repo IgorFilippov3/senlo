@@ -1,0 +1,130 @@
+// SPDX-FileCopyrightText: 2026 Igor Filippov <https://github.com/IgorFilippov3>
+//
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+/**
+ * The project's events as one list: the ones it described, the ones that came
+ * without a description, and Senlo's own. Pure, shared with the browser;
+ * `EventRegistryService` reads the database.
+ */
+
+import type { EventDefinition, EventField, EventSource, WorkflowStatus } from "./domain";
+import type { EventActivity, WorkflowSteps } from "./ports";
+import { automationEvents, type AutomationEventRole } from "./workflow-connect";
+import { SYSTEM_EVENT_TYPES, isSystemEvent, type SystemEventType } from "./workflow-events";
+
+/** What the add and edit form sends. An event of a connected service is added by the integration, not by hand. */
+export interface EventDefinitionValues {
+  name: string;
+  source: Exclude<EventSource, "integration">;
+  description?: string | null;
+  fields?: EventField[];
+}
+
+/** An automation that uses the event, in its draft or in the version its runs follow. */
+export interface EventUse {
+  workflowId: number;
+  name: string;
+  status: WorkflowStatus;
+  roles: AutomationEventRole[];
+}
+
+/** `described`: in the registry; `discovered`: it came, nobody described it; `system`: one of Senlo's own. */
+export type RegistryEventKind = "described" | "discovered" | "system";
+
+export interface RegistryEvent {
+  name: string;
+  kind: RegistryEventKind;
+  /** Null for Senlo's own events. A discovered one is `server`: nothing else is accepted without a description. */
+  source: EventSource | null;
+  description: string | null;
+  fields: EventField[];
+  /** Null: never came, or a discovered or system event older than the event log. */
+  lastSeenAt: Date | null;
+  /** Null when the log is kept for fewer days than that, so the count would be wrong. */
+  last7Days: number | null;
+  last30Days: number | null;
+  usedBy: EventUse[];
+}
+
+export interface EventRegistryList {
+  events: RegistryEvent[];
+  /** Days the event log is kept; null: forever. */
+  retentionDays: number | null;
+}
+
+export const SYSTEM_EVENT_INFO: Record<SystemEventType, { description: string; fields: EventField[] }> = {
+  contact_added: {
+    description: "A contact was created: in the app, through the API, or by the first event of a new person.",
+    fields: [],
+  },
+  contact_updated: { description: "Your app sent new attributes of an existing contact.", fields: [] },
+  tag_added: {
+    description: "Your app added tags to an existing contact.",
+    fields: [{ name: "tags", type: "array", description: "The tags added" }],
+  },
+};
+
+/** Which automations use each event, by event name. */
+export function eventUses(workflows: readonly WorkflowSteps[]): Map<string, EventUse[]> {
+  const uses = new Map<string, EventUse[]>();
+  for (const { id, name, status, draft, live } of workflows) {
+    const roles = new Map<string, Set<AutomationEventRole>>();
+    for (const graph of live ? [live, draft] : [draft]) {
+      for (const event of automationEvents({ nodes: graph.nodes, edges: [] }, graph.settings)) {
+        const known = roles.get(event.name) ?? new Set();
+        event.roles.forEach((role) => known.add(role));
+        roles.set(event.name, known);
+      }
+    }
+    for (const [event, set] of roles) {
+      uses.set(event, [...(uses.get(event) ?? []), { workflowId: id, name, status, roles: [...set] }]);
+    }
+  }
+  return uses;
+}
+
+const later = (a: Date | null, b: Date | null): Date | null => (!a || (b && b > a) ? b : a);
+
+/** Custom events first, the latest to come on top and those that never came after them; Senlo's own last. */
+export function registryEvents(input: {
+  definitions: readonly EventDefinition[];
+  activity: readonly EventActivity[];
+  uses: ReadonlyMap<string, EventUse[]>;
+  retentionDays: number | null;
+}): RegistryEvent[] {
+  const { definitions, activity, uses, retentionDays } = input;
+  const activityOf = new Map(activity.map((a) => [a.name, a]));
+  const countable = (days: number) => retentionDays === null || retentionDays >= days;
+
+  const event = (
+    name: string,
+    kind: RegistryEventKind,
+    about: Pick<RegistryEvent, "source" | "description" | "fields">,
+    storedLastSeen: Date | null = null,
+  ): RegistryEvent => {
+    const seen = activityOf.get(name);
+    return {
+      name,
+      kind,
+      source: about.source,
+      description: about.description,
+      fields: about.fields,
+      lastSeenAt: later(storedLastSeen, seen?.lastSeenAt ?? null),
+      last7Days: countable(7) ? (seen?.last7Days ?? 0) : null,
+      last30Days: countable(30) ? (seen?.last30Days ?? 0) : null,
+      usedBy: uses.get(name) ?? [],
+    };
+  };
+
+  const described = new Set(definitions.map((d) => d.name));
+  const custom = [
+    ...definitions.map((d) => event(d.name, "described", d, d.lastSeenAt)),
+    ...activity
+      .filter((a) => !described.has(a.name) && !isSystemEvent(a.name))
+      .map((a) => event(a.name, "discovered", { source: "server", description: null, fields: [] })),
+  ].sort(
+    (a, b) => (b.lastSeenAt?.getTime() ?? -1) - (a.lastSeenAt?.getTime() ?? -1) || a.name.localeCompare(b.name),
+  );
+  return [...custom, ...SYSTEM_EVENT_TYPES.map((name) => event(name, "system", { source: null, ...SYSTEM_EVENT_INFO[name] }))];
+}

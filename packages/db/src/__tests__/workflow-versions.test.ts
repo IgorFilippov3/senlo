@@ -72,6 +72,29 @@ describe("workflow versions", () => {
     expect(await workflows.findActiveByTrigger(paused.projectId, "x")).toEqual([]);
   });
 
+  it("reads the steps of the project's automations: the draft, and the live version while one runs", async () => {
+    const { projectId, workflowId } = await seed("ACTIVE");
+    const other = await seed("ACTIVE");
+    await workflows.saveGraph(other.workflowId, graph("elsewhere").nodes.map((n) => ({ ...n, id: `o-${n.id}` })), []);
+    await workflows.publishVersion(workflowId, graph("trial_started"), { goal: { event: "paid" } });
+    await workflows.saveGraph(workflowId, graph("signed_up").nodes, []);
+    const draft = await workflows.create({ projectId, name: "Draft", status: "DRAFT", settings: { kind: "lifecycle" } });
+    await workflows.publishVersion(draft.id, graph("old"));
+    await workflows.create({ projectId, name: "Gone", status: "ARCHIVED" });
+
+    const steps = await workflows.findStepsByProject(projectId);
+    expect(steps.map((s) => [s.id, s.name, s.status])).toEqual([
+      [workflowId, "W", "ACTIVE"],
+      [draft.id, "Draft", "DRAFT"],
+    ]);
+    const eventOf = (nodes: { type: string; data: Record<string, any> }[]) => nodes.find((n) => n.type === "trigger")?.data.event;
+    expect(eventOf(steps[0]!.draft.nodes)).toBe("signed_up");
+    expect(eventOf(steps[0]!.live!.nodes)).toBe("trial_started");
+    expect(steps[0]!.live!.settings).toEqual({ goal: { event: "paid" } });
+    // Back to a draft: nothing runs its last version.
+    expect(steps[1]).toMatchObject({ live: null, draft: { nodes: [], settings: { kind: "lifecycle" } } });
+  });
+
   it("a run stores its version and exit reason", async () => {
     const { workflowId, contactId } = await seed();
     const v = await workflows.publishVersion(workflowId, graph("x"));

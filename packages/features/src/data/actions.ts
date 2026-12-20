@@ -9,6 +9,9 @@ import type {
   DashboardStats,
   EmailDefaults,
   EmailTemplate,
+  EventDefinition,
+  EventDefinitionValues,
+  EventRegistryList,
   FormActionResult,
   MandrillImportReport,
   MandrillTemplateSummary,
@@ -152,6 +155,15 @@ export interface SenloActions {
     ): Promise<
       ActionResult<{ stats: DashboardStats; activity: DashboardActivity[]; events: DashboardEvent[] }>
     >;
+  };
+  events: {
+    /** The workspace's events: described, seen but not described, and Senlo's own. */
+    list(projectId: number): Promise<ActionResult<EventRegistryList>>;
+    create(projectId: number, values: EventDefinitionValues): Promise<FormActionResult<EventDefinition>>;
+    /** Everything but the name, which automations and the user's code refer to. */
+    update(projectId: number, name: string, values: Partial<Omit<EventDefinitionValues, "name">>): Promise<FormActionResult<EventDefinition>>;
+    /** Removes the description; the event is still accepted and automations still use it. */
+    delete(projectId: number, name: string): Promise<ActionResult<void>>;
   };
   workflows: {
     list(projectId: number): Promise<ActionResult<Workflow[]>>;

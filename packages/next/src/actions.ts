@@ -217,6 +217,14 @@ const handlers: HandlerTable<SenloServerActions> = {
     s.dashboard.getData(userId, projectId, { days, eventLimit }),
   ),
 
+  "events.list": read((s, userId, projectId: number) => s.eventRegistry.list(userId, validateId(projectId, "projectId"))),
+  "events.create": form((s, userId, projectId: number, values: unknown) => s.eventRegistry.create(userId, validateId(projectId, "projectId"), values)),
+  "events.update": form((s, userId, projectId: number, name: string, values: unknown) =>
+    s.eventRegistry.update(userId, validateId(projectId, "projectId"), name, values),
+  ),
+  "events.delete": write(async (s, userId, projectId: number, name: string) => {
+    await s.eventRegistry.delete(userId, validateId(projectId, "projectId"), name);
+  }),
   "workflows.list": read((s, userId, projectId: number) => s.workflow.listForProject(userId, projectId)),
   "workflows.create": write((s, userId, projectId: number, name: string) =>
     s.workflow.create(userId, projectId, { name }),
