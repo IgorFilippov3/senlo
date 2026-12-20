@@ -3,13 +3,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { z } from "zod";
-import type { BillingAttributes } from "../../billing-events";
+import type { BillingAttributes, BillingEventType } from "../../billing-events";
 import type { Contact, Integration, IntegrationWebhook } from "../../domain";
 import { QuotaExceededError } from "../../errors";
 import { consoleLogger, logError, type Logger } from "../../logger";
 import type { ContactRepository, IContactEventRepository, IIntegrationRepository } from "../../ports";
 import type { AudienceService } from "../audienceService";
 import type { AutomationService } from "../automationService";
+import type { EventRegistryService } from "../eventRegistryService";
 import { UnusableWebhookError, type BillingUpdate, type IntegrationAdapter, type IntegrationWebhookResult } from "./types";
 
 export interface IntegrationWebhookRepositories {
@@ -39,6 +40,7 @@ export class IntegrationWebhookService {
     private readonly repos: IntegrationWebhookRepositories,
     private readonly audience: Pick<AudienceService, "addContactQuietly">,
     private readonly automation: Pick<AutomationService, "handleEvent">,
+    private readonly registry: Pick<EventRegistryService, "describeIntegrationEvents">,
     private readonly logger: Logger = consoleLogger,
     adapters: readonly IntegrationAdapter[] = INTEGRATION_ADAPTERS,
   ) {
@@ -92,6 +94,8 @@ export class IntegrationWebhookService {
 
       let detail: string | null = null;
       if (update.event) {
+        // Before the event, so that its entry notes when it came.
+        await this.describeEvent(projectId, update.event.name);
         try {
           const { duplicate } = await this.automation.handleEvent({
             projectId,
@@ -122,6 +126,15 @@ export class IntegrationWebhookService {
       });
       await this.note(integration, webhook, { outcome: "failed", detail: TEMPORARY_FAILURE });
       throw error;
+    }
+  }
+
+  /** For the Events page and the builder only: a failure is logged and the event goes on. */
+  private async describeEvent(projectId: number, name: BillingEventType): Promise<void> {
+    try {
+      await this.registry.describeIntegrationEvents(projectId, [name]);
+    } catch (error) {
+      logError(this.logger, "Could not describe an integration event", error, { projectId, event: name });
     }
   }
 

@@ -6,6 +6,7 @@ import { parseApiInput } from "../api-issues";
 import { ApiCreateEventSchema, type ApiValidationResult } from "../api-v1/schemas";
 import { AccessGuard } from "../access";
 import { auditActor, type Caller } from "../caller";
+import { BILLING_EVENT_INFO, type BillingEventType } from "../billing-events";
 import type { EventDefinition, EventField } from "../domain";
 import { AppError, FormValidationError, NotFoundError } from "../errors";
 import {
@@ -167,6 +168,41 @@ export class EventRegistryService {
     if (!definition) throw FormValidationError.field("name", `The event "${input.name}" is already described`);
     await this.audit(caller, "created", definition);
     return definition;
+  }
+
+  /**
+   * Puts events of a connected service into the registry, described, as they
+   * come from it. One that somebody described before, as sent by their own
+   * server, is marked as the service's and keeps what they wrote. No caller:
+   * the service's webhook stands behind it, not a person.
+   */
+  async describeIntegrationEvents(
+    projectId: number,
+    names: readonly BillingEventType[],
+    now: Date = new Date(),
+  ): Promise<void> {
+    for (const name of names) {
+      const { description, fields } = BILLING_EVENT_INFO[name];
+      const existing = await this.repos.eventDefinitions.findByName(projectId, name);
+      if (existing?.source === "integration") continue;
+      if (existing) {
+        await this.repos.eventDefinitions.update(projectId, name, {
+          source: "integration",
+          description: existing.description ?? description,
+          fields: existing.fields.length > 0 ? existing.fields : fields,
+        });
+        continue;
+      }
+      const [seen] = await this.repos.contactEvents.eventActivity(projectId, { names: [name], limit: 1, now });
+      await this.repos.eventDefinitions.create({
+        projectId,
+        name,
+        source: "integration",
+        description,
+        fields,
+        lastSeenAt: seen?.lastSeenAt ?? null,
+      });
+    }
   }
 
   async update(caller: Caller, projectId: number, name: string, rawInput: unknown): Promise<EventDefinition> {
