@@ -8,7 +8,7 @@
  * reads the event log.
  */
 
-import type { WorkflowGraphSnapshot, WorkflowSettings } from "./domain";
+import type { EventFieldType, WorkflowGraphSnapshot, WorkflowSettings } from "./domain";
 import { isSystemEvent } from "./workflow-events";
 import { automationEventNames } from "./workflow-warnings";
 
@@ -44,9 +44,22 @@ export function automationEvents(graph: WorkflowGraphSnapshot, settings: Workflo
   return [...uses].map(([name, roles]) => ({ name, system: isSystemEvent(name), roles: [...roles] }));
 }
 
+/** What an example event is written from. `types`: the fields' described types; one without a type is guessed from its name. */
+export interface EventExample {
+  name: string;
+  fields: readonly string[];
+  types?: Readonly<Record<string, EventFieldType>>;
+}
+
 /** A value that looks like the field, so the example reads as a real event. */
-function sampleValue(field: string): unknown {
+function sampleValue(field: string, type?: EventFieldType): unknown {
   if (field === "tags") return ["vip"];
+  if (type === "number") return 10;
+  if (type === "boolean") return true;
+  if (type === "date") return "2027-01-15T09:00:00Z";
+  if (type === "array") return [`<${field}>`];
+  if (type === "object") return {};
+  if (type === "string") return /(url|link)$/i.test(field) ? "https://example.com" : `<${field}>`;
   if (/(_at|At|date|Date)$/.test(field)) return "2027-01-15T09:00:00Z";
   if (/(url|link)$/i.test(field)) return "https://example.com";
   if (/(amount|total|price|count|quantity|days)$/i.test(field)) return 10;
@@ -54,12 +67,12 @@ function sampleValue(field: string): unknown {
 }
 
 /** The request body of an example event. */
-export function eventExampleBody(event: Pick<AutomationEventInfo, "name" | "fields">): Record<string, unknown> {
+export function eventExampleBody(event: EventExample): Record<string, unknown> {
   const fields = event.name === "tag_added" && !event.fields.includes("tags") ? ["tags", ...event.fields] : event.fields;
   return {
     event: event.name,
     email: "user@example.com",
-    ...(fields.length ? { payload: Object.fromEntries(fields.map((f) => [f, sampleValue(f)])) } : {}),
+    ...(fields.length ? { payload: Object.fromEntries(fields.map((f) => [f, sampleValue(f, event.types && Object.hasOwn(event.types, f) ? event.types[f] : undefined)])) } : {}),
   };
 }
 
@@ -69,7 +82,7 @@ export type EventSnippetLanguage = "curl" | "node";
 export function eventSnippet(
   language: EventSnippetLanguage,
   endpoint: string,
-  event: Pick<AutomationEventInfo, "name" | "fields">,
+  event: EventExample,
 ): string {
   const body = JSON.stringify(eventExampleBody(event), null, 2);
   if (language === "curl") {

@@ -27,6 +27,8 @@ export interface SenloPaths {
   automations(workspaceId: number): string;
   automation(workspaceId: number, workflowId: number): string;
   newAutomation(workspaceId: number): string;
+  /** The events the workspace gets and what they mean. */
+  events(workspaceId: number): string;
   audience(workspaceId: number): string;
   /** Workspace settings (name, providers). */
   settings(workspaceId: number): string;
@@ -57,6 +59,7 @@ export const defaultSenloPaths: SenloPaths = {
   automations: (id) => `${ws(id)}/automations`,
   automation: (id, workflowId) => `${ws(id)}/automations/${workflowId}`,
   newAutomation: (id) => `${ws(id)}/automations/new`,
+  events: (id) => `${ws(id)}/events`,
   audience: (id) => `${ws(id)}/audience`,
   settings: (id) => `${ws(id)}/settings/general`,
   apiKeys: (id) => `${ws(id)}/settings/keys`,

@@ -5,7 +5,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ForbiddenError, NotFoundError, UnauthorizedError } from "@senlo/core";
 import type { SenloHost } from "../host";
-import { loadEditorPage, loadTriggerPage, loadWorkflowPage } from "../loaders";
+import { loadEditorPage, loadEventsPage, loadTriggerPage, loadWorkflowPage } from "../loaders";
 
 const { NotFoundSignal } = vi.hoisted(() => ({ NotFoundSignal: class NotFoundSignal extends Error {} }));
 vi.mock("next/navigation", () => ({
@@ -194,6 +194,14 @@ describe("loadTriggerPage", () => {
     await expect(
       loadTriggerPage(fakeHost({ campaign: { getDetails: vi.fn() } }), page("x")),
     ).rejects.toBeInstanceOf(NotFoundSignal);
+  });
+});
+
+describe("loadEventsPage", () => {
+  it("gives the address events are sent to, and is a 404 for a bad workspace id", async () => {
+    const page = (id: string) => ({ params: Promise.resolve({ id }) });
+    expect(await loadEventsPage(fakeHost({}), page("7"))).toEqual({ eventsEndpoint: "https://app.example/api/events" });
+    await expect(loadEventsPage(fakeHost({}), page("x"))).rejects.toBeInstanceOf(NotFoundSignal);
   });
 });
 

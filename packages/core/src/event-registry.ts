@@ -29,17 +29,21 @@ export interface EventUse {
   roles: AutomationEventRole[];
 }
 
-/** `described`: in the registry; `discovered`: it came, nobody described it; `system`: one of Senlo's own. */
-export type RegistryEventKind = "described" | "discovered" | "system";
+/**
+ * `described`: in the registry; `discovered`: it came, nobody described it;
+ * `expected`: an automation uses it, but it is not described and the log has
+ * none; `system`: one of Senlo's own.
+ */
+export type RegistryEventKind = "described" | "discovered" | "expected" | "system";
 
 export interface RegistryEvent {
   name: string;
   kind: RegistryEventKind;
-  /** Null for Senlo's own events. A discovered one is `server`: nothing else is accepted without a description. */
+  /** Null for Senlo's own events. One nobody described is `server`: nothing else is accepted without a description. */
   source: EventSource | null;
   description: string | null;
   fields: EventField[];
-  /** Null: never came, or a discovered or system event older than the event log. */
+  /** Null: never came, or came before the event log begins and is not described. */
   lastSeenAt: Date | null;
   /** Null when the log is kept for fewer days than that, so the count would be wrong. */
   last7Days: number | null;
@@ -118,11 +122,19 @@ export function registryEvents(input: {
   };
 
   const described = new Set(definitions.map((d) => d.name));
+  const undescribed = (): Pick<RegistryEvent, "source" | "description" | "fields"> => ({
+    source: "server",
+    description: null,
+    fields: [],
+  });
   const custom = [
     ...definitions.map((d) => event(d.name, "described", d, d.lastSeenAt)),
     ...activity
       .filter((a) => !described.has(a.name) && !isSystemEvent(a.name))
-      .map((a) => event(a.name, "discovered", { source: "server", description: null, fields: [] })),
+      .map((a) => event(a.name, "discovered", undescribed())),
+    ...[...uses.keys()]
+      .filter((name) => !described.has(name) && !activityOf.has(name) && !isSystemEvent(name))
+      .map((name) => event(name, "expected", undescribed())),
   ].sort(
     (a, b) => (b.lastSeenAt?.getTime() ?? -1) - (a.lastSeenAt?.getTime() ?? -1) || a.name.localeCompare(b.name),
   );

@@ -42,6 +42,10 @@ export const queryKeys = {
     data: (projectId: number, days: number, eventLimit: number) =>
       [...queryKeys.dashboard.all, projectId, days, eventLimit] as const,
   },
+  events: {
+    all: ["events"] as const,
+    byProject: (projectId: number) => [...queryKeys.events.all, "project", projectId] as const,
+  },
   workflows: {
     all: ["workflows"] as const,
     lists: () => [...queryKeys.workflows.all, "list"] as const,

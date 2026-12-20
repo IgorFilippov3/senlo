@@ -50,6 +50,22 @@ describe("eventSnippet", () => {
     expect(eventExampleBody({ name: "tag_added", fields: [] })).toMatchObject({ payload: { tags: ["vip"] } });
   });
 
+  it("gives a described field a value of its type, whatever its name suggests", () => {
+    const body = eventExampleBody({
+      name: "paid",
+      fields: ["amount", "trial", "ends", "items", "extra", "total"],
+      types: { amount: "string", trial: "boolean", ends: "date", items: "array", extra: "object" },
+    });
+    expect(body.payload).toEqual({
+      amount: "<amount>",
+      trial: true,
+      ends: "2027-01-15T09:00:00Z",
+      items: ["<items>"],
+      extra: {},
+      total: 10,
+    });
+  });
+
   it("keeps a quote in a field name inside the shell string", () => {
     expect(eventSnippet("curl", ENDPOINT, { name: "x", fields: ["user's plan"] })).toContain(`user'\\''s plan`);
   });

@@ -6,3 +6,5 @@ export * from "./Loading";
 export * from "./Skeletons";
 export * from "./dialogs";
 export * from "./ConfirmDialog";
+export * from "./CodeTabs";
+export * from "./timeAgo";

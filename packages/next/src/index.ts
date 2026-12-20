@@ -47,6 +47,7 @@ export {
 export {
   loadEditorPage,
   loadTriggerPage,
+  loadEventsPage,
   loadWorkflowPage,
   type EditorPageData,
   type EditorPageProps,
