@@ -1,0 +1,163 @@
+// SPDX-FileCopyrightText: 2026 Igor Filippov <https://github.com/IgorFilippov3>
+//
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+/**
+ * The events a connected billing service sends, under the same names and with
+ * the same payload whichever service it is: an automation built on Stripe
+ * works on Paddle. The automation templates use these names. Pure, shared
+ * with the browser.
+ */
+
+import type { EventField, EventFieldType, IntegrationProvider } from "./domain";
+
+export const BILLING_EVENT_TYPES = [
+  "trial_started",
+  "trial_ending",
+  "subscription_started",
+  "subscription_updated",
+  "subscription_canceled",
+  "payment_succeeded",
+  "payment_failed",
+  "refund_issued",
+] as const;
+export type BillingEventType = (typeof BILLING_EVENT_TYPES)[number];
+
+export type BillingInterval = "day" | "week" | "month" | "year";
+
+/**
+ * In the payload of every billing event. What the service did not say is
+ * null, never left out, so a filter or a merge tag finds the same fields.
+ */
+export interface BillingPayload {
+  /** In the currency's main unit: 29, not 2900 (`billingMoney`). */
+  amount: number | null;
+  /** ISO 4217, uppercase. */
+  currency: string | null;
+  /** The name a customer knows, not an id. */
+  plan: string | null;
+  /** Null for a payment that is not for a subscription. */
+  interval: BillingInterval | null;
+  /** 3 with `month`: every three months. */
+  interval_count: number | null;
+  provider: IntegrationProvider;
+}
+
+/** What some events carry on top. Dates are ISO 8601 in UTC. */
+interface BillingPayloadExtras {
+  trial_started: { trial_ends_at: string | null };
+  trial_ending: { trial_ends_at: string | null };
+  subscription_started: unknown;
+  subscription_updated: { previous_plan: string | null; previous_amount: number | null };
+  subscription_canceled: { reason: string | null };
+  payment_succeeded: unknown;
+  payment_failed: { update_url: string | null };
+  refund_issued: unknown;
+}
+
+export type BillingPayloadOf<T extends BillingEventType> = BillingPayload & BillingPayloadExtras[T];
+
+/** What a service's adapter makes of a webhook: a name with the payload that goes with it. */
+export type BillingEvent = { [T in BillingEventType]: { name: T; payload: BillingPayloadOf<T> } }[BillingEventType];
+
+type FieldsOf<T extends BillingEventType> = Record<keyof BillingPayloadOf<T>, { type: EventFieldType; description: string }>;
+
+/** `amount` means another thing in each kind of event, so each says which. */
+const common = (amount: string): FieldsOf<"subscription_started"> => ({
+  amount: { type: "number", description: `${amount}, such as 29 for $29.00` },
+  currency: { type: "string", description: "Currency code, such as USD" },
+  plan: { type: "string", description: "The plan's name" },
+  interval: { type: "string", description: "Billing period: day, week, month or year" },
+  interval_count: { type: "number", description: "How many of those periods between payments: 3 with month is quarterly" },
+  provider: { type: "string", description: "The service it came from: stripe or paddle" },
+});
+
+const PRICE = "The subscription's price per billing period";
+const TRIAL_ENDS_AT = { type: "date", description: "When the trial ends" } as const;
+
+/** Keyed by payload field, so a field added to the payload does not compile until it is described. */
+const INFO: { [T in BillingEventType]: { description: string; fields: FieldsOf<T> } } = {
+  trial_started: {
+    description: "A customer started a trial of a subscription.",
+    fields: { ...common(PRICE), trial_ends_at: TRIAL_ENDS_AT },
+  },
+  trial_ending: {
+    description: "A customer's trial ends in a few days.",
+    fields: { ...common(PRICE), trial_ends_at: TRIAL_ENDS_AT },
+  },
+  subscription_started: {
+    description: "A subscription became active: bought right away, or after its trial.",
+    fields: common(PRICE),
+  },
+  subscription_updated: {
+    description: "A customer's subscription changed its plan or price.",
+    fields: {
+      ...common("The new price per billing period"),
+      previous_plan: { type: "string", description: "The plan's name before the change" },
+      previous_amount: { type: "number", description: "The price before the change" },
+    },
+  },
+  subscription_canceled: {
+    description: "A subscription ended.",
+    fields: {
+      ...common(PRICE),
+      reason: { type: "string", description: "Why the customer left, when the service asked, such as too_expensive" },
+    },
+  },
+  payment_succeeded: {
+    description: "A customer's payment went through, the first one or a renewal.",
+    fields: common("What was paid"),
+  },
+  payment_failed: {
+    description: "A customer's payment was declined.",
+    fields: {
+      ...common("What was due"),
+      update_url: { type: "string", description: "The page where the customer can pay or change the card" },
+    },
+  },
+  refund_issued: {
+    description: "Money was returned to a customer, all of a payment or a part.",
+    fields: common("What was returned"),
+  },
+};
+
+/** What each event means and carries, in the shape of the event registry. */
+export const BILLING_EVENT_INFO = Object.fromEntries(
+  BILLING_EVENT_TYPES.map((name) => [
+    name,
+    {
+      description: INFO[name].description,
+      fields: Object.entries(INFO[name].fields).map(([field, about]): EventField => ({ name: field, ...about })),
+    },
+  ]),
+) as Record<BillingEventType, { description: string; fields: EventField[] }>;
+
+/**
+ * Currencies whose amounts have other than two decimals in the APIs of Stripe
+ * and Paddle. Not ISO 4217: Stripe takes ISK and UGX with two decimals.
+ */
+const DECIMALS: Readonly<Record<string, number>> = {
+  ...Object.fromEntries(
+    ["BIF", "CLP", "DJF", "GNF", "JPY", "KMF", "KRW", "MGA", "PYG", "RWF", "VND", "VUV", "XAF", "XOF", "XPF"].map((c) => [c, 0]),
+  ),
+  ...Object.fromEntries(["BHD", "JOD", "KWD", "OMR", "TND"].map((c) => [c, 3])),
+};
+
+/** Decimals of a currency as the services count them. */
+export function currencyDecimals(currency: string): number {
+  return DECIMALS[currency.toUpperCase()] ?? 2;
+}
+
+/**
+ * An amount as a billing service sends it, in the smallest unit (a number
+ * from Stripe, a string from Paddle), as the payload carries it. No amount
+ * without its currency: how to divide it would be a guess.
+ */
+export function billingMoney(
+  minor: number | string | null | undefined,
+  currency: string | null | undefined,
+): Pick<BillingPayload, "amount" | "currency"> {
+  const code = currency?.trim().toUpperCase() || null;
+  const value = typeof minor === "string" ? (minor.trim() === "" ? NaN : Number(minor)) : (minor ?? NaN);
+  return { amount: code && Number.isFinite(value) ? value / 10 ** currencyDecimals(code) : null, currency: code };
+}
