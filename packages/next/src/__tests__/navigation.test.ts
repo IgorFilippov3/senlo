@@ -28,6 +28,7 @@ describe("defaultSenloPaths", () => {
     expect(p.trigger(4, 9)).toBe("/workspace/4/triggers/9");
     expect(p.newTrigger(4)).toBe("/workspace/4/triggers/new");
     expect(p.automation(4, 2)).toBe("/workspace/4/automations/2");
+    expect(p.events(4)).toBe("/workspace/4/events");
     expect(p.settings(4)).toBe("/workspace/4/settings/general");
     expect(p.apiKeys(4)).toBe("/workspace/4/settings/keys");
     expect(p.editor(12)).toBe("/editor/12");
@@ -59,6 +60,7 @@ describe("nav items", () => {
 
     expect(active("/workspace/5/dashboard")).toEqual(["Dashboard"]);
     expect(active("/workspace/5/triggers/9")).toEqual(["Triggers"]);
+    expect(active("/workspace/5/events")).toEqual(["Events"]);
     expect(active("/workspace/5/settings/general")).toEqual(["Settings"]);
     expect(active("/workspace/5/settings/keys")).toEqual(["API Keys"]);
   });

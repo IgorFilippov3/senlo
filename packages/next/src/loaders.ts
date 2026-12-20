@@ -4,7 +4,7 @@
 
 import { notFound } from "next/navigation";
 import { ForbiddenError, NotFoundError, UnauthorizedError, providersOfChannel, sendingSetupOf } from "@senlo/core";
-import type { TriggerDetailsScreenProps } from "@senlo/features";
+import type { EventsScreenProps, TriggerDetailsScreenProps } from "@senlo/features";
 import type { WorkflowEditorScreenProps } from "@senlo/features/workflow-editor";
 import type { EditorScreenProps } from "./editor-screen";
 import type { SenloHost } from "./host";
@@ -151,4 +151,11 @@ export async function loadWorkflowPage(
       ...(tab ? { initialTab: tab as NonNullable<WorkflowEditorScreenProps["initialTab"]> } : {}),
     };
   });
+}
+
+/** The Events page. The screen reads the events itself; only the address apps send to comes from the server's config. */
+export async function loadEventsPage(host: SenloHost, page: { params: Promise<{ id: string }> }): Promise<EventsScreenProps> {
+  // Reading the params keeps the page dynamic, so the address is the running server's and not the build's.
+  pageId((await page.params).id);
+  return { eventsEndpoint: `${host.getConfig().appUrl}/api/events` };
 }

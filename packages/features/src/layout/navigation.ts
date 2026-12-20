@@ -1,5 +1,6 @@
 import type React from "react";
 import {
+  Activity,
   Cloud,
   FileCode,
   Folder,
@@ -64,6 +65,7 @@ export function workspaceNavItems(workspaceId: number, paths: SenloPaths = defau
     { href: paths.templates(workspaceId), label: "Templates", icon: Folder },
     { href: paths.triggers(workspaceId), label: "Triggers", icon: Zap },
     { href: paths.automations(workspaceId), label: "Automations", icon: GitBranch },
+    { href: paths.events(workspaceId), label: "Events", icon: Activity },
     { href: paths.audience(workspaceId), label: "Audience", icon: Users },
     {
       href: settings,

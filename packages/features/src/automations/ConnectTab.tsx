@@ -13,7 +13,8 @@ import {
   type WorkflowStatus,
 } from "@senlo/core";
 import { Button, Card, Dialog } from "@senlo/ui";
-import { Check, Copy } from "lucide-react";
+import { CodeTabs } from "../shared/CodeTabs";
+import { timeAgo } from "../shared/timeAgo";
 
 const ROLE_TEXT: Record<AutomationEventRole, string> = {
   trigger: "Starts the automation",
@@ -21,15 +22,6 @@ const ROLE_TEXT: Record<AutomationEventRole, string> = {
   goal: "The goal: ends the run",
   history: "A step checks if it happened",
 };
-
-/** "just now", "5 minutes ago", "3 days ago". */
-export function timeAgo(at: Date | string, now: Date = new Date()): string {
-  const minutes = Math.floor((now.getTime() - new Date(at).getTime()) / 60_000);
-  if (minutes < 1) return "just now";
-  const [n, unit] =
-    minutes < 60 ? [minutes, "minute"] : minutes < 1440 ? [Math.floor(minutes / 60), "hour"] : [Math.floor(minutes / 1440), "day"];
-  return `${n} ${unit}${n === 1 ? "" : "s"} ago`;
-}
 
 export const triggerEventOf = (events: readonly AutomationEventInfo[] | undefined) =>
   events?.find((e) => e.roles.includes("trigger"));
@@ -45,13 +37,6 @@ export function isWaitingForFirstEvent(status: WorkflowStatus, events: readonly 
   return status === "ACTIVE" && !!trigger && !trigger.system && trigger.lastSeenAt === null && runsStarted === 0;
 }
 
-type CodeView = "curl" | "node" | "prompt";
-const VIEWS: { id: CodeView; label: string }[] = [
-  { id: "curl", label: "curl" },
-  { id: "node", label: "Node" },
-  { id: "prompt", label: "Prompt for an AI agent" },
-];
-
 /** One event's request in curl or Node, or a prompt that connects every event, with a copy button. */
 function ConnectCode({
   automationName,
@@ -64,46 +49,14 @@ function ConnectCode({
   event: AutomationEventInfo;
   events: readonly AutomationEventInfo[];
 }) {
-  const [view, setView] = useState<CodeView>("curl");
-  const [copied, setCopied] = useState<string | null>(null);
-  const code = view === "prompt" ? connectPrompt(automationName, endpoint, events) : eventSnippet(view, endpoint, event);
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopied(code);
-    } catch {
-      // Clipboard refused (permissions): the code is on screen to copy by hand.
-    }
-  };
-
   return (
-    <div className="space-y-3 min-w-0">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-1.5">
-          {VIEWS.map((v) => (
-            <button
-              key={v.id}
-              type="button"
-              aria-pressed={view === v.id}
-              onClick={() => setView(v.id)}
-              className={`h-9 rounded-lg border px-3 text-sm font-medium ${
-                view === v.id ? "border-zinc-400 bg-zinc-100 text-zinc-900" : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300"
-              }`}
-            >
-              {v.label}
-            </button>
-          ))}
-        </div>
-        <Button size="sm" onClick={() => void copy()}>
-          {copied === code ? <Check size={14} className="mr-1.5" /> : <Copy size={14} className="mr-1.5" />}
-          {copied === code ? "Copied" : "Copy"}
-        </Button>
-      </div>
-      <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-zinc-900 p-4 font-mono text-xs leading-relaxed text-zinc-100">
-        {code}
-      </pre>
-    </div>
+    <CodeTabs
+      views={[
+        { id: "curl", label: "curl", code: eventSnippet("curl", endpoint, event) },
+        { id: "node", label: "Node", code: eventSnippet("node", endpoint, event) },
+        { id: "prompt", label: "Prompt for an AI agent", code: connectPrompt(automationName, endpoint, events) },
+      ]}
+    />
   );
 }
 

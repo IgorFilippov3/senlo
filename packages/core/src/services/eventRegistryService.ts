@@ -105,17 +105,18 @@ export class EventRegistryService {
       this.repos.workflows.findStepsByProject(projectId),
       this.hooks.logRetentionDays(projectId),
     ]);
-    // The log has more names than were read: the listed events among them are asked for by name.
+    const uses = eventUses(workflows);
+    // The log has more names than were read: the events known from elsewhere are asked for by name.
     const read = new Set(latest.map((a) => a.name));
     const missing =
       latest.length < REGISTRY_LOG_LIMIT
         ? []
-        : [...SYSTEM_EVENT_TYPES, ...definitions.map((d) => d.name)].filter((name) => !read.has(name));
+        : [...new Set([...SYSTEM_EVENT_TYPES, ...definitions.map((d) => d.name), ...uses.keys()])].filter((name) => !read.has(name));
     const rest = missing.length
       ? await this.repos.contactEvents.eventActivity(projectId, { names: missing, limit: missing.length, now })
       : [];
     return {
-      events: registryEvents({ definitions, activity: [...latest, ...rest], uses: eventUses(workflows), retentionDays }),
+      events: registryEvents({ definitions, activity: [...latest, ...rest], uses, retentionDays }),
       retentionDays,
     };
   }

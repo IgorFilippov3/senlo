@@ -130,6 +130,18 @@ describe("EventRegistryService.list", () => {
     expect(usedBy("activated")).toEqual([[5, ["wait"]]]);
   });
 
+  it("lists an event an automation waits for before it ever came, and not twice once it has", async () => {
+    const workflows: WorkflowSteps[] = [
+      { id: 5, name: "Onboarding", status: "DRAFT", live: null, draft: steps("signed_up", { settings: { goal: { event: "contact_added" } } }) },
+    ];
+    const before = await setup({ workflows }).service.list("alice", 1, NOW);
+    expect(before.events.filter((e) => e.kind === "expected")).toEqual([
+      expect.objectContaining({ name: "signed_up", source: "server", lastSeenAt: null, usedBy: [expect.objectContaining({ workflowId: 5 })] }),
+    ]);
+    const after = await setup({ workflows, activity: [came("signed_up", 1)] }).service.list("alice", 1, NOW);
+    expect(after.events.filter((e) => e.name === "signed_up").map((e) => e.kind)).toEqual(["discovered"]);
+  });
+
   it("asks for a described event by name when the log has more names than were read", async () => {
     const noise = Array.from({ length: REGISTRY_LOG_LIMIT }, (_, i) => came(`made_up_${i}`, 0));
     const { service, contactEvents } = setup({ definitions: [definition("paid")], activity: [...noise, came("paid", 9, 0, 3)] });
