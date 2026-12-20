@@ -36,6 +36,7 @@ function setup(flows: Flow[], { meta = {} as Record<string, unknown> } = {}) {
       return e;
     }),
     existsSince: vi.fn(async () => false),
+    forget: vi.fn(async () => {}),
     listSince: vi.fn(async (contactId: number, name: string, since: Date) =>
       log.filter((e) => e.contactId === contactId && e.name === name && e.createdAt >= since).reverse(),
     ),

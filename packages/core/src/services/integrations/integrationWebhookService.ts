@@ -1,0 +1,181 @@
+// SPDX-FileCopyrightText: 2026 Igor Filippov <https://github.com/IgorFilippov3>
+//
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { z } from "zod";
+import type { BillingAttributes } from "../../billing-events";
+import type { Contact, Integration, IntegrationWebhook } from "../../domain";
+import { QuotaExceededError } from "../../errors";
+import { consoleLogger, logError, type Logger } from "../../logger";
+import type { ContactRepository, IContactEventRepository, IIntegrationRepository } from "../../ports";
+import type { AudienceService } from "../audienceService";
+import type { AutomationService } from "../automationService";
+import { UnusableWebhookError, type BillingUpdate, type IntegrationAdapter, type IntegrationWebhookResult } from "./types";
+
+export interface IntegrationWebhookRepositories {
+  integrations: Pick<IIntegrationRepository, "findById" | "update" | "recordWebhook">;
+  contacts: Pick<ContactRepository, "findByEmailAnyCase" | "update" | "mergeAttributes">;
+  contactEvents: Pick<IContactEventRepository, "findByIdempotencyKey">;
+}
+
+/** The services Senlo can read webhooks of. */
+export const INTEGRATION_ADAPTERS: readonly IntegrationAdapter[] = [];
+
+const EmailSchema = z.string().trim().toLowerCase().email();
+
+/** Shown in the webhook log; what exactly went wrong is in the server's log. */
+const TEMPORARY_FAILURE = "Senlo could not process it. The service will send it again.";
+
+/**
+ * Turns the webhooks of connected services into events: checks the
+ * signature, finds or creates the contact by email, updates their billing
+ * attributes and passes the event on the way `POST /api/events` does. What
+ * each service's format implies lives in its adapter.
+ */
+export class IntegrationWebhookService {
+  private readonly adapters: ReadonlyMap<string, IntegrationAdapter>;
+
+  constructor(
+    private readonly repos: IntegrationWebhookRepositories,
+    private readonly audience: Pick<AudienceService, "addContactQuietly">,
+    private readonly automation: Pick<AutomationService, "handleEvent">,
+    private readonly logger: Logger = consoleLogger,
+    adapters: readonly IntegrationAdapter[] = INTEGRATION_ADAPTERS,
+  ) {
+    this.adapters = new Map(adapters.map((a) => [a.provider, a]));
+  }
+
+  /**
+   * One webhook, as received. Throws when it could not be processed for now:
+   * the route answers 500 and the service sends it again.
+   */
+  async handle(
+    provider: string,
+    integrationId: number,
+    rawBody: string,
+    headers: Record<string, string>,
+  ): Promise<IntegrationWebhookResult> {
+    const adapter = this.adapters.get(provider);
+    const integration = adapter ? await this.repos.integrations.findById(integrationId) : null;
+    if (!adapter || !integration || integration.provider !== provider) return { status: "rejected", reason: "not_found" };
+    if (integration.configUnreadable) {
+      this.logger.error("Integration config cannot be decrypted", { integrationId, provider });
+      return { status: "rejected", reason: "secret_not_configured" };
+    }
+
+    // Anyone can post here: until the signature holds, nothing is written, not even to the log.
+    const lowered = Object.fromEntries(Object.entries(headers).map(([name, value]) => [name.toLowerCase(), value]));
+    if (!(await adapter.verify({ rawBody, headers: lowered }, integration.config))) {
+      this.logger.warn("Integration webhook with a wrong signature", { integrationId, provider });
+      return { status: "rejected", reason: "invalid_signature" };
+    }
+    const body = parseJson(rawBody);
+    const webhook = adapter.identify(body);
+    if (!webhook) return { status: "rejected", reason: "invalid_payload" };
+
+    const { projectId } = integration;
+    // Prefixed: the project's own keys (`POST /api/events`) share the namespace.
+    const idempotencyKey = `${integration.provider}:${webhook.id}`;
+    if (await this.repos.contactEvents.findByIdempotencyKey(projectId, idempotencyKey)) return { status: "duplicate" };
+
+    try {
+      const update = await adapter.read(body, integration.config);
+      const attributes = definedOnly(update?.attributes);
+      if (!update || (!update.event && !attributes)) {
+        await this.note(integration, webhook, { outcome: "ignored" });
+        return { status: "ignored" };
+      }
+
+      const contact = await this.contactFor(projectId, update.customer);
+      // Before the event, so that the automations it starts read the new state.
+      if (attributes) await this.repos.contacts.mergeAttributes(contact.id, attributes);
+
+      let detail: string | null = null;
+      if (update.event) {
+        try {
+          const { duplicate } = await this.automation.handleEvent({
+            projectId,
+            contactId: contact.id,
+            name: update.event.name,
+            payload: { ...update.event.payload },
+            idempotencyKey,
+          });
+          if (duplicate) return { status: "duplicate" };
+        } catch (error) {
+          // The event is stored; sending it again would not raise the plan's limit.
+          if (!(error instanceof QuotaExceededError)) throw error;
+          detail = error.message;
+        }
+      }
+      await this.note(integration, webhook, { outcome: "processed", event: update.event?.name ?? null, detail });
+      return { status: "processed" };
+    } catch (error) {
+      if (error instanceof UnusableWebhookError || error instanceof QuotaExceededError) {
+        await this.note(integration, webhook, { outcome: "failed", detail: error.message });
+        return { status: "failed" };
+      }
+      logError(this.logger, "Error processing integration webhook", error, {
+        integrationId,
+        provider,
+        webhookId: webhook.id,
+        type: webhook.type,
+      });
+      await this.note(integration, webhook, { outcome: "failed", detail: TEMPORARY_FAILURE });
+      throw error;
+    }
+  }
+
+  private async contactFor(projectId: number, customer: BillingUpdate["customer"]): Promise<Contact> {
+    const parsed = EmailSchema.safeParse(customer.email ?? "");
+    if (!parsed.success) {
+      throw new UnusableWebhookError(
+        customer.email?.trim() ? "The customer's email address is not valid." : "The customer has no email address.",
+      );
+    }
+    const name = customer.name?.trim() || null;
+    const known = await this.repos.contacts.findByEmailAnyCase(projectId, parsed.data);
+    if (!known) return this.audience.addContactQuietly({ projectId, email: parsed.data, name });
+    // The app's own name for the contact is kept.
+    if (name && !known.name) return (await this.repos.contacts.update(known.id, { name })) ?? known;
+    return known;
+  }
+
+  /** The webhook log and the integration's state. The webhook is dealt with by now, so a failure here is only logged. */
+  private async note(
+    integration: Integration,
+    webhook: { id: string; type: string },
+    result: Pick<IntegrationWebhook, "outcome"> & Partial<Pick<IntegrationWebhook, "event" | "detail">>,
+  ): Promise<void> {
+    const state: Parameters<IIntegrationRepository["update"]>[1] = { lastEventAt: new Date() };
+    if (result.outcome === "failed") Object.assign(state, { status: "error", lastError: result.detail });
+    // One that Senlo has no use for proves the connection, but does not undo an error.
+    else if (result.outcome === "processed" || integration.status === "pending") {
+      Object.assign(state, { status: "active", lastError: null });
+    }
+    try {
+      await this.repos.integrations.recordWebhook({
+        integrationId: integration.id,
+        externalId: webhook.id,
+        type: webhook.type,
+        ...result,
+      });
+      await this.repos.integrations.update(integration.id, state);
+    } catch (error) {
+      logError(this.logger, "Could not log an integration webhook", error, { integrationId: integration.id });
+    }
+  }
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+/** Without what the adapter left undefined; null when nothing is left. */
+function definedOnly(attributes: Partial<BillingAttributes> | undefined): Record<string, unknown> | null {
+  const entries = Object.entries(attributes ?? {}).filter(([, value]) => value !== undefined);
+  return entries.length > 0 ? Object.fromEntries(entries) : null;
+}
