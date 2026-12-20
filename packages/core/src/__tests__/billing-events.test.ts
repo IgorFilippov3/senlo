@@ -15,7 +15,7 @@ describe("billing events", () => {
     const { description, fields } = BILLING_EVENT_INFO[name];
     expect(CreateEventDefinitionSchema.parse({ name, description, fields })).toMatchObject({ name, description, fields });
     expect(fieldNames(name)).toEqual(
-      expect.arrayContaining(["amount", "currency", "plan", "interval", "interval_count", "provider"]),
+      expect.arrayContaining(["amount", "amount_formatted", "currency", "plan", "interval", "interval_count", "provider"]),
     );
   });
 
@@ -36,27 +36,36 @@ describe("billing events", () => {
 
 describe("billingMoney", () => {
   it("turns the smallest unit into the main one", () => {
-    expect(billingMoney(2900, "usd")).toEqual({ amount: 29, currency: "USD" });
-    expect(billingMoney(2999, "EUR")).toEqual({ amount: 29.99, currency: "EUR" });
+    expect(billingMoney(2900, "usd")).toEqual({ amount: 29, amount_formatted: "$29.00", currency: "USD" });
+    expect(billingMoney(2999, "EUR")).toEqual({ amount: 29.99, amount_formatted: "€29.99", currency: "EUR" });
     // Paddle sends strings.
-    expect(billingMoney("1050", "USD")).toEqual({ amount: 10.5, currency: "USD" });
-    expect(billingMoney(0, "USD")).toEqual({ amount: 0, currency: "USD" });
+    expect(billingMoney("1050", "USD")).toEqual({ amount: 10.5, amount_formatted: "$10.50", currency: "USD" });
+    expect(billingMoney(0, "USD")).toEqual({ amount: 0, amount_formatted: "$0.00", currency: "USD" });
   });
 
   it("knows the currencies that do not have two decimals", () => {
-    expect(billingMoney(500, "jpy")).toEqual({ amount: 500, currency: "JPY" });
-    expect(billingMoney("1000", "CLP")).toEqual({ amount: 1000, currency: "CLP" });
-    expect(billingMoney(5120, "kwd")).toEqual({ amount: 5.12, currency: "KWD" });
+    expect(billingMoney(500, "jpy")).toEqual({ amount: 500, amount_formatted: "¥500", currency: "JPY" });
+    expect(billingMoney("1000", "CLP")).toMatchObject({ amount: 1000, currency: "CLP" });
+    expect(billingMoney(5120, "kwd")).toMatchObject({ amount: 5.12, currency: "KWD" });
     // No decimals in life, two in Stripe's API.
-    expect(billingMoney(500, "isk")).toEqual({ amount: 5, currency: "ISK" });
-    expect(billingMoney(500, "ugx")).toEqual({ amount: 5, currency: "UGX" });
+    expect(billingMoney(500, "isk")).toMatchObject({ amount: 5, currency: "ISK" });
+    expect(billingMoney(500, "ugx")).toMatchObject({ amount: 5, currency: "UGX" });
+  });
+
+  it("writes the amount for an email, with the code where the currency has no sign of its own", () => {
+    const formatted = (minor: number, currency: string) => billingMoney(minor, currency).amount_formatted?.replace(/\u00a0/g, " ");
+    expect(formatted(2950, "usd")).toBe("$29.50");
+    expect(formatted(123456, "usd")).toBe("$1,234.56");
+    expect(formatted(2950, "uah")).toBe("UAH 29.50");
+    expect(formatted(500, "isk")).toBe("ISK 5");
+    expect(formatted(2950, "nonsense")).toBe("29.5 NONSENSE");
   });
 
   it("gives null rather than a wrong amount", () => {
-    expect(billingMoney(null, "USD")).toEqual({ amount: null, currency: "USD" });
-    expect(billingMoney("", "USD")).toEqual({ amount: null, currency: "USD" });
-    expect(billingMoney("abc", "USD")).toEqual({ amount: null, currency: "USD" });
-    expect(billingMoney(2900, null)).toEqual({ amount: null, currency: null });
+    expect(billingMoney(null, "USD")).toEqual({ amount: null, amount_formatted: null, currency: "USD" });
+    expect(billingMoney("", "USD")).toEqual({ amount: null, amount_formatted: null, currency: "USD" });
+    expect(billingMoney("abc", "USD")).toEqual({ amount: null, amount_formatted: null, currency: "USD" });
+    expect(billingMoney(2900, null)).toEqual({ amount: null, amount_formatted: null, currency: null });
   });
 });
 

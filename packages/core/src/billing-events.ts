@@ -32,6 +32,8 @@ export type BillingInterval = "day" | "week" | "month" | "year";
 export interface BillingPayload {
   /** In the currency's main unit: 29, not 2900 (`billingMoney`). */
   amount: number | null;
+  /** The amount as an email shows it: `$29.50`, where `amount` would print 29.5. */
+  amount_formatted: string | null;
   /** ISO 4217, uppercase. */
   currency: string | null;
   /** The name a customer knows, not an id. */
@@ -82,6 +84,7 @@ type FieldsOf<T extends BillingEventType> = Record<keyof BillingPayloadOf<T>, { 
 /** `amount` means another thing in each kind of event, so each says which. */
 const common = (amount: string): FieldsOf<"subscription_started"> => ({
   amount: { type: "number", description: `${amount}, such as 29 for $29.00` },
+  amount_formatted: { type: "string", description: "The same amount with its currency, for emails: $29.00" },
   currency: { type: "string", description: "Currency code, such as USD" },
   plan: { type: "string", description: "The plan's name" },
   interval: { type: "string", description: "Billing period: day, week, month or year" },
@@ -173,10 +176,21 @@ export function currencyDecimals(currency: string): number {
 export function billingMoney(
   minor: number | string | null | undefined,
   currency: string | null | undefined,
-): Pick<BillingPayload, "amount" | "currency"> {
+): Pick<BillingPayload, "amount" | "amount_formatted" | "currency"> {
   const code = currency?.trim().toUpperCase() || null;
   const value = typeof minor === "string" ? (minor.trim() === "" ? NaN : Number(minor)) : (minor ?? NaN);
-  return { amount: code && Number.isFinite(value) ? value / 10 ** currencyDecimals(code) : null, currency: code };
+  const amount = code && Number.isFinite(value) ? value / 10 ** currencyDecimals(code) : null;
+  return { amount, amount_formatted: code && amount !== null ? formatMoney(amount, code) : null, currency: code };
+}
+
+/** In English whatever the contact's language: `$29.50`, `€29.50`, `UAH 29.50`. */
+function formatMoney(amount: number, currency: string): string {
+  try {
+    return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(amount);
+  } catch {
+    // Not a currency code by its form.
+    return `${amount} ${currency}`;
+  }
 }
 
 const PERIODS_PER_YEAR: Record<BillingInterval, number> = { day: 365, week: 52, month: 12, year: 1 };

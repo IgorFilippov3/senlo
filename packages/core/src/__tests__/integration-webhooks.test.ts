@@ -19,7 +19,7 @@ const PAID: BillingUpdate = {
   customer: { email: "Bob@X.co", name: "Bob" },
   event: {
     name: "payment_succeeded",
-    payload: { amount: 29, currency: "USD", plan: "Pro", interval: "month", interval_count: 1, provider: "stripe" },
+    payload: { amount: 29, amount_formatted: "$29.00", currency: "USD", plan: "Pro", interval: "month", interval_count: 1, provider: "stripe" },
   },
   attributes: { billing_status: "active", billing_mrr: 29, billing_plan: undefined },
 };
