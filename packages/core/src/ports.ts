@@ -6,6 +6,8 @@ import type {
   ContactEvent,
   EventDefinition,
   EventFieldType,
+  Integration,
+  IntegrationWebhook,
   Campaign,
   CampaignEvent,
   EmailProvider,
@@ -458,6 +460,32 @@ export interface IEventDefinitionRepository {
    * on every request. An event nobody described is left alone.
    */
   markSeen(projectId: number, name: string, at: Date, minIntervalMs: number): Promise<void>;
+}
+
+/** The services connected to a project (`integrations`) and the log of their webhooks. */
+export interface IIntegrationRepository {
+  findById(id: number): Promise<Integration | null>;
+  /** Sorted by provider. */
+  findByProject(projectId: number): Promise<Integration[]>;
+  /** Null when the project already has this provider connected; that one is left as it is. */
+  create(
+    data: Pick<Integration, "projectId" | "provider"> & Partial<Pick<Integration, "config" | "status">>,
+  ): Promise<Integration | null>;
+  /** Changes the given parts (`config` as a whole); null when there is no such integration. */
+  update(
+    id: number,
+    data: Partial<Pick<Integration, "config" | "status" | "lastEventAt" | "lastError">>,
+  ): Promise<Integration | null>;
+  /** Whether there was one to delete. Its webhook log goes with it. */
+  delete(id: number): Promise<boolean>;
+  /** Adds to the webhook log and drops what is past the latest `keep` (default `INTEGRATION_WEBHOOKS_KEPT`). */
+  recordWebhook(
+    data: Pick<IntegrationWebhook, "integrationId" | "externalId" | "type" | "outcome"> &
+      Partial<Pick<IntegrationWebhook, "event" | "detail">>,
+    keep?: number,
+  ): Promise<IntegrationWebhook>;
+  /** Newest first. */
+  listWebhooks(integrationId: number, limit: number): Promise<IntegrationWebhook[]>;
 }
 
 export interface IApiKeyRepository {

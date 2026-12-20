@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// CLI: seals provider configs written before secrets at rest, and re-seals
+// CLI: seals provider and integration configs written before secrets at rest, and re-seals
 // everything when the key changes. Run with `pnpm db:reseal-secrets`.
 //
 //   pnpm db:reseal-secrets                 # plain rows → sealed with SECRETS_KEY
@@ -51,7 +51,7 @@ async function openWithAnyKey(stored: unknown): Promise<Record<string, unknown> 
 }
 
 async function resealTable(
-  table: typeof schema.emailProviders | typeof schema.aiProviders,
+  table: typeof schema.emailProviders | typeof schema.aiProviders | typeof schema.integrations,
   label: string,
 ) {
   const rows = await db.select({ id: table.id, config: table.config }).from(table);
@@ -83,7 +83,8 @@ async function resealTable(
 async function main() {
   const failures =
     (await resealTable(schema.emailProviders, "email_providers")) +
-    (await resealTable(schema.aiProviders, "ai_providers"));
+    (await resealTable(schema.aiProviders, "ai_providers")) +
+    (await resealTable(schema.integrations, "integrations"));
   if (failures > 0) {
     console.error(
       "Some rows could not be opened with SECRETS_KEY or OLD_SECRETS_KEY. Set OLD_SECRETS_KEY to the key they were sealed with and run again.",

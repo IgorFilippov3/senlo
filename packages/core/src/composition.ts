@@ -14,6 +14,7 @@ import type {
   ContactRepository,
   IContactEventRepository,
   IEventDefinitionRepository,
+  IIntegrationRepository,
   IDashboardRepository,
   IApiKeyRepository,
   ICampaignRepository,
@@ -73,6 +74,7 @@ export interface Repositories {
   contacts: ContactRepository;
   contactEvents: IContactEventRepository;
   eventDefinitions: IEventDefinitionRepository;
+  integrations: IIntegrationRepository;
   dashboard: IDashboardRepository;
   executions: IWorkflowExecutionRepository;
   projects: IProjectRepository;

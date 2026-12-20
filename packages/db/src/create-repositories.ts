@@ -10,6 +10,7 @@ import { CampaignRepository } from "./repositories/campaignRepository";
 import { ContactRepository } from "./repositories/contactRepository";
 import { ContactEventRepository } from "./repositories/contactEventRepository";
 import { EventDefinitionRepository } from "./repositories/eventDefinitionRepository";
+import { IntegrationRepository } from "./repositories/integrationRepository";
 import { DashboardRepository } from "./repositories/dashboardRepository";
 import { EmailProviderRepository } from "./repositories/emailProviderRepository";
 import { EmailTemplateRepository } from "./repositories/emailTemplateRepository";
@@ -43,6 +44,7 @@ export function createRepositories(db: Database, { secrets }: RepositoryOptions)
     contacts: new ContactRepository(db),
     contactEvents: new ContactEventRepository(db),
     eventDefinitions: new EventDefinitionRepository(db),
+    integrations: new IntegrationRepository(db, secrets),
     dashboard: new DashboardRepository(db),
     executions: new WorkflowExecutionRepository(db),
     logRetention: new LogRetentionRepository(db),
