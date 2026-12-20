@@ -104,6 +104,7 @@ describe("routes", () => {
     expect(isPublicPath("/api/v1/guide")).toBe(true);
     expect(isPublicPath("/api/v1/me")).toBe(false);
     expect(isPublicPath("/api/webhooks/resend")).toBe(true);
+    expect(isPublicPath("/api/integrations/stripe/42")).toBe(true);
     expect(isPublicPath("/unsubscribe/abc")).toBe(true);
     expect(isPublicPath("/home")).toBe(false);
     expect(isAuthPath("/login")).toBe(true);
