@@ -266,6 +266,7 @@ export function createServices({
   const audience = new AudienceService(r.suppressions, r.contacts, r.workflows, automation, r.projects, guard, hooks);
   const campaign = new CampaignService(r, guard, hooks, senders ?? null);
   const workflow = new WorkflowService(r, guard, hooks, senders ?? null);
+  const eventRegistry = new EventRegistryService(r, workflow, guard, hooks);
 
   return {
     trigger,
@@ -273,7 +274,7 @@ export function createServices({
     automationRuns: new AutomationRunsService(r, automation, guard, hooks, sandbox),
     audience,
     events: new EventIngestionService(r.contacts, r.contactEvents, audience, automation, r.phoneSuppressions),
-    eventRegistry: new EventRegistryService(r, workflow, guard, hooks),
+    eventRegistry,
     auth: new AuthService(r.apiKeys, r.projects, tokenVerifiers),
     campaign,
     dashboard: new DashboardService(r.dashboard, r.projects, guard),
@@ -300,7 +301,7 @@ export function createServices({
     upload: new UploadService(storage ?? noStorage),
     user: new UserService(r.users, undefined, { onUserCreated, logger }),
     webhook: new WebhookService(r, logger, undefined, automation.onContactBlocked),
-    integrationWebhooks: new IntegrationWebhookService(r, audience, automation, logger),
+    integrationWebhooks: new IntegrationWebhookService(r, audience, automation, eventRegistry, logger),
     smsStatus: new SmsStatusService(
       { messageLogs: r.messageLogs ?? null, providers: r.providers, suppressions: r.phoneSuppressions },
       settings.appUrl,

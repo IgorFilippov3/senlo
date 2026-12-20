@@ -62,6 +62,9 @@ function setup({
       return handleEvent();
     }),
   };
+  const registry = {
+    describeIntegrationEvents: vi.fn(async (_projectId: number, _names: readonly string[]) => void order.push("described")),
+  };
   const adapter = {
     provider: "stripe",
     verify: vi.fn(({ headers }: { headers: Record<string, string> }, config: Record<string, unknown>) => headers.signature === config.secret),
@@ -72,12 +75,13 @@ function setup({
     { integrations, contacts, contactEvents },
     audience,
     automation as never,
+    registry,
     silent,
     [adapter],
   );
   const send = ({ provider = "stripe", id = 42, body = JSON.stringify({ id: "evt_1", type: "invoice.paid" }), signature = "s" } = {}) =>
     service.handle(provider, id, body, { Signature: signature });
-  return { send, order, integrations, contacts, contactEvents, audience, automation, adapter };
+  return { send, order, integrations, contacts, contactEvents, audience, automation, registry, adapter };
 }
 
 describe("IntegrationWebhookService", () => {
@@ -85,7 +89,7 @@ describe("IntegrationWebhookService", () => {
     const s = setup();
     expect(await s.send()).toEqual({ status: "processed" });
 
-    expect(s.order).toEqual(["contact", "attributes", "event"]);
+    expect(s.order).toEqual(["contact", "attributes", "described", "event"]);
     expect(s.audience.addContactQuietly).toHaveBeenCalledWith({ projectId: 1, email: "bob@x.co", name: "Bob" });
     // What the adapter does not know is not written over what is there.
     expect(s.contacts.mergeAttributes).toHaveBeenCalledWith(7, { billing_status: "active", billing_mrr: 29 });
@@ -105,6 +109,14 @@ describe("IntegrationWebhookService", () => {
       detail: null,
     });
     expect(s.integrations.update).toHaveBeenCalledWith(42, { lastEventAt: expect.any(Date), status: "active", lastError: null });
+  });
+
+  it("puts the event into the registry, and goes on when that fails", async () => {
+    const s = setup();
+    s.registry.describeIntegrationEvents.mockRejectedValueOnce(new Error("db down"));
+    expect(await s.send()).toEqual({ status: "processed" });
+    expect(s.registry.describeIntegrationEvents).toHaveBeenCalledWith(1, ["payment_succeeded"]);
+    expect(s.automation.handleEvent).toHaveBeenCalled();
   });
 
   it("uses the contact that is there and only fills in a missing name", async () => {

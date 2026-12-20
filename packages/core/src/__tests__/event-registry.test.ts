@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { EventDefinition, Project } from "../domain";
 import { principalFromApiKey } from "../api-principal";
+import { BILLING_EVENT_INFO } from "../billing-events";
 import { FormValidationError, LimitReachedError, NotFoundError, ValidationError } from "../errors";
 import { ServiceHooks, fixedLogRetention } from "../hooks";
 import type { EventActivity, PayloadFieldType, WorkflowSteps } from "../ports";
@@ -309,5 +310,41 @@ describe("EventRegistryService changes", () => {
     await service.delete("alice", 1, "paid");
     expect(record).toHaveBeenCalledWith(expect.objectContaining({ action: "event.deleted" }));
     await expect(service.delete("alice", 1, "paid")).rejects.toBeInstanceOf(NotFoundError);
+  });
+});
+
+describe("events of a connected service", () => {
+  it("describe themselves once and take over when they last came", async () => {
+    const { service, eventDefinitions, record } = setup({ activity: [came("payment_failed", 2)] });
+    await service.describeIntegrationEvents(1, ["payment_failed", "trial_started"], NOW);
+    await service.describeIntegrationEvents(1, ["payment_failed"], NOW);
+
+    expect(eventDefinitions.create.mock.calls.map(([d]) => d)).toEqual([
+      { projectId: 1, name: "payment_failed", source: "integration", ...BILLING_EVENT_INFO.payment_failed, lastSeenAt: daysAgo(2) },
+      { projectId: 1, name: "trial_started", source: "integration", ...BILLING_EVENT_INFO.trial_started, lastSeenAt: null },
+    ]);
+    expect(eventDefinitions.update).not.toHaveBeenCalled();
+    // Nobody did it: the audit log is of people's and keys' changes.
+    expect(record).not.toHaveBeenCalled();
+
+    const { events } = await service.list("alice", 1, NOW);
+    expect(events.find((e) => e.name === "payment_failed")).toMatchObject({ kind: "described", source: "integration" });
+  });
+
+  it("take over one that was described as the server's, with what was written about it", async () => {
+    const fields = [{ name: "amount", type: "string" as const }];
+    const { service, eventDefinitions } = setup({
+      definitions: [definition("payment_failed", { description: "Mine", fields }), definition("trial_started", { source: "browser" })],
+    });
+    await service.describeIntegrationEvents(1, ["payment_failed", "trial_started"], NOW);
+    expect(eventDefinitions.create).not.toHaveBeenCalled();
+    expect(eventDefinitions.update).toHaveBeenCalledWith(1, "payment_failed", { source: "integration", description: "Mine", fields });
+    expect(eventDefinitions.update).toHaveBeenCalledWith(1, "trial_started", { source: "integration", ...BILLING_EVENT_INFO.trial_started });
+  });
+
+  it("stay as the user edited them", async () => {
+    const { service, eventDefinitions } = setup({ definitions: [definition("payment_failed", { source: "integration", description: "Mine" })] });
+    await service.describeIntegrationEvents(1, ["payment_failed"], NOW);
+    expect(eventDefinitions.update).not.toHaveBeenCalled();
   });
 });
