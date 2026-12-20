@@ -1,4 +1,4 @@
-import React, { useId } from "react";
+import React from "react";
 import { isValidEventName, type ConditionGroup } from "@senlo/core";
 import {
   Button,
@@ -13,6 +13,7 @@ import {
 } from "@senlo/ui";
 import { emptyGroup, newRule } from "../conditions/rules";
 import { useBuilderContext } from "./BuilderContext";
+import { EventDescription, EventSelect } from "./EventSelect";
 import { OnErrorField } from "./OnErrorField";
 import { RuleEditor } from "./RuleEditor";
 
@@ -26,8 +27,7 @@ interface Props {
  * the run or this step started), No when the timeout passes first.
  */
 export function WaitEventConfig({ data, onChange }: Props) {
-  const { eventNames } = useBuilderContext();
-  const listId = useId();
+  const { events } = useBuilderContext();
   const event = typeof data.event === "string" ? data.event : "";
   const invalid = event !== "" && !isValidEventName(event);
   const timeout = (data.timeout as { duration?: number; unit?: string } | undefined) ?? { duration: 3, unit: "days" };
@@ -37,19 +37,8 @@ export function WaitEventConfig({ data, onChange }: Props) {
     <div className="space-y-4">
       <FormField>
         <Label>Event</Label>
-        <Input
-          value={event}
-          list={listId}
-          onChange={(e) => onChange({ event: e.target.value.trim().toLowerCase() })}
-          placeholder="e.g. project_created"
-          className="font-mono text-xs"
-          aria-invalid={invalid || undefined}
-        />
-        <datalist id={listId}>
-          {eventNames.map((name) => (
-            <option key={name} value={name} />
-          ))}
-        </datalist>
+        <EventSelect aria-label="Event" value={event} onChange={(name) => onChange({ event: name })} placeholder="e.g. project_created" />
+        <EventDescription name={event} />
         <p className={`text-[10px] mt-1 ${invalid ? "text-red-600" : "text-gray-400"}`}>
           {invalid
             ? "Lowercase letters, digits and _ . : -, starting with a letter or digit."
@@ -99,6 +88,7 @@ export function WaitEventConfig({ data, onChange }: Props) {
           <RuleEditor
             group={filters}
             place="trigger"
+            eventFields={events.find((e) => e.name === event)?.fields ?? []}
             onChange={(next) => onChange({ filters: next.rules.length > 0 ? next : undefined })}
           />
         ) : (

@@ -130,17 +130,6 @@ export function useWorkflowConnect(workflowId: number, options?: { refetchInterv
   });
 }
 
-/** Event names the project has sent: suggestions for a custom event trigger. */
-export function useRecentEventNames(projectId: number) {
-  const actions = useSenloActions();
-  return useQuery({
-    queryKey: queryKeys.workflows.eventNames(projectId),
-    queryFn: async () => unwrap(await actions.workflows.eventNames(projectId)),
-    enabled: !!projectId,
-    staleTime: 60_000,
-  });
-}
-
 /** Field names for the rule builder: contact attributes, and payload keys of the trigger's event. */
 export function useFieldSuggestions(projectId: number, eventName: string | null) {
   const actions = useSenloActions();

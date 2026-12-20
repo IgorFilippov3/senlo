@@ -1,5 +1,5 @@
-import React, { useId } from "react";
-import { isValidEventName, type ConditionGroup, type WorkflowSettings } from "@senlo/core";
+import React from "react";
+import type { ConditionGroup, WorkflowSettings } from "@senlo/core";
 import {
   Button,
   FormField,
@@ -13,14 +13,18 @@ import {
 } from "@senlo/ui";
 import { emptyGroup, newRule } from "../conditions/rules";
 import { BuilderProvider, type BuilderFieldSuggestions } from "./BuilderContext";
+import type { BuilderEvent } from "../events/options";
+import { EventDescription, EventSelect } from "./EventSelect";
 import { RuleEditor } from "./RuleEditor";
 
 export interface WorkflowSettingsFormProps {
   value: WorkflowSettings;
   onChange: (settings: WorkflowSettings) => void;
-  /** Event names the project has sent, suggested for the goal. */
-  eventNames?: string[];
+  /** The workspace's events, offered for the goal. */
+  events?: BuilderEvent[];
   fieldSuggestions?: BuilderFieldSuggestions;
+  /** Asks the host to describe a new event (its form, then `onCreated` with the name); without it event fields offer only those there are. */
+  onCreateEvent?: (request: { name?: string; onCreated: (name: string) => void }) => void;
 }
 
 type Entry = NonNullable<WorkflowSettings["entry"]>;
@@ -33,10 +37,10 @@ type Entry = NonNullable<WorkflowSettings["entry"]>;
 export function WorkflowSettingsForm({
   value,
   onChange,
-  eventNames = [],
+  events = [],
   fieldSuggestions = { contact: [], event: [] },
+  onCreateEvent,
 }: WorkflowSettingsFormProps) {
-  const goalListId = useId();
   const kind = value.kind ?? "transactional";
   const goal = value.goal;
   const entry: Entry = value.entry ?? { mode: "after_exit" };
@@ -52,10 +56,9 @@ export function WorkflowSettingsForm({
     if (!next.cooldown) delete next.cooldown;
     set({ entry: next.mode === "after_exit" && !next.cooldown ? undefined : next });
   };
-  const goalInvalid = goal !== undefined && goal.event !== "" && !isValidEventName(goal.event);
 
   return (
-    <BuilderProvider value={{ triggers: [], eventNames, fieldSuggestions }}>
+    <BuilderProvider value={{ triggers: [], events, fieldSuggestions, onCreateEvent }}>
       <div className="space-y-5">
         <FormField>
           <Label>Kind</Label>
@@ -86,27 +89,22 @@ export function WorkflowSettingsForm({
           {goal ? (
             <div className="space-y-2">
               <div className="flex gap-2">
-                <Input
+                <EventSelect
+                  aria-label="Goal event"
                   value={goal.event}
-                  list={goalListId}
-                  onChange={(e) => set({ goal: { ...goal, event: e.target.value.trim().toLowerCase() } })}
+                  onChange={(name) => set({ goal: { ...goal, event: name } })}
                   placeholder="e.g. payment_succeeded"
-                  className="font-mono text-xs"
-                  aria-invalid={goalInvalid || undefined}
                 />
                 <Button variant="ghost" size="sm" onClick={() => set({ goal: undefined })}>
                   Remove
                 </Button>
               </div>
-              <datalist id={goalListId}>
-                {eventNames.map((name) => (
-                  <option key={name} value={name} />
-                ))}
-              </datalist>
+              <EventDescription name={goal.event} />
               {goal.filters && goal.filters.rules.length > 0 ? (
                 <RuleEditor
                   group={goal.filters as ConditionGroup}
                   place="trigger"
+                  eventFields={events.find((e) => e.name === goal.event)?.fields ?? []}
                   onChange={(next) => set({ goal: { event: goal.event, ...(next.rules.length > 0 ? { filters: next } : {}) } })}
                 />
               ) : (

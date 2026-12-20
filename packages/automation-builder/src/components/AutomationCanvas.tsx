@@ -17,6 +17,7 @@ import type { WorkflowNodeStats } from "@senlo/core";
 import { Button, Dialog } from "@senlo/ui";
 import { useAutomationStore } from "../store/automationStore";
 import { EDGE_TYPE, PLACEHOLDER_TYPE, layoutWorkflow } from "../layout/layoutWorkflow";
+import type { BuilderEvent } from "../events/options";
 import { BuilderProvider, type BuilderFieldSuggestions, type BuilderTrigger } from "./BuilderContext";
 import { DeleteStepDialog } from "./DeleteStepDialog";
 import { SidePanel } from "./SidePanel";
@@ -31,8 +32,8 @@ const edgeTypes = { [EDGE_TYPE]: WorkflowEdge };
 interface Props {
   triggers?: BuilderTrigger[];
   stats?: WorkflowNodeStats[];
-  /** Event names the project has sent, suggested for a custom event trigger. */
-  eventNames?: string[];
+  /** The workspace's events, offered wherever a step names one. */
+  events?: BuilderEvent[];
   /** Field names for the rule builder. */
   fieldSuggestions?: BuilderFieldSuggestions;
   /** Days the workspace keeps its event history; shown next to history rules. */
@@ -47,6 +48,8 @@ interface Props {
   renderEmail?: (triggerId: number, subject?: string) => React.ReactNode;
   /** Asks the host for a new email (its form, then `onCreated`); without it the email lists offer only those there are. */
   onCreateEmail?: (request: { name?: string; onCreated: (email: BuilderTrigger) => void }) => void;
+  /** Asks the host to describe a new event (its form, then `onCreated` with the name); without it event fields offer only those there are. */
+  onCreateEvent?: (request: { name?: string; onCreated: (name: string) => void }) => void;
 }
 
 const NO_FIELDS: BuilderFieldSuggestions = { contact: [], event: [] };
@@ -60,7 +63,7 @@ const NO_FIELDS: BuilderFieldSuggestions = { contact: [], event: [] };
 export const AutomationCanvas = ({
   triggers = [],
   stats = [],
-  eventNames = [],
+  events = [],
   fieldSuggestions = NO_FIELDS,
   historyRetentionDays,
   abWinners,
@@ -68,6 +71,7 @@ export const AutomationCanvas = ({
   onOpenConnect,
   renderEmail,
   onCreateEmail,
+  onCreateEvent,
 }: Props) => {
   const { nodes, edges, nodeStats, selectedNodeId, setSelectedNodeId, setNodeStats, validationError, setValidationError } =
     useAutomationStore();
@@ -156,7 +160,7 @@ export const AutomationCanvas = ({
   const closeError = () => setValidationError(null);
 
   return (
-    <BuilderProvider value={{ triggers, eventNames, fieldSuggestions, historyRetentionDays, abWinners, hiddenStepTypes, onOpenConnect, renderEmail, onCreateEmail }}>
+    <BuilderProvider value={{ triggers, events, fieldSuggestions, historyRetentionDays, abWinners, hiddenStepTypes, onOpenConnect, renderEmail, onCreateEmail, onCreateEvent }}>
       <div className="flex h-full w-full overflow-hidden bg-zinc-50" onKeyDown={onKeyDown}>
         <div ref={containerRef} className="relative flex-1">
           {/* Mounted once the opening viewport is known: never drawn in the wrong place first. */}
