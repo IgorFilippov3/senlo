@@ -81,6 +81,7 @@ export function fieldOfName(name: string): EventField {
   return { name, type: /(_at|At|_date|Date)$/.test(name) || name === "date" ? "date" : "string" };
 }
 
+/** Senlo's own events, which are not in the registry's table. */
 export const SYSTEM_EVENT_INFO: Record<SystemEventType, { description: string; fields: EventField[] }> = {
   contact_added: {
     description: "A contact was created: in the app, through the API, or by the first event of a new person.",

@@ -982,23 +982,43 @@ describe("API v1 automations", () => {
     expect((await paused.json()).data.status).toBe("PAUSED");
   });
 
-  it("lists the project's events with their fields", async () => {
-    const listEvents = vi.fn(async () => [
-      { name: "contact_added", system: true, count: 0, lastSeenAt: null, fields: [] },
-      { name: "subscription_cancel", system: false, count: 4, lastSeenAt: at, fields: ["plan"] },
-    ]);
-    const { routes } = host({ workflow: workflowService({ listEvents }) });
-    const response = await routes.v1Events.GET(call("GET", "/api/v1/events"));
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-      data: {
-        items: [
-          { name: "contact_added", system: true, count: 0, lastSeenAt: null, fields: [] },
-          { name: "subscription_cancel", system: false, count: 4, lastSeenAt: at.toISOString(), fields: ["plan"] },
-        ],
-      },
-    });
-    expect(listEvents).toHaveBeenCalledWith(principal, 7);
+  it("lists the project's events, and describes one (201), or checks it on a dry run", async () => {
+    const paid = {
+      name: "order_paid",
+      kind: "described",
+      source: "server",
+      description: "An order was paid",
+      fields: [{ name: "total", type: "number" }],
+      lastSeenAt: at,
+      last7Days: 1,
+      last30Days: null,
+      usedBy: [{ workflowId: 30, name: "Receipt", status: "ACTIVE", roles: ["trigger"] }],
+    };
+    const asJson = {
+      ...paid,
+      lastSeenAt: at.toISOString(),
+      usedBy: [{ automationId: 30, name: "Receipt", status: "ACTIVE", roles: ["trigger"] }],
+    };
+    const listForApi = vi.fn(async () => [paid]);
+    const createFromApi = vi.fn(async (_c: unknown, _p: number, _b: unknown, o: { dryRun: boolean }) =>
+      o.dryRun ? { valid: true, warnings: [] } : paid,
+    );
+    const { routes } = host({ eventRegistry: { listForApi, createFromApi } });
+
+    const listed = await routes.v1Events.GET(call("GET", "/api/v1/events"));
+    expect(listed.status).toBe(200);
+    expect(await listed.json()).toEqual({ data: { items: [asJson] } });
+    expect(listForApi).toHaveBeenCalledWith(principal, 7);
+
+    const body = { name: "order_paid", description: "An order was paid" };
+    const created = await routes.v1Events.POST(call("POST", "/api/v1/events", body));
+    expect(created.status).toBe(201);
+    expect((await created.json()).data).toEqual(asJson);
+    expect(createFromApi).toHaveBeenCalledWith(principal, 7, body, { dryRun: false });
+
+    const checked = await routes.v1Events.POST(call("POST", "/api/v1/events?dryRun=true", body));
+    expect(checked.status).toBe(200);
+    expect(await checked.json()).toEqual({ data: { valid: true, warnings: [] } });
   });
 
   it("answers a draft that cannot go live with 409 and the reasons", async () => {

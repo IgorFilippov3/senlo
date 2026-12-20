@@ -326,11 +326,18 @@ export function createSenloRoutes(host: SenloHost) {
       ),
     },
 
-    /** `GET /api/v1/events`: the events the project gets, with their payload fields, for naming them in automations. */
+    /** `/api/v1/events`: the project's events with their fields, for naming them in automations; describing one. */
     v1Events: {
       GET: v1Route("listEvents", { permission: "manage" }, async ({ principal }) => ({
-        data: { items: (await services().workflow.listEvents(principal, principal.projectId)).map(toApiEvent) },
+        data: { items: (await services().eventRegistry.listForApi(principal, principal.projectId)).map(toApiEvent) },
       })),
+      POST: v1Route("createEvent", { permission: "manage", idempotent: true }, async ({ principal, req, body }) => {
+        const created = await services().eventRegistry.createFromApi(principal, principal.projectId, body, {
+          dryRun: isDryRun(req),
+        });
+        if ("valid" in created) return { data: created };
+        return { data: toApiEvent(created), status: 201 };
+      }),
     },
 
     /** `GET /api/v1/automations/[id]/stats`: runs, steps and the chart over the last days. */

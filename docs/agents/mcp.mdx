@@ -88,7 +88,7 @@ Good first requests, with your own product in them:
 - *"Bring this email into Senlo"*, with the HTML pasted. The agent rebuilds it as an editable template rather than storing HTML.
 - *"Build a welcome series: an email when a user signs up, a tip two days later if they haven't created a project. Ask me what you need first."*
 
-For an automation, the agent needs your real event names and the fields they carry. It looks them up with `list_events`, and asks you when an event has never reached the workspace yet. If you tell it to go ahead without answers, it ends with a list of everything it assumed, so you can check each one.
+For an automation, the agent needs your real event names and the fields they carry. It looks them up with `list_events`, and asks you when the workspace does not know an event. Once you agree on a new one, it writes the event down with `create_event`, so it shows on your **Events** page with its fields, and gives you the code that sends it. If you tell it to go ahead without answers, it ends with a list of everything it assumed, so you can check each one.
 
 Once an automation is live, the agent can read how it does: *"How is the onboarding automation doing? Where do people drop out?"* It reads the runs, conversions, deliveries, opens and clicks of each step (`get_automation_stats`) and names the step that loses people. For an A/B test step, *"Which variant of the welcome email is winning?"* gets each variant's results (`get_automation_ab_tests`); the agent recommends a winner, and you pick it on the automation's A/B tests tab.
 

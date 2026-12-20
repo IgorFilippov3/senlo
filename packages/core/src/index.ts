@@ -60,6 +60,7 @@ export * from "./workflow-steps";
 export * from "./workflow-warnings";
 export * from "./workflow-connect";
 export * from "./event-registry";
+export * from "./event-definition-schema";
 export * from "./template-warnings";
 export * from "./rate-limit";
 export * from "./merge-tags";

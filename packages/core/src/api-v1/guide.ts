@@ -22,7 +22,7 @@ extendZodWithOpenApi(z);
  */
 
 /** Bumped when the guide changes in a way a client may want to notice. */
-export const API_GUIDE_VERSION = 19;
+export const API_GUIDE_VERSION = 20;
 
 export const AUTOMATION_STEP_TYPES: Array<{ type: string; summary: string; data: string }> = [
   {
@@ -280,7 +280,7 @@ When the user pastes an HTML email to bring into Senlo, do not send the HTML: re
 
 ## Events
 
-An automation starts on an event the user's code sends (\`POST /api/events\`). Three names are Senlo's own and change the contact too: \`contact_added\` (Senlo also fires it whenever a contact is created), \`contact_updated\` and \`tag_added\`. Any event may carry the contact's \`name\`, \`locale\`, \`metadata\` (attributes) \`smsOptedOut\` (true when the contact does not want SMS, false when they want it again) and \`phone\` (E.164 such as \`+14155552671\`; a number in another form is not saved and the answer lists it under \`warnings\`, the event still goes through). \`GET /api/v1/events\` lists the events this workspace gets: each name, how many came, when the last one did, and the top-level fields of its payload. Take event names and fields from there, or from the user's code. A name not on the list has never come: do not invent one. Ask the user what their code sends, or agree on a new name and give them the code that sends it. The same goes for fields (\`{{event.reason}}\`) and their values (\`"too_expensive"\`). The list covers the workspace's log retention.
+An automation starts on an event the user's code sends (\`POST /api/events\`). Three names are Senlo's own and change the contact too: \`contact_added\` (Senlo also fires it whenever a contact is created), \`contact_updated\` and \`tag_added\`. Any event may carry the contact's \`name\`, \`locale\`, \`metadata\` (attributes) \`smsOptedOut\` (true when the contact does not want SMS, false when they want it again) and \`phone\` (E.164 such as \`+14155552671\`; a number in another form is not saved and the answer lists it under \`warnings\`, the event still goes through). \`GET /api/v1/events\` lists the events of this workspace, each with its \`kind\`: \`described\` (somebody wrote down what it means), \`discovered\` (it came, nobody described it), \`expected\` (an automation names it, but nobody described it and none has come: maybe a typo) or \`system\`; its \`description\`, its payload \`fields\` with their types, when the last one came (\`lastSeenAt\`, null when none has) and the automations that use it. Take event names and fields from there, or from the user's code. A name not on the list is unknown to this workspace: do not invent one. Ask the user what their code sends, or agree on a new name, describe it with \`POST /api/v1/events\` (\`name\`, \`description\`, \`fields\`: what it means and what its payload will carry) and give them the code that sends it. Describing an event does not send it. The same goes for fields (\`{{event.reason}}\`) and their values (\`"too_expensive"\`). An event nobody described is listed only while the workspace's log retention has it.
 
 ## Automations
 

@@ -4,4 +4,4 @@
 
 import { routes } from "@/lib/routes";
 
-export const { GET } = routes.v1Events;
+export const { GET, POST } = routes.v1Events;

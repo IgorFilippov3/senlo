@@ -738,26 +738,6 @@ describe("templates", () => {
 describe("WorkflowService: events and warnings for agents", () => {
   const agent = principalFromApiKey({ id: 1, projectId: 1, permissions: ["manage"] }, "mcp/0.3.0");
 
-  it("lists Senlo's events first, then the project's custom ones with their fields", async () => {
-    const { service, contactEvents } = fakes();
-    const events = await service.listEvents(agent, 1);
-    expect(events.map((e) => [e.name, e.system, e.count])).toEqual([
-      ["contact_added", true, 9],
-      ["contact_updated", true, 0],
-      ["tag_added", true, 0],
-      ["trial_started", false, 3],
-      ["invoice.paid", false, 1],
-    ]);
-    expect(events.find((e) => e.name === "trial_started")).toMatchObject({
-      fields: ["plan", "trial_ends_at"],
-      lastSeenAt: new Date("2026-12-01T00:00:00Z"),
-    });
-    expect(events.find((e) => e.name === "contact_updated")).toMatchObject({ lastSeenAt: null, fields: [] });
-    expect(contactEvents.payloadKeys).not.toHaveBeenCalledWith(1, "contact_updated", expect.anything());
-    const other = principalFromApiKey({ id: 2, projectId: 2, permissions: ["manage"] }, null);
-    await expect(service.listEvents(other, 1)).rejects.toBeInstanceOf(NotFoundError);
-  });
-
   /** An export like the win-back an agent built: a guessed field and goal event, a wait on the goal, an email of variants. */
   const winBack = {
     format: "senlo.workflow",
