@@ -70,6 +70,12 @@ export async function signPayload(payload: string, secret: string): Promise<stri
   return toBase64Url(new Uint8Array(signature));
 }
 
+/** HMAC-SHA256 of `payload` in lowercase hex, the form webhook signatures come in. */
+export async function hmacHex(payload: string, secret: string): Promise<string> {
+  const signature = await globalThis.crypto.subtle.sign("HMAC", await hmacKey(secret), encoder.encode(payload));
+  return Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 /** Compares in time that does not depend on where the strings differ. */
 export function constantTimeEqual(a: string, b: string): boolean {
   let diff = a.length ^ b.length;

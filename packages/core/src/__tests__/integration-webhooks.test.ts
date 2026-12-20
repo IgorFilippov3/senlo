@@ -7,6 +7,7 @@ import type { Contact, Integration } from "../domain";
 import { QuotaExceededError } from "../errors";
 import type { Logger } from "../logger";
 import {
+  IntegrationApiError,
   IntegrationWebhookService,
   UnusableWebhookError,
   type BillingUpdate,
@@ -217,6 +218,15 @@ describe("IntegrationWebhookService", () => {
     const [logged] = s.integrations.recordWebhook.mock.calls[0]!;
     expect(logged).toMatchObject({ outcome: "failed" });
     expect(JSON.stringify(logged)).not.toContain("redis");
+  });
+
+  it("says in the log what the service's API refused, and has the webhook sent again", async () => {
+    const s = setup({ read: async () => { throw new IntegrationApiError("The Stripe API key is not allowed to read products."); } });
+    await expect(s.send()).rejects.toBeInstanceOf(IntegrationApiError);
+    expect(s.integrations.update).toHaveBeenCalledWith(
+      42,
+      expect.objectContaining({ status: "error", lastError: "The Stripe API key is not allowed to read products." }),
+    );
   });
 
   it("a webhook that was processed stays so when the log cannot be written", async () => {

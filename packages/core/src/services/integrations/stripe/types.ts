@@ -1,0 +1,66 @@
+// SPDX-FileCopyrightText: 2026 Igor Filippov <https://github.com/IgorFilippov3>
+//
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+/** The parts of Stripe's objects that Senlo reads (`STRIPE_API_VERSION`). Times are Unix seconds. */
+
+export interface StripeEvent {
+  id: string;
+  type: string;
+  data: { object: unknown; previous_attributes?: Record<string, unknown> };
+}
+
+export interface StripeCustomer {
+  id: string;
+  /** Present and true instead of the rest for a deleted customer. */
+  deleted?: boolean;
+  email?: string | null;
+  name?: string | null;
+  created?: number;
+}
+
+export interface StripeItem {
+  quantity?: number;
+  price: {
+    id: string;
+    product: string;
+    currency: string;
+    /** In the currency's smallest unit; null for tiered prices. The decimal one keeps fractions of a cent. */
+    unit_amount?: number | null;
+    unit_amount_decimal?: string | null;
+    recurring?: { interval: "day" | "week" | "month" | "year"; interval_count: number; usage_type?: string } | null;
+  };
+}
+
+export interface StripeSubscription {
+  id: string;
+  customer: string;
+  status: "incomplete" | "incomplete_expired" | "trialing" | "active" | "past_due" | "canceled" | "unpaid" | "paused";
+  currency: string;
+  created: number;
+  trial_end?: number | null;
+  items: { data: StripeItem[] };
+  cancellation_details?: { feedback?: string | null; reason?: string | null } | null;
+}
+
+export interface StripeInvoice {
+  customer?: string | null;
+  currency: string;
+  amount_paid: number;
+  amount_remaining: number;
+  billing_reason?: string | null;
+  hosted_invoice_url?: string | null;
+  parent?: { subscription_details?: { subscription?: string | null } | null } | null;
+}
+
+export interface StripeCharge {
+  customer?: string | null;
+  currency: string;
+  amount_refunded: number;
+  billing_details?: { email?: string | null; name?: string | null } | null;
+  receipt_email?: string | null;
+}
+
+export interface StripeList<T> {
+  data: T[];
+}

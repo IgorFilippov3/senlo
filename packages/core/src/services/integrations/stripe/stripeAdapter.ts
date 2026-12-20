@@ -1,0 +1,239 @@
+// SPDX-FileCopyrightText: 2026 Igor Filippov <https://github.com/IgorFilippov3>
+//
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { billingMoney, type BillingEvent, type BillingPayload } from "../../../billing-events";
+import { constantTimeEqual, hmacHex } from "../../../signing";
+import { IntegrationApiError, type BillingUpdate, type IntegrationAdapter } from "../types";
+import { stripeGet, type FetchLike, type StripeGet } from "./stripeApi";
+import { billingOf, isoDate, mainItem, sameItems, subscriptionPrice, type ProductName } from "./stripeBilling";
+import type { StripeCharge, StripeCustomer, StripeEvent, StripeInvoice, StripeItem, StripeList, StripeSubscription } from "./types";
+
+/** What the webhook endpoint subscribes to. */
+export const STRIPE_WEBHOOK_EVENTS = [
+  "customer.subscription.created",
+  "customer.subscription.updated",
+  "customer.subscription.paused",
+  "customer.subscription.trial_will_end",
+  "customer.subscription.deleted",
+  "invoice.paid",
+  "invoice.payment_failed",
+  "charge.refunded",
+] as const;
+type StripeEventType = (typeof STRIPE_WEBHOOK_EVENTS)[number];
+
+/** How far the signed time may be from the clock, either way. Stripe signs each retry anew. */
+export const STRIPE_TOLERANCE_SECONDS = 300;
+
+/** An integration's `config` for Stripe. */
+export interface StripeConfig {
+  apiKey?: string;
+  webhookSecret?: string;
+}
+
+type Plan = Pick<BillingPayload, "plan" | "interval" | "interval_count">;
+const NO_PLAN: Plan = { plan: null, interval: null, interval_count: null };
+const provider = "stripe" as const;
+
+const isHandled = (type: string): type is StripeEventType => (STRIPE_WEBHOOK_EVENTS as readonly string[]).includes(type);
+
+export function createStripeAdapter({
+  fetch: fetchImpl,
+  now = () => Date.now(),
+}: { fetch?: FetchLike; now?: () => number } = {}): IntegrationAdapter {
+  return {
+    provider,
+
+    /** `Stripe-Signature: t=<unix seconds>,v1=<hex>[,v1=<hex>]`: HMAC-SHA256 of `<t>.<body>`; two while a secret is being rolled. */
+    async verify({ rawBody, headers }, config) {
+      const { webhookSecret } = config as StripeConfig;
+      const header = headers["stripe-signature"];
+      if (!webhookSecret || !header) return false;
+      const parts = header.split(",").map((part) => part.trim().split("=", 2));
+      const timestamp = parts.find(([key]) => key === "t")?.[1] ?? "";
+      if (!/^\d+$/.test(timestamp) || Math.abs(now() / 1000 - Number(timestamp)) > STRIPE_TOLERANCE_SECONDS) return false;
+      const expected = await hmacHex(`${timestamp}.${rawBody}`, webhookSecret);
+      return parts.some(([key, signature]) => key === "v1" && constantTimeEqual(expected, signature ?? ""));
+    },
+
+    identify(body) {
+      const event = body as Partial<StripeEvent> | null;
+      return typeof event?.id === "string" && typeof event.type === "string" && event.data?.object
+        ? { id: event.id, type: event.type }
+        : null;
+    },
+
+    async read(body, config) {
+      const event = body as StripeEvent;
+      if (!isHandled(event.type)) return null;
+      const { apiKey } = config as StripeConfig;
+      if (!apiKey) throw new IntegrationApiError("There is no Stripe API key. Connect Stripe again.");
+      const get = stripeGet(apiKey, fetchImpl);
+      return new StripeReader(get, now).read(event.type, event);
+    },
+  };
+}
+
+/** Reads one webhook: each product is asked for once. */
+class StripeReader {
+  private readonly products = new Map<string, Promise<string | null>>();
+
+  constructor(
+    private readonly get: StripeGet,
+    private readonly now: () => number,
+  ) {}
+
+  async read(type: StripeEventType, event: StripeEvent): Promise<BillingUpdate | null> {
+    switch (type) {
+      case "invoice.paid":
+      case "invoice.payment_failed":
+        return this.invoice(type, event.data.object as StripeInvoice);
+      case "charge.refunded":
+        return this.refund(event.data.object as StripeCharge, event.data.previous_attributes);
+      default:
+        return this.subscription(type, event.data.object as StripeSubscription, event.data.previous_attributes);
+    }
+  }
+
+  private async subscription(
+    type: StripeEventType,
+    subscription: StripeSubscription,
+    previous: Record<string, unknown> = {},
+  ): Promise<BillingUpdate> {
+    const { customer, subscriptions } = await this.customer(subscription.customer);
+    const billing = await billingOf(customer, subscriptions, this.productName);
+    const payload = { ...subscriptionPrice(subscription.items.data), plan: await this.planName(subscription.items.data), provider };
+    return {
+      customer: contactOf(customer),
+      event: await this.subscriptionEvent(type, subscription, previous, payload),
+      // The last subscription ended: what they had stays on the contact. One
+      // that was never paid for (`incomplete`) says nothing.
+      attributes:
+        billing ??
+        (type === "customer.subscription.deleted"
+          ? {
+              billing_plan: payload.plan,
+              billing_mrr: 0,
+              billing_currency: payload.currency,
+              billing_status: "canceled",
+              billing_customer_since: isoDate(customer.created),
+            }
+          : undefined),
+    };
+  }
+
+  private async subscriptionEvent(
+    type: StripeEventType,
+    subscription: StripeSubscription,
+    previous: Record<string, unknown>,
+    payload: BillingPayload,
+  ): Promise<BillingEvent | null> {
+    const { status, trial_end } = subscription;
+    const started = (): BillingEvent | null => {
+      if (status === "trialing") return { name: "trial_started", payload: { ...payload, trial_ends_at: isoDate(trial_end) } };
+      return status === "active" ? { name: "subscription_started", payload } : null;
+    };
+
+    switch (type) {
+      case "customer.subscription.created":
+        return started();
+      case "customer.subscription.trial_will_end":
+        // Also sent when a trial is cut short, at once: then there is nothing left to remind of.
+        return status === "trialing" && trial_end && trial_end * 1000 > this.now()
+          ? { name: "trial_ending", payload: { ...payload, trial_ends_at: isoDate(trial_end) } }
+          : null;
+      case "customer.subscription.deleted": {
+        const { feedback, reason } = subscription.cancellation_details ?? {};
+        return { name: "subscription_canceled", payload: { ...payload, reason: feedback ?? reason ?? null } };
+      }
+      case "customer.subscription.updated": {
+        // Back from `past_due` is no start: `payment_succeeded` tells it.
+        if (["trialing", "incomplete", "paused"].includes(previous.status as string)) return started();
+        const before = (previous.items as StripeList<StripeItem> | undefined)?.data;
+        if (!before || sameItems(before, subscription.items.data)) return null;
+        return {
+          name: "subscription_updated",
+          payload: {
+            ...payload,
+            previous_plan: await this.planName(before),
+            previous_amount: subscriptionPrice(before).amount,
+          },
+        };
+      }
+      default:
+        return null;
+    }
+  }
+
+  private async invoice(type: "invoice.paid" | "invoice.payment_failed", invoice: StripeInvoice): Promise<BillingUpdate | null> {
+    const paid = type === "invoice.paid";
+    // A trial starts with a paid invoice of 0.
+    if (paid && invoice.amount_paid <= 0) return null;
+    // Declined at checkout: the customer is there and sees it. Nothing has been sold yet.
+    if (!paid && invoice.billing_reason === "subscription_create") return null;
+    if (!invoice.customer) return null;
+
+    const { customer, subscriptions } = await this.customer(invoice.customer);
+    const id = invoice.parent?.subscription_details?.subscription;
+    const subscription = id
+      ? (subscriptions.find((s) => s.id === id) ?? (await this.get<StripeSubscription>("subscriptions", id)))
+      : null;
+    let plan = NO_PLAN;
+    if (subscription) {
+      const { interval, interval_count } = subscriptionPrice(subscription.items.data);
+      plan = { plan: await this.planName(subscription.items.data), interval, interval_count };
+    }
+    const payload = { ...billingMoney(paid ? invoice.amount_paid : invoice.amount_remaining, invoice.currency), ...plan, provider };
+    return {
+      customer: contactOf(customer),
+      event: paid
+        ? { name: "payment_succeeded", payload }
+        : { name: "payment_failed", payload: { ...payload, update_url: invoice.hosted_invoice_url ?? null } },
+      attributes: (await billingOf(customer, subscriptions, this.productName)) ?? undefined,
+    };
+  }
+
+  /** A charge does not say which subscription it was for, so there is no plan in the payload. */
+  private async refund(charge: StripeCharge, previous: Record<string, unknown> = {}): Promise<BillingUpdate> {
+    // The charge has the total of its refunds; this one is what was added.
+    const before = typeof previous.amount_refunded === "number" ? previous.amount_refunded : 0;
+    const customer = charge.customer ? await this.get<StripeCustomer>("customers", charge.customer) : null;
+    return {
+      customer: {
+        email: customer?.email ?? charge.billing_details?.email ?? charge.receipt_email ?? null,
+        name: customer?.name ?? charge.billing_details?.name ?? null,
+      },
+      event: { name: "refund_issued", payload: { ...billingMoney(charge.amount_refunded - before, charge.currency), ...NO_PLAN, provider } },
+    };
+  }
+
+  /** The customer with the subscriptions they have now, canceled ones left out (Stripe's default). */
+  private async customer(id: string): Promise<{ customer: StripeCustomer; subscriptions: StripeSubscription[] }> {
+    const [customer, { data: subscriptions }] = await Promise.all([
+      this.get<StripeCustomer>("customers", id),
+      this.get<StripeList<StripeSubscription>>("subscriptions", undefined, { customer: id, limit: "100" }),
+    ]);
+    return { customer, subscriptions };
+  }
+
+  private async planName(items: readonly StripeItem[]): Promise<string | null> {
+    const item = mainItem(items);
+    return item ? this.productName(item.price.product) : null;
+  }
+
+  private readonly productName: ProductName = (id) => {
+    let name = this.products.get(id);
+    if (!name) {
+      name = this.get<{ name?: string | null }>("products", id).then((product) => product.name ?? null);
+      this.products.set(id, name);
+    }
+    return name;
+  };
+}
+
+const contactOf = (customer: StripeCustomer): BillingUpdate["customer"] => ({
+  email: customer.email ?? null,
+  name: customer.name ?? null,
+});
+
+export const stripeAdapter = createStripeAdapter();

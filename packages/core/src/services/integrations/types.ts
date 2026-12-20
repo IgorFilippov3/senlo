@@ -40,6 +40,15 @@ export interface IntegrationAdapter {
   read(body: unknown, config: Record<string, unknown>): Promise<BillingUpdate | null>;
 }
 
+/**
+ * The service's API refused or did not answer. The webhook is sent again: by
+ * then the service may be back, or the user may have fixed the key. The
+ * message is shown to them, so no customer data in it.
+ */
+export class IntegrationApiError extends Error {
+  readonly name = "IntegrationApiError";
+}
+
 /** Sending the webhook again would not help. The message is shown to the user: no customer data in it. */
 export class UnusableWebhookError extends Error {
   readonly name = "UnusableWebhookError";

@@ -11,7 +11,8 @@ import type { ContactRepository, IContactEventRepository, IIntegrationRepository
 import type { AudienceService } from "../audienceService";
 import type { AutomationService } from "../automationService";
 import type { EventRegistryService } from "../eventRegistryService";
-import { UnusableWebhookError, type BillingUpdate, type IntegrationAdapter, type IntegrationWebhookResult } from "./types";
+import { stripeAdapter } from "./stripe";
+import { IntegrationApiError, UnusableWebhookError, type BillingUpdate, type IntegrationAdapter, type IntegrationWebhookResult } from "./types";
 
 export interface IntegrationWebhookRepositories {
   integrations: Pick<IIntegrationRepository, "findById" | "update" | "recordWebhook">;
@@ -20,7 +21,7 @@ export interface IntegrationWebhookRepositories {
 }
 
 /** The services Senlo can read webhooks of. */
-export const INTEGRATION_ADAPTERS: readonly IntegrationAdapter[] = [];
+export const INTEGRATION_ADAPTERS: readonly IntegrationAdapter[] = [stripeAdapter];
 
 const EmailSchema = z.string().trim().toLowerCase().email();
 
@@ -124,7 +125,8 @@ export class IntegrationWebhookService {
         webhookId: webhook.id,
         type: webhook.type,
       });
-      await this.note(integration, webhook, { outcome: "failed", detail: TEMPORARY_FAILURE });
+      const detail = error instanceof IntegrationApiError ? error.message : TEMPORARY_FAILURE;
+      await this.note(integration, webhook, { outcome: "failed", detail });
       throw error;
     }
   }
