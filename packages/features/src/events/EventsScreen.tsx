@@ -6,8 +6,9 @@
 
 import React, { useState } from "react";
 import { Activity, Plus } from "lucide-react";
+import type { EventFieldSuggestions, RegistryEvent } from "@senlo/core";
 import { Button, Card, EmptyState, PageHeader } from "@senlo/ui";
-import { useDeleteEvent, useProjectEvents } from "../data/events";
+import { useDeleteEvent, useProjectEvents, useSuggestEventFields } from "../data/events";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { useCurrentWorkspace } from "../workspaces/WorkspaceScope";
 import { EventDetailsDialog } from "./EventDetailsDialog";
@@ -20,25 +21,39 @@ export interface EventsScreenProps {
 }
 
 /** An open event is kept by name, so its dialog shows the list's latest data. */
-type Open = { dialog: "add" } | { dialog: "details" | "edit" | "delete"; name: string };
+type Open =
+  | { dialog: "add" }
+  | { dialog: "details" | "delete"; name: string }
+  | { dialog: "edit"; name: string; suggestions?: EventFieldSuggestions };
 
 /** The workspace's events: what each means, when it came, which automations use it and how to send it. */
 export function EventsScreen({ eventsEndpoint }: EventsScreenProps) {
   const workspace = useCurrentWorkspace();
   const { data, isLoading, error } = useProjectEvents(workspace.id);
   const remove = useDeleteEvent(workspace.id);
+  const suggest = useSuggestEventFields(workspace.id);
   const [open, setOpen] = useState<Open | null>(null);
 
   const events = data?.events ?? [];
   const retentionDays = data?.retentionDays ?? null;
   const event = open && "name" in open ? events.find((e) => e.name === open.name) : undefined;
-  const close = () => setOpen(null);
+  const show = (next: Open | null) => {
+    // The user went on while a form was being prepared: it must not open after that.
+    suggest.reset();
+    setOpen(next);
+  };
+  const close = () => show(null);
+  /** The form for an event nobody described opens once its fields are known, or could not be read. */
+  const edit = ({ name, kind }: RegistryEvent) => {
+    if (kind === "described") setOpen({ dialog: "edit", name });
+    else suggest.mutate(name, { onSettled: (suggestions) => setOpen({ dialog: "edit", name, suggestions }) });
+  };
   const closeDelete = () => {
     remove.reset();
     close();
   };
   const addButton = (
-    <Button onClick={() => setOpen({ dialog: "add" })}>
+    <Button onClick={() => show({ dialog: "add" })}>
       <Plus className="w-4 h-4 mr-2" />
       Add event
     </Button>
@@ -69,7 +84,9 @@ export function EventsScreen({ eventsEndpoint }: EventsScreenProps) {
           events={events}
           retentionDays={retentionDays}
           isLoading={isLoading}
-          onOpen={(e) => setOpen({ dialog: "details", name: e.name })}
+          onOpen={(e) => show({ dialog: "details", name: e.name })}
+          onDescribe={edit}
+          describing={suggest.isPending ? suggest.variables : null}
         />
       )}
 
@@ -88,14 +105,16 @@ export function EventsScreen({ eventsEndpoint }: EventsScreenProps) {
           retentionDays={retentionDays}
           endpoint={eventsEndpoint}
           onClose={close}
-          onEdit={() => setOpen({ dialog: "edit", name: event.name })}
-          onDelete={() => setOpen({ dialog: "delete", name: event.name })}
+          onEdit={() => edit(event)}
+          isOpeningForm={suggest.isPending}
+          onDelete={() => show({ dialog: "delete", name: event.name })}
         />
       )}
       {event && open?.dialog === "edit" && (
         <EventFormDialog
           projectId={workspace.id}
           event={event}
+          suggestions={open.suggestions}
           onClose={close}
           onSaved={(saved) => setOpen({ dialog: "details", name: saved.name })}
         />

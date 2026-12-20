@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { EventDefinition, Project } from "../domain";
 import { FormValidationError, NotFoundError } from "../errors";
 import { ServiceHooks, fixedLogRetention } from "../hooks";
-import type { EventActivity, WorkflowSteps } from "../ports";
+import type { EventActivity, PayloadFieldType, WorkflowSteps } from "../ports";
 import { EventRegistryService, REGISTRY_LOG_LIMIT } from "../services/eventRegistryService";
 
 const NOW = new Date("2026-12-20T12:00:00Z");
@@ -36,6 +36,8 @@ function setup({
   activity = [] as EventActivity[],
   workflows = [] as WorkflowSteps[],
   retention = null as number | null,
+  payloadTypes = [] as PayloadFieldType[],
+  fieldsRead = [] as string[],
 } = {}) {
   const rows = new Map(definitions.map((d) => [d.name, d]));
   const eventDefinitions = {
@@ -57,15 +59,18 @@ function setup({
     eventActivity: vi.fn(async (_p: number, o: { names?: string[]; limit: number; now: Date }) =>
       activity.filter((a) => !o.names || o.names.includes(a.name)).slice(0, o.limit),
     ),
+    payloadFieldTypes: vi.fn(async () => payloadTypes),
   };
+  const automations = { eventFieldsRead: vi.fn(async () => fieldsRead) };
   const projects = { findById: async (id: number) => (id === 1 ? ({ id: 1, userId: "alice" } as Project) : null) };
   const record = vi.fn(async () => {});
   const service = new EventRegistryService(
     { projects, eventDefinitions, contactEvents, workflows: { findStepsByProject: async () => workflows } },
+    automations,
     undefined,
     new ServiceHooks({ retention: fixedLogRetention(retention), audit: { record } }),
   );
-  return { service, eventDefinitions, contactEvents, record };
+  return { service, eventDefinitions, contactEvents, automations, record };
 }
 
 describe("EventRegistryService.list", () => {
@@ -152,6 +157,48 @@ describe("EventRegistryService.list", () => {
 
   it("is only for those who may read the project", async () => {
     await expect(setup().service.list("bob", 1)).rejects.toBeInstanceOf(NotFoundError);
+  });
+});
+
+describe("EventRegistryService.suggestFields", () => {
+  it("takes the fields and their types from recent events; a field of several types is text", async () => {
+    const { service, automations } = setup({
+      payloadTypes: [
+        { key: "amount", type: "number" },
+        { key: "amount", type: "string" },
+        { key: "coupon", type: "null" },
+        { key: "ends", type: "date" },
+        { key: "seats", type: "null" },
+        { key: "seats", type: "number" },
+        { key: " padded", type: "string" },
+        { key: "x".repeat(101), type: "string" },
+      ],
+      fieldsRead: ["other"],
+    });
+    expect(await service.suggestFields("alice", 1, "paid")).toEqual({
+      from: "events",
+      fields: [
+        { name: "amount", type: "string" },
+        { name: "coupon", type: "string" },
+        { name: "ends", type: "date" },
+        { name: "seats", type: "number" },
+      ],
+    });
+    expect(automations.eventFieldsRead).not.toHaveBeenCalled();
+  });
+
+  it("falls back to what the automations read when no event carried a field", async () => {
+    const { service } = setup({ fieldsRead: ["amount", "tags", "trial_ends_at"] });
+    expect(await service.suggestFields("alice", 1, "trial_started")).toEqual({
+      from: "automations",
+      fields: [
+        { name: "amount", type: "string" },
+        { name: "tags", type: "array" },
+        { name: "trial_ends_at", type: "date" },
+      ],
+    });
+    expect(await setup().service.suggestFields("alice", 1, "x")).toEqual({ from: null, fields: [] });
+    await expect(setup().service.suggestFields("bob", 1, "x")).rejects.toBeInstanceOf(NotFoundError);
   });
 });
 

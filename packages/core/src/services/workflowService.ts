@@ -322,6 +322,25 @@ export class WorkflowService {
     return { contact, event };
   }
 
+  /**
+   * The payload fields the project's automations read from an event (rules,
+   * delays, texts, the emails they send), in drafts and live versions, sorted.
+   */
+  async eventFieldsRead(caller: Caller, projectId: number, eventName: string): Promise<string[]> {
+    await this.access.requireProject(caller, projectId, "read");
+    const fields = new Set<string>();
+    for (const { draft, live } of await this.repos.workflows.findStepsByProject(projectId)) {
+      for (const { nodes, settings } of live ? [live, draft] : [draft]) {
+        const snapshot = { nodes, edges: [] };
+        // Reading the emails is the slow part: only for automations that use the event.
+        if (!automationEvents(snapshot, settings).some((e) => e.name === eventName)) continue;
+        const read = automationEventFields(snapshot, settings, await this.emailsOf(projectId, snapshot));
+        read.get(eventName)?.forEach((field) => fields.add(field));
+      }
+    }
+    return [...fields].sort();
+  }
+
   async getGraph(
     userId: string,
     id: number,

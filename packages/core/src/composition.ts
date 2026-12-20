@@ -260,6 +260,7 @@ export function createServices({
 
   const audience = new AudienceService(r.suppressions, r.contacts, r.workflows, automation, r.projects, guard, hooks);
   const campaign = new CampaignService(r, guard, hooks, senders ?? null);
+  const workflow = new WorkflowService(r, guard, hooks, senders ?? null);
 
   return {
     trigger,
@@ -267,7 +268,7 @@ export function createServices({
     automationRuns: new AutomationRunsService(r, automation, guard, hooks, sandbox),
     audience,
     events: new EventIngestionService(r.contacts, r.contactEvents, audience, automation, r.phoneSuppressions),
-    eventRegistry: new EventRegistryService(r, guard, hooks),
+    eventRegistry: new EventRegistryService(r, workflow, guard, hooks),
     auth: new AuthService(r.apiKeys, r.projects, tokenVerifiers),
     campaign,
     dashboard: new DashboardService(r.dashboard, r.projects, guard),
@@ -299,7 +300,7 @@ export function createServices({
       settings.appUrl,
       logger,
     ),
-    workflow: new WorkflowService(r, guard, hooks, senders ?? null),
+    workflow,
     idempotency: new ApiIdempotency(r.idempotencyKeys),
   };
 }

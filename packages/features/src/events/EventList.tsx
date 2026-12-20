@@ -26,10 +26,14 @@ export interface EventListProps {
   retentionDays: number | null;
   isLoading?: boolean;
   onOpen: (event: RegistryEvent) => void;
+  /** For an event nobody described: opens the form that does. */
+  onDescribe: (event: RegistryEvent) => void;
+  /** The event whose form is being prepared. */
+  describing?: string | null;
 }
 
 /** Every event of the workspace in one table, filtered by where it comes from. */
-export function EventList({ events, retentionDays, isLoading, onOpen }: EventListProps) {
+export function EventList({ events, retentionDays, isLoading, onOpen, onDescribe, describing }: EventListProps) {
   const [source, setSource] = useState<EventSource | null>(null);
   const [search, setSearch] = useState("");
 
@@ -103,9 +107,24 @@ export function EventList({ events, retentionDays, isLoading, onOpen }: EventLis
                       >
                         {event.name}
                       </button>
-                      <p className={`mt-0.5 text-xs ${event.description ? "text-zinc-600" : "text-zinc-500"}`}>
-                        {event.description ?? "No description"}
-                      </p>
+                      {event.kind === "discovered" || event.kind === "expected" ? (
+                        <button
+                          type="button"
+                          aria-label={`Describe ${event.name}`}
+                          className="mt-0.5 block text-xs font-medium text-zinc-700 underline underline-offset-4 hover:text-zinc-900 disabled:opacity-50"
+                          disabled={!!describing}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDescribe(event);
+                          }}
+                        >
+                          Describe
+                        </button>
+                      ) : (
+                        <p className={`mt-0.5 text-xs ${event.description ? "text-zinc-600" : "text-zinc-500"}`}>
+                          {event.description ?? "No description"}
+                        </p>
+                      )}
                     </td>
                     <td className="px-4 py-4">
                       <EventSourceBadge event={event} />

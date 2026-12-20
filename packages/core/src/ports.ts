@@ -5,6 +5,7 @@ import type {
   Contact,
   ContactEvent,
   EventDefinition,
+  EventFieldType,
   Campaign,
   CampaignEvent,
   EmailProvider,
@@ -399,6 +400,8 @@ export interface IContactEventRepository {
   recentNames(projectId: number, limit: number): Promise<string[]>;
   /** Top-level payload keys of the project's latest `sample` events named `name`, sorted. */
   payloadKeys(projectId: number, name: string, sample: number): Promise<string[]>;
+  /** The same keys with every type their values had, one row per pair, sorted by key. `date`: text that is an ISO date. */
+  payloadFieldTypes(projectId: number, name: string, sample: number): Promise<PayloadFieldType[]>;
   /**
    * How many events of each name the project has in the log and when the
    * last one came, most recent first, at most `limit`. With `names`, only
@@ -411,6 +414,11 @@ export interface IContactEventRepository {
    * knows the retention.
    */
   eventActivity(projectId: number, options: { names?: string[]; limit: number; now: Date }): Promise<EventActivity[]>;
+}
+
+export interface PayloadFieldType {
+  key: string;
+  type: EventFieldType | "null";
 }
 
 /** One event name's recent activity in a project's event log. */

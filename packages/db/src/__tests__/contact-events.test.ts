@@ -174,6 +174,27 @@ describe("contact events", () => {
     expect(await new ContactRepository(db).attributeKeys(projectId, 100)).toEqual(["company", "locale_hint", "plan"]);
   });
 
+  it("reads the types of an event's payload fields, not their values", async () => {
+    const { projectId, contactId } = await seedContact();
+    const add = (name: string, payload: Record<string, unknown>) => events.record({ projectId, contactId, name, payload });
+    await add("paid", { amount: 29, plan: "pro", at: "2026-12-01T10:00:00Z", day: "2026-12-01", annual: false, items: [1], extra: { a: 1 } });
+    await add("paid", { amount: "29.00", coupon: null });
+    await add("other", { secret: 1 });
+
+    expect(await events.payloadFieldTypes(projectId, "paid", 100)).toEqual([
+      { key: "amount", type: "number" },
+      { key: "amount", type: "string" },
+      { key: "annual", type: "boolean" },
+      { key: "at", type: "date" },
+      { key: "coupon", type: "null" },
+      { key: "day", type: "date" },
+      { key: "extra", type: "object" },
+      { key: "items", type: "array" },
+      { key: "plan", type: "string" },
+    ]);
+    expect((await events.payloadFieldTypes(projectId, "paid", 1)).map((f) => f.key)).toEqual(["amount", "coupon"]);
+  });
+
   it("lists a contact's events of a name since a time, newest first", async () => {
     const { projectId, contactId } = await seedContact();
     const old = await events.record({ projectId, contactId, name: "paid", payload: { n: 1 } });

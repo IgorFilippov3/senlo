@@ -6,7 +6,7 @@
 
 import React, { useState } from "react";
 import { Plus, X } from "lucide-react";
-import { EVENT_FIELD_TYPES, type EventDefinition, type EventField, type EventFieldType, type RegistryEvent } from "@senlo/core";
+import { EVENT_FIELD_TYPES, type EventDefinition, type EventField, type EventFieldSuggestions, type EventFieldType, type RegistryEvent } from "@senlo/core";
 import { Button, Dialog, FormField, Input, Textarea } from "@senlo/ui";
 import { useSaveEvent } from "../data/events";
 import { FormErrorBanner } from "../shared/FormErrorBanner";
@@ -25,16 +25,23 @@ type FieldRow = EventField & { key: number };
 
 export interface EventFormDialogProps {
   projectId: number;
-  /** The event to edit; without one, a new event. */
+  /** The event to edit, or to describe when nobody has yet; without one, a new event. */
   event?: RegistryEvent;
+  /** Fields to start from when `event` has no description yet. */
+  suggestions?: EventFieldSuggestions;
   onClose: () => void;
   onSaved: (event: EventDefinition) => void;
 }
 
+const SUGGESTED_FROM = {
+  events: "Filled in from recent events. Check the types and remove what you do not need.",
+  automations: "Filled in from what your automations read, as no event has carried any fields yet.",
+} as const;
+
 /** Describes an event: its name (once), what it means and what its payload carries. */
-export function EventFormDialog({ projectId, event, onClose, onSaved }: EventFormDialogProps) {
+export function EventFormDialog({ projectId, event, suggestions, onClose, onSaved }: EventFormDialogProps) {
   const save = useSaveEvent(projectId);
-  const [rows, setRows] = useState<FieldRow[]>(() => (event?.fields ?? []).map((f, key) => ({ ...f, key })));
+  const [rows, setRows] = useState<FieldRow[]>(() => (suggestions?.fields ?? event?.fields ?? []).map((f, key) => ({ ...f, key })));
 
   const change = (key: number, part: Partial<EventField>) =>
     setRows((old) => old.map((row) => (row.key === key ? { ...row, ...part } : row)));
@@ -49,9 +56,9 @@ export function EventFormDialog({ projectId, event, onClose, onSaved }: EventFor
       .filter((row) => row.name.trim() || row.description?.trim())
       .map(({ key: _key, ...field }) => field);
     save.mutate(
-      event
+      event?.kind === "described"
         ? { mode: "update", name: event.name, values: { description, fields } }
-        : { mode: "create", values: { name, source: "server", description, fields } },
+        : { mode: "create", values: { name: event?.name ?? name, source: "server", description, fields } },
       { onSuccess: onSaved },
     );
   };
@@ -61,7 +68,7 @@ export function EventFormDialog({ projectId, event, onClose, onSaved }: EventFor
       isOpen
       onClose={onClose}
       size="lg"
-      title={event ? `Edit ${event.name}` : "Add event"}
+      title={!event ? "Add event" : event.kind === "described" ? `Edit ${event.name}` : `Describe ${event.name}`}
       description={event ? "The name stays: your app and automations refer to it." : "Describe an event your server sends, or will send later."}
     >
       <form onSubmit={submit} className="space-y-5">
@@ -71,14 +78,16 @@ export function EventFormDialog({ projectId, event, onClose, onSaved }: EventFor
           </FormField>
         )}
         <FormField label="Description" hint="When it happens, for you and your team">
-          <Textarea name="description" defaultValue={event?.description ?? ""} placeholder="A user started a free trial" maxLength={500} minRows={2} />
+          <Textarea name="description" defaultValue={event?.description ?? ""} placeholder="A user started a free trial" maxLength={500} minRows={2} autoFocus={!!event} />
         </FormField>
 
         <fieldset className="space-y-2">
-          <legend className="text-sm font-medium text-zinc-900">Payload fields</legend>
+          <legend className="text-sm font-medium text-zinc-900">Data sent with the event</legend>
           <p className="text-xs text-zinc-500">
-            What the event carries besides the email. Emails read a field as {"{{event.plan}}"}. Senlo does not check events against this list.
+            For example, the plan a user chose. Use it in emails as {"{{event.plan}}"}. This list is a reference for your team: events with other
+            fields are accepted too.
           </p>
+          {suggestions?.from && <p className="text-xs font-medium text-zinc-700">{SUGGESTED_FROM[suggestions.from]}</p>}
           {rows.map((row) => (
             <div key={row.key} className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
               <Input

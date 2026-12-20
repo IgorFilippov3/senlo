@@ -4,6 +4,7 @@ import { FormValidationError, LimitReachedError, NotFoundError, NotPublishableEr
 import { principalFromApiKey } from "../api-principal";
 import type { Campaign, Project, Workflow, WorkflowGraphSnapshot, WorkflowVersion } from "../domain";
 import type { EmailTemplate } from "../emailTemplate";
+import type { WorkflowSteps } from "../ports";
 
 const projects = {
   findById: async (id: number) =>
@@ -69,7 +70,7 @@ function fakes(graph: { nodes?: any[]; edges?: any[] } = {}, domains?: string[])
     openSecret: vi.fn(async (token: string) => (token.startsWith("sealed:") ? token.slice(7) : null)),
     findActiveByTrigger: async () => [],
     findIdleByTrigger: async () => [],
-    findStepsByProject: async () => [],
+    findStepsByProject: vi.fn(async (_projectId: number): Promise<WorkflowSteps[]> => []),
   };
   const versions: WorkflowVersion[] = [];
   const contactEvents = {
@@ -201,6 +202,31 @@ describe("WorkflowService", () => {
     ]);
     expect(contactEvents.eventStats).toHaveBeenCalledWith(1, { names: ["trial_started", "project_created"], limit: 2 });
     await expect(service.connectInfo("alice", 20)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("collects the fields automations read from an event, in the live version and the draft", async () => {
+    const { service, workflows, templates } = fakes();
+    const start = (event: string, rulePath: string) => ({
+      nodes: [
+        {
+          id: "t",
+          type: "trigger",
+          data: { event, filters: { match: "all", rules: [{ source: "event", path: rulePath, op: "equals", value: "x" }] } },
+        },
+      ],
+      settings: {},
+    });
+    const email = { id: "m", type: "action", data: { triggerId: 107 } };
+    templates.findById.mockResolvedValue({ id: 199, projectId: 1, designJson: null, html: "Ends {{event.ends_at}}" } as unknown as EmailTemplate);
+    const live = start("trial_started", "plan");
+    workflows.findStepsByProject.mockResolvedValue([
+      { id: 10, name: "a", status: "ACTIVE", live: { ...live, nodes: [...live.nodes, email] }, draft: start("trial_started", "seats") },
+      { id: 11, name: "b", status: "DRAFT", live: null, draft: start("paid", "amount") },
+    ]);
+
+    expect(await service.eventFieldsRead("alice", 1, "trial_started")).toEqual(["ends_at", "plan", "seats"]);
+    expect(await service.eventFieldsRead("alice", 1, "nope")).toEqual([]);
+    await expect(service.eventFieldsRead("alice", 2, "paid")).rejects.toBeInstanceOf(NotFoundError);
   });
 
   it("asks the event log nothing for an automation with no event yet", async () => {
