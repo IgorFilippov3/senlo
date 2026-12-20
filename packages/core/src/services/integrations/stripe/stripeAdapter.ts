@@ -5,8 +5,9 @@
 import { billingMoney, type BillingEvent, type BillingPayload } from "../../../billing-events";
 import { constantTimeEqual, hmacHex } from "../../../signing";
 import { IntegrationApiError, type BillingUpdate, type IntegrationAdapter } from "../types";
-import { stripeGet, type FetchLike, type StripeGet } from "./stripeApi";
+import { stripeGet, stripeRequest, type FetchLike, type StripeGet } from "./stripeApi";
 import { billingOf, isoDate, mainItem, sameItems, subscriptionPrice, type ProductName } from "./stripeBilling";
+import { connectStripe, disconnectStripe, type StripeConfig } from "./stripeConnection";
 import type { StripeCharge, StripeCustomer, StripeEvent, StripeInvoice, StripeItem, StripeList, StripeSubscription } from "./types";
 
 /** What the webhook endpoint subscribes to. */
@@ -25,12 +26,6 @@ type StripeEventType = (typeof STRIPE_WEBHOOK_EVENTS)[number];
 /** How far the signed time may be from the clock, either way. Stripe signs each retry anew. */
 export const STRIPE_TOLERANCE_SECONDS = 300;
 
-/** An integration's `config` for Stripe. */
-export interface StripeConfig {
-  apiKey?: string;
-  webhookSecret?: string;
-}
-
 type Plan = Pick<BillingPayload, "plan" | "interval" | "interval_count">;
 const NO_PLAN: Plan = { plan: null, interval: null, interval_count: null };
 const provider = "stripe" as const;
@@ -41,8 +36,22 @@ export function createStripeAdapter({
   fetch: fetchImpl,
   now = () => Date.now(),
 }: { fetch?: FetchLike; now?: () => number } = {}): IntegrationAdapter {
+  const requestWith = (apiKey: string) => stripeRequest(apiKey, fetchImpl);
+
   return {
     provider,
+
+    connect: async (input, webhookUrl) => ({ ...(await connectStripe(input, webhookUrl, STRIPE_WEBHOOK_EVENTS, requestWith)) }),
+    disconnect: (config) => disconnectStripe(config, requestWith),
+
+    /** `rk_live_…wXyZ`: enough to find the key in Stripe's list. */
+    describe(config) {
+      const { apiKey } = config as StripeConfig;
+      return {
+        keyHint: apiKey ? `${apiKey.slice(0, 8)}…${apiKey.slice(-4)}` : null,
+        testMode: apiKey?.slice(2, 8) === "_test_",
+      };
+    },
 
     /** `Stripe-Signature: t=<unix seconds>,v1=<hex>[,v1=<hex>]`: HMAC-SHA256 of `<t>.<body>`; two while a secret is being rolled. */
     async verify({ rawBody, headers }, config) {
@@ -68,8 +77,7 @@ export function createStripeAdapter({
       if (!isHandled(event.type)) return null;
       const { apiKey } = config as StripeConfig;
       if (!apiKey) throw new IntegrationApiError("There is no Stripe API key. Connect Stripe again.");
-      const get = stripeGet(apiKey, fetchImpl);
-      return new StripeReader(get, now).read(event.type, event);
+      return new StripeReader(stripeGet(requestWith(apiKey)), now).read(event.type, event);
     },
   };
 }

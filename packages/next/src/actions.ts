@@ -238,6 +238,24 @@ const handlers: HandlerTable<SenloServerActions> = {
   "events.delete": write(async (s, userId, projectId: number, name: string) => {
     await s.eventRegistry.delete(userId, validateId(projectId, "projectId"), name);
   }, false),
+
+  // Read through queries only, like the events.
+  "integrations.list": read((s, userId, projectId: number) => s.integrations.list(userId, validateId(projectId, "projectId"))),
+  "integrations.connect": {
+    ...form((s, userId, projectId: number, provider: string, values: unknown) =>
+      s.integrations.connect(userId, validateId(projectId, "projectId"), provider, values),
+    ),
+    refresh: false,
+  },
+  "integrations.disconnect": write(
+    (s, userId, projectId: number, provider: string) =>
+      s.integrations.disconnect(userId, validateId(projectId, "projectId"), provider),
+    false,
+  ),
+  "integrations.recentWebhooks": read((s, userId, projectId: number, provider: string) =>
+    s.integrations.recentWebhooks(userId, validateId(projectId, "projectId"), provider),
+  ),
+
   "workflows.list": read((s, userId, projectId: number) => s.workflow.listForProject(userId, projectId)),
   "workflows.create": write((s, userId, projectId: number, name: string) =>
     s.workflow.create(userId, projectId, { name }),

@@ -11,7 +11,7 @@ import type { ContactRepository, IContactEventRepository, IIntegrationRepository
 import type { AudienceService } from "../audienceService";
 import type { AutomationService } from "../automationService";
 import type { EventRegistryService } from "../eventRegistryService";
-import { stripeAdapter } from "./stripe";
+import { INTEGRATION_ADAPTERS } from "./adapters";
 import { IntegrationApiError, UnusableWebhookError, type BillingUpdate, type IntegrationAdapter, type IntegrationWebhookResult } from "./types";
 
 export interface IntegrationWebhookRepositories {
@@ -19,9 +19,6 @@ export interface IntegrationWebhookRepositories {
   contacts: Pick<ContactRepository, "findByEmailAnyCase" | "update" | "mergeAttributes">;
   contactEvents: Pick<IContactEventRepository, "findByIdempotencyKey">;
 }
-
-/** The services Senlo can read webhooks of. */
-export const INTEGRATION_ADAPTERS: readonly IntegrationAdapter[] = [stripeAdapter];
 
 const EmailSchema = z.string().trim().toLowerCase().email();
 

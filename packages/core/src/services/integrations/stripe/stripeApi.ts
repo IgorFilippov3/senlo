@@ -16,25 +16,51 @@ const STRIPE_TIMEOUT_MS = 5000;
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
-/** What Senlo asks Stripe for, as the user's key may read it. */
+export interface StripeResponse {
+  status: number;
+  ok: boolean;
+  body: unknown;
+}
+
+/** One request to Stripe's REST API; null when Stripe did not answer. `params` go into the query, or into the form of a POST. */
+export type StripeRequest = (
+  method: "GET" | "POST" | "DELETE",
+  path: string,
+  params?: ReadonlyArray<readonly [string, string]>,
+) => Promise<StripeResponse | null>;
+
+export function stripeRequest(apiKey: string, fetchImpl: FetchLike = fetch): StripeRequest {
+  return async (method, path, params = []) => {
+    const encoded = new URLSearchParams(params.map(([key, value]) => [key, value])).toString();
+    const inBody = method === "POST";
+    try {
+      const response = await fetchImpl(`https://api.stripe.com/v1/${path}${!inBody && encoded ? `?${encoded}` : ""}`, {
+        method,
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Stripe-Version": STRIPE_API_VERSION,
+          ...(inBody ? { "Content-Type": "application/x-www-form-urlencoded" } : {}),
+        },
+        ...(inBody ? { body: encoded } : {}),
+        signal: AbortSignal.timeout(STRIPE_TIMEOUT_MS),
+      });
+      return { status: response.status, ok: response.ok, body: await response.json() };
+    } catch {
+      return null;
+    }
+  };
+}
+
+/** What Senlo reads while it handles a webhook, as the user's key may read it. */
 export type StripeGet = <T>(resource: StripeResource, id?: string, params?: Record<string, string>) => Promise<T>;
 export type StripeResource = "customers" | "subscriptions" | "products";
 
-/** Stripe's REST API with one user's key. Error messages are shown to that user. */
-export function stripeGet(apiKey: string, fetchImpl: FetchLike = fetch): StripeGet {
+/** Error messages are shown to the user who connected Stripe. */
+export function stripeGet(request: StripeRequest): StripeGet {
   return async <T>(resource: StripeResource, id?: string, params: Record<string, string> = {}) => {
-    const query = new URLSearchParams(params).toString();
-    const path = id ? `${resource}/${encodeURIComponent(id)}` : resource;
-    let response: Response;
-    try {
-      response = await fetchImpl(`https://api.stripe.com/v1/${path}${query ? `?${query}` : ""}`, {
-        headers: { Authorization: `Bearer ${apiKey}`, "Stripe-Version": STRIPE_API_VERSION },
-        signal: AbortSignal.timeout(STRIPE_TIMEOUT_MS),
-      });
-      if (response.ok) return (await response.json()) as T;
-    } catch {
-      throw new IntegrationApiError("Stripe did not answer.");
-    }
+    const response = await request("GET", id ? `${resource}/${encodeURIComponent(id)}` : resource, Object.entries(params));
+    if (!response) throw new IntegrationApiError("Stripe did not answer.");
+    if (response.ok) return response.body as T;
     if (response.status === 401) throw new IntegrationApiError("Stripe refused the API key. Connect Stripe again with a new one.");
     if (response.status === 403) throw new IntegrationApiError(`The Stripe API key is not allowed to read ${resource}.`);
     if (response.status === 404) throw new UnusableWebhookError(`Stripe has no such record in ${resource}.`);

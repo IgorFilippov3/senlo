@@ -125,6 +125,25 @@ describe("dispatchSenloAction", () => {
     expect(onMutated).not.toHaveBeenCalled();
   });
 
+  it("connects a service as a form, with the refused key's message next to its field", async () => {
+    const integrations = {
+      connect: vi.fn(async () => {
+        throw FormValidationError.field("apiKey", "Stripe does not accept this key.");
+      }),
+      disconnect: vi.fn(async () => ({ webhookRemoved: false })),
+    };
+    const { host, onMutated } = fakeHost({ integrations });
+    expect(await dispatchSenloAction(host, "integrations.connect", ["7", "stripe", { apiKey: "rk" }])).toEqual({
+      error: { formErrors: [], fieldErrors: { apiKey: ["Stripe does not accept this key."] } },
+    });
+    expect(integrations.connect).toHaveBeenCalledWith("u1", 7, "stripe", { apiKey: "rk" });
+    expect(await dispatchSenloAction(host, "integrations.disconnect", [7, "stripe"])).toEqual({
+      success: true,
+      data: { webhookRemoved: false },
+    });
+    expect(onMutated).not.toHaveBeenCalled();
+  });
+
   it("keeps the editor's result shapes", async () => {
     const saveFromEditor = vi.fn(async () => {
       throw new Error("relation \"templates\" does not exist");

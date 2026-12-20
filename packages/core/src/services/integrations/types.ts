@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { BillingAttributes, BillingEvent } from "../../billing-events";
-import type { IntegrationProvider } from "../../domain";
+import type { IntegrationProvider, PublicIntegration } from "../../domain";
 
 /** What a webhook of a billing service means for Senlo, the same whichever service sent it. */
 export interface BillingUpdate {
@@ -19,11 +19,21 @@ export interface BillingUpdate {
 }
 
 /**
- * A service's webhook format: how a webhook is authenticated and what it
- * means. `config` is the integration's own, with its secrets in the clear.
+ * One service: how it is connected, how its webhooks are authenticated and
+ * what they mean. `config` is the integration's own, with its secrets in the clear.
  */
 export interface IntegrationAdapter {
   readonly provider: IntegrationProvider;
+  /**
+   * Checks what the user entered and has the service call `webhookUrl`.
+   * Resolves to the `config` to store. What the user can fix is a
+   * `FormValidationError`; nothing is left at the service after an error.
+   */
+  connect(input: unknown, webhookUrl: string): Promise<Record<string, unknown>>;
+  /** Undoes `connect` at the service; throws when that failed. */
+  disconnect(config: Record<string, unknown>): Promise<void>;
+  /** What the user may see of the `config`. */
+  describe(config: Record<string, unknown>): Pick<PublicIntegration, "keyHint" | "testMode">;
   /** Whether the body is signed with the integration's secret; false when there is no secret yet. Header names are lowercase. */
   verify(
     request: { rawBody: string; headers: Record<string, string> },

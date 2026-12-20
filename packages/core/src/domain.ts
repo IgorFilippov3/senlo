@@ -208,6 +208,15 @@ export interface Integration {
   updatedAt: Date;
 }
 
+/** An integration as a browser may see it: without its secrets. */
+export interface PublicIntegration
+  extends Pick<Integration, "id" | "provider" | "configUnreadable" | "status" | "lastEventAt" | "lastError" | "createdAt"> {
+  /** The start and end of the key, to tell which one it is; null when it cannot be read. */
+  keyHint: string | null;
+  /** Connected to the service's test mode: no real money behind its events. */
+  testMode: boolean;
+}
+
 /** `ignored`: a type Senlo has no event for. */
 export const INTEGRATION_WEBHOOK_OUTCOMES = ["processed", "ignored", "failed"] as const;
 export type IntegrationWebhookOutcome = (typeof INTEGRATION_WEBHOOK_OUTCOMES)[number];

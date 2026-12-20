@@ -4,4 +4,6 @@
 
 export * from "./types";
 export * from "./stripe";
+export * from "./adapters";
+export * from "./integrationService";
 export * from "./integrationWebhookService";

@@ -71,6 +71,9 @@ function setup({
     verify: vi.fn(({ headers }: { headers: Record<string, string> }, config: Record<string, unknown>) => headers.signature === config.secret),
     identify: (body: any) => (body?.id ? { id: body.id, type: body.type } : null),
     read: vi.fn(read),
+    connect: async () => ({}),
+    disconnect: async () => {},
+    describe: () => ({ keyHint: null, testMode: false }),
   } satisfies IntegrationAdapter;
   const service = new IntegrationWebhookService(
     { integrations, contacts, contactEvents },

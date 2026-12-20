@@ -101,7 +101,8 @@ export type AuditTargetType =
   | "workflow"
   | "template"
   | "trigger"
-  | "event";
+  | "event"
+  | "integration";
 
 export interface AuditLog {
   record(entry: AuditEntry): Promise<void>;

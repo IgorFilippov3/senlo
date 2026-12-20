@@ -59,7 +59,7 @@ import { TriggerService } from "./services/triggerService";
 import { UnsubscribeService } from "./services/unsubscribeService";
 import { UserService, type UserServiceOptions } from "./services/userService";
 import { WebhookService } from "./services/webhook";
-import { IntegrationWebhookService } from "./services/integrations";
+import { IntegrationService, IntegrationWebhookService } from "./services/integrations";
 import { WorkflowService } from "./services/workflowService";
 import { providerChannelOf } from "./provider-channels";
 import { SmsSenderFactory, SmsStatusService, twilioStatusCallbackUrl } from "./services/sms";
@@ -133,6 +133,8 @@ export interface Services {
   unsubscribe: UnsubscribeService;
   user: UserService;
   webhook: WebhookService;
+  /** The services a workspace connected (Stripe): connecting, their state, their latest webhooks. */
+  integrations: IntegrationService;
   /** Webhooks of connected services (Stripe, Paddle), turned into events. */
   integrationWebhooks: IntegrationWebhookService;
   /** Status reports of SMS providers (Twilio's status callbacks). */
@@ -301,6 +303,7 @@ export function createServices({
     upload: new UploadService(storage ?? noStorage),
     user: new UserService(r.users, undefined, { onUserCreated, logger }),
     webhook: new WebhookService(r, logger, undefined, automation.onContactBlocked),
+    integrations: new IntegrationService(r, eventRegistry, settings.appUrl, guard, hooks, logger),
     integrationWebhooks: new IntegrationWebhookService(r, audience, automation, eventRegistry, logger),
     smsStatus: new SmsStatusService(
       { messageLogs: r.messageLogs ?? null, providers: r.providers, suppressions: r.phoneSuppressions },

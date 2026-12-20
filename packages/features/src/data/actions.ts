@@ -17,6 +17,9 @@ import type {
   MandrillImportReport,
   MandrillTemplateSummary,
   IssuedApiKey,
+  IntegrationProvider,
+  IntegrationWebhook,
+  PublicIntegration,
   ApiPermission,
   LinkStat,
   Project,
@@ -167,6 +170,16 @@ export interface SenloActions {
     update(projectId: number, name: string, values: Partial<Omit<EventDefinitionValues, "name">>): Promise<FormActionResult<EventDefinition>>;
     /** Removes the description; the event is still accepted and automations still use it. */
     delete(projectId: number, name: string): Promise<ActionResult<void>>;
+  };
+  integrations: {
+    /** The services the workspace connected. */
+    list(projectId: number): Promise<ActionResult<PublicIntegration[]>>;
+    /** Connects a service, or connects it anew with another key. */
+    connect(projectId: number, provider: IntegrationProvider, values: { apiKey: string }): Promise<FormActionResult<PublicIntegration>>;
+    /** `webhookRemoved: false`: the webhook is still at the service, and the user has to delete it there. */
+    disconnect(projectId: number, provider: IntegrationProvider): Promise<ActionResult<{ webhookRemoved: boolean }>>;
+    /** The latest webhooks of a service, newest first. */
+    recentWebhooks(projectId: number, provider: IntegrationProvider): Promise<ActionResult<IntegrationWebhook[]>>;
   };
   workflows: {
     list(projectId: number): Promise<ActionResult<Workflow[]>>;
