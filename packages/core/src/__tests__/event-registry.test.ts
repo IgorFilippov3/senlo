@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import type { EventDefinition, Project } from "../domain";
-import { FormValidationError, NotFoundError } from "../errors";
+import { principalFromApiKey } from "../api-principal";
+import { FormValidationError, LimitReachedError, NotFoundError, ValidationError } from "../errors";
 import { ServiceHooks, fixedLogRetention } from "../hooks";
 import type { EventActivity, PayloadFieldType, WorkflowSteps } from "../ports";
-import { EventRegistryService, REGISTRY_LOG_LIMIT } from "../services/eventRegistryService";
+import { PROJECT_CAPS } from "../project-caps";
+import { API_DISCOVERED_LIMIT, EventRegistryService, REGISTRY_LOG_LIMIT } from "../services/eventRegistryService";
 
 const NOW = new Date("2026-12-20T12:00:00Z");
 const daysAgo = (n: number) => new Date(NOW.getTime() - n * 24 * 60 * 60 * 1000);
@@ -199,6 +201,58 @@ describe("EventRegistryService.suggestFields", () => {
     });
     expect(await setup().service.suggestFields("alice", 1, "x")).toEqual({ from: null, fields: [] });
     await expect(setup().service.suggestFields("bob", 1, "x")).rejects.toBeInstanceOf(NotFoundError);
+  });
+});
+
+describe("EventRegistryService for API v1", () => {
+  const agent = principalFromApiKey({ id: 1, projectId: 1, permissions: ["manage"] }, "mcp/0.5.0");
+
+  it("fills in the fields nobody described from recent events, and lists the latest undescribed events only", async () => {
+    const noise = Array.from({ length: API_DISCOVERED_LIMIT + 5 }, (_, i) => came(`made_up_${i}`, 2));
+    const { service, contactEvents } = setup({
+      definitions: [
+        definition("paid", { fields: [{ name: "amount", type: "number" }] }),
+        definition("signed_up", { lastSeenAt: daysAgo(1) }),
+        definition("later"),
+      ],
+      activity: [came("paid", 0), ...noise],
+      payloadTypes: [{ key: "plan", type: "string" }],
+    });
+    const events = await service.listForApi(agent, 1);
+    const fields = (name: string) => events.find((e) => e.name === name)!.fields.map((f) => f.name);
+    expect(fields("paid")).toEqual(["amount"]);
+    expect(fields("signed_up")).toEqual(["plan"]);
+    expect(fields("later")).toEqual([]);
+    expect(events.filter((e) => e.kind === "discovered")).toHaveLength(API_DISCOVERED_LIMIT);
+    expect(contactEvents.payloadFieldTypes).not.toHaveBeenCalledWith(1, "paid", expect.anything());
+    const other = principalFromApiKey({ id: 2, projectId: 2, permissions: ["manage"] }, null);
+    await expect(service.listForApi(other, 1)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("describes an event as the server's, or only checks it on a dry run", async () => {
+    const { service, eventDefinitions } = setup();
+    const body = { name: "trial_extended", description: "A trial got more days", fields: [{ name: "days", type: "number" }] };
+    expect(await service.createFromApi(agent, 1, body, { dryRun: true })).toEqual({ valid: true, warnings: [] });
+    expect(eventDefinitions.create).not.toHaveBeenCalled();
+
+    expect(await service.createFromApi(agent, 1, body)).toMatchObject({ ...body, kind: "described", source: "server", lastSeenAt: null });
+  });
+
+  it("answers a conflict for a described event, and refuses what the API does not take", async () => {
+    const { service, eventDefinitions } = setup({ definitions: [definition("paid")] });
+    await expect(service.createFromApi(agent, 1, { name: "paid" }, { dryRun: true })).rejects.toMatchObject({
+      code: "DUPLICATE_ENTRY",
+      statusCode: 409,
+    });
+    for (const body of [{ name: "x", source: "browser" }, { name: "Bad Name" }, { name: "contact_added" }, {}]) {
+      await expect(service.createFromApi(agent, 1, body), JSON.stringify(body)).rejects.toBeInstanceOf(ValidationError);
+    }
+    expect(eventDefinitions.create).not.toHaveBeenCalled();
+  });
+
+  it("stops at the cap for events described through the API", async () => {
+    const { service } = setup({ definitions: Array.from({ length: PROJECT_CAPS.events }, (_, i) => definition(`e${i}`)) });
+    await expect(service.createFromApi(agent, 1, { name: "one_more" })).rejects.toBeInstanceOf(LimitReachedError);
   });
 });
 

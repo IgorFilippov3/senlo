@@ -130,6 +130,42 @@ describe("automationWarnings: where fields are read", () => {
     expect(warnings).toEqual([expect.stringContaining(`"carrier" is read from the event "shipped" (the goal's filters)`)]);
   });
 
+  it("tells a described event that has not come yet from an unknown one, and checks fields against its description", () => {
+    const warningsWith = (described: { fields: string[]; lastSeenAt: Date | null }) =>
+      automationWarnings({
+        graph: graph([
+          {
+            id: "t",
+            type: "trigger",
+            data: {
+              event: "trial_extended",
+              filters: {
+                op: "and",
+                rules: [
+                  { source: "event", path: "days", operator: "exists" },
+                  { source: "event", path: "dayz", operator: "exists" },
+                ],
+              },
+            },
+          },
+        ]),
+        settings: {},
+        seenEvents: new Map(),
+        describedEvents: new Map([["trial_extended", described]]),
+        emails: new Map(),
+      });
+
+    const notYet = warningsWith({ fields: ["days"], lastSeenAt: null });
+    expect(notYet).toEqual([
+      expect.stringContaining('The event "trial_extended" (the trigger) is described in this workspace, but none has come yet'),
+      expect.stringContaining(`"dayz" is read from the event "trial_extended" (the trigger's filters), but the event's description does not have it (it lists: days)`),
+    ]);
+    // It came before the log begins: only the field is wrong.
+    expect(warningsWith({ fields: ["days"], lastSeenAt: new Date("2026-01-01") })).toEqual([expect.stringContaining('"dayz"')]);
+    // Nothing is said about fields nobody described.
+    expect(warningsWith({ fields: [], lastSeenAt: null })).toHaveLength(1);
+  });
+
   it("does not check Senlo's own events, or a condition that asks an API", () => {
     const warnings = automationWarnings({
       graph: graph([

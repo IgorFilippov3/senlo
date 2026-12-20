@@ -32,7 +32,7 @@ import { parseInput } from "../validation";
 import { validateWorkflowGraph } from "../workflow-graph";
 import { abVariantTriggerId, abVariants } from "../workflow-ab";
 import { validateWorkflowSettings } from "../workflow-settings";
-import { SYSTEM_EVENT_TYPES, isSystemEvent, isValidEventName } from "../workflow-events";
+import { isValidEventName } from "../workflow-events";
 import { automationEventFields, automationEventNames, automationWarnings, type AutomationEmail } from "../workflow-warnings";
 import { automationEvents, type AutomationEventInfo } from "../workflow-connect";
 import type { HttpStepHeader } from "../workflow-http";
@@ -166,21 +166,6 @@ export interface AutomationWriteResult {
   warnings: string[];
 }
 
-/** An event name in the project's log (API v1 `GET /events`). */
-export interface ProjectEventSummary {
-  name: string;
-  /** One of Senlo's system events (contact_added, ...): listed even before one comes. */
-  system: boolean;
-  /** How many the log has, within the project's log retention. */
-  count: number;
-  lastSeenAt: Date | null;
-  /** Top-level payload fields of the latest events of this name, sorted. */
-  fields: string[];
-}
-
-/** How many custom event names `listEvents` returns, most recently seen first. */
-export const EVENT_LIST_LIMIT = 50;
-
 /** How many contacts and events field suggestions are read from. */
 export const FIELD_SUGGESTION_SAMPLE = 500;
 
@@ -242,32 +227,6 @@ export class WorkflowService {
     await this.repos.workflows.saveGraph(workflow.id, [defaultTriggerNode()], []);
     await this.audit(userId, "created", workflow);
     return workflow;
-  }
-
-  /**
-   * The events the project gets, for an agent choosing names and fields:
-   * Senlo's system events first (always, they come by themselves), then the
-   * custom ones in the log, most recently seen first, each with the fields
-   * its latest events carried. Within the project's log retention.
-   */
-  async listEvents(caller: Caller, projectId: number): Promise<ProjectEventSummary[]> {
-    await this.access.requireProject(caller, projectId, "read");
-    const stats = await this.repos.contactEvents.eventStats(projectId, { limit: EVENT_LIST_LIMIT + SYSTEM_EVENT_TYPES.length });
-    const byName = new Map(stats.map((s) => [s.name, s]));
-    const custom = stats.filter((s) => !isSystemEvent(s.name)).slice(0, EVENT_LIST_LIMIT);
-    const names = [...SYSTEM_EVENT_TYPES, ...custom.map((s) => s.name)];
-    return Promise.all(
-      names.map(async (name) => {
-        const stat = byName.get(name);
-        return {
-          name,
-          system: isSystemEvent(name),
-          count: stat?.count ?? 0,
-          lastSeenAt: stat?.lastSeenAt ?? null,
-          fields: stat ? await this.repos.contactEvents.payloadKeys(projectId, name, FIELD_SUGGESTION_SAMPLE) : [],
-        };
-      }),
-    );
   }
 
   /**
@@ -804,6 +763,13 @@ export class WorkflowService {
       ),
     );
 
+    const describedEvents = new Map(
+      (await this.repos.eventDefinitions.findByProject(projectId)).map((d) => [
+        d.name,
+        { fields: d.fields.map((f) => f.name), lastSeenAt: d.lastSeenAt },
+      ]),
+    );
+
     const emails = await this.emailsOf(projectId, snapshot);
 
     // Looked up only for an automation that texts: most do not.
@@ -821,6 +787,7 @@ export class WorkflowService {
       graph: snapshot,
       settings,
       seenEvents,
+      describedEvents,
       emails,
       sms,
       label,

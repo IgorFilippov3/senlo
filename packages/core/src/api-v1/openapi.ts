@@ -11,6 +11,7 @@ import {
   ApiAutomationSchema,
   ApiAutomationWithExportSchema,
   ApiAutomationWithWarningsSchema,
+  ApiCreateEventSchema,
   ApiEventSchema,
   ApiTemplateWithWarningsSchema,
   ApiImportAutomationDocSchema,
@@ -59,6 +60,7 @@ export const API_V1_OPERATIONS = [
   "POST /api/v1/automations/{id}/test-runs",
   "GET /api/v1/automation-runs/{id}",
   "GET /api/v1/events",
+  "POST /api/v1/events",
   "GET /api/v1/guide",
 ] as const;
 
@@ -502,10 +504,30 @@ function buildRegistry(): OpenAPIRegistry {
     operationId: "listEvents",
     summary: "List events",
     description:
-      "The events this workspace gets, to name them in automations: Senlo's system events first, then the custom ones its code sent, most recently seen first (up to 50), each with how many came, when the last one did and the top-level fields of its payload. Covers the workspace's log retention. A name that is not listed has never come.",
+      "The events of this workspace, to name them in automations: the described ones, those that came without a description (the latest 50), those an automation names but that never came, and Senlo's own. Each with what it means, its payload fields with their types, when the last one came, how many came lately and which automations use it. The latest to come first, those that never came after them, Senlo's own last. An event nobody described is listed only while the workspace's log retention has it.",
     security,
     responses: {
       200: { description: "The events.", ...json(dataEnvelope(z.object({ items: z.array(event) }))) },
+      ...commonErrors,
+    },
+  });
+
+  registry.registerPath({
+    method: "post",
+    path: "/api/v1/events",
+    operationId: "createEvent",
+    summary: "Describe an event",
+    description:
+      "Writes down an event the user's server sends, or will send: what it means and what its payload carries, so people and agents know it before the first one comes. It does not send the event and starts nothing; the code does, with POST /api/events. The name cannot be changed later. An event that is already described answers 409 CONFLICT; the user edits descriptions in the app.",
+    security,
+    request: { query: dryRunQuery, headers: idempotencyHeader, body: json(ApiCreateEventSchema) },
+    responses: {
+      201: { description: "The event.", ...json(dataEnvelope(event)) },
+      200: { description: "dryRun: the request is valid.", ...json(dataEnvelope(validation)) },
+      ...invalid,
+      409: errorResponse(
+        "CONFLICT: the event is already described. LIMIT_REACHED: the workspace has 500 described events. Or Idempotency-Key reused for another request, or the first one is still running.",
+      ),
       ...commonErrors,
     },
   });

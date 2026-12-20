@@ -2,11 +2,18 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { z } from "zod";
+import { parseApiInput } from "../api-issues";
+import { ApiCreateEventSchema, type ApiValidationResult } from "../api-v1/schemas";
 import { AccessGuard } from "../access";
 import { auditActor, type Caller } from "../caller";
-import { EVENT_FIELD_TYPES, type EventDefinition, type EventField } from "../domain";
-import { FormValidationError, NotFoundError } from "../errors";
+import type { EventDefinition, EventField } from "../domain";
+import { AppError, FormValidationError, NotFoundError } from "../errors";
+import {
+  CreateEventDefinitionSchema,
+  MAX_EVENT_FIELDS,
+  MAX_FIELD_NAME_LENGTH,
+  UpdateEventDefinitionSchema,
+} from "../event-definition-schema";
 import {
   eventUses,
   fieldOfName,
@@ -14,6 +21,7 @@ import {
   registryEvents,
   type EventFieldSuggestions,
   type EventRegistryList,
+  type RegistryEvent,
 } from "../event-registry";
 import { ServiceHooks } from "../hooks";
 import type {
@@ -24,64 +32,14 @@ import type {
 } from "../ports";
 import { parseInput } from "../validation";
 import { FIELD_SUGGESTION_SAMPLE, type WorkflowService } from "./workflowService";
-import { EVENT_NAME_PATTERN, SYSTEM_EVENT_TYPES, isSystemEvent } from "../workflow-events";
+import { SYSTEM_EVENT_TYPES } from "../workflow-events";
+import { requireBelowCap } from "../project-caps";
 
 /** How many event names are read from the log, the latest first. More means names made up per request. */
 export const REGISTRY_LOG_LIMIT = 200;
 
-export const MAX_EVENT_FIELDS = 50;
-const MAX_FIELD_NAME_LENGTH = 100;
-
-const FieldSchema = z.object({
-  name: z.string().trim().min(1, "Every field needs a name").max(MAX_FIELD_NAME_LENGTH, `Field name: ${MAX_FIELD_NAME_LENGTH} characters at most`),
-  type: z.enum(EVENT_FIELD_TYPES).default("string"),
-  description: z
-    .string()
-    .trim()
-    .max(300, "Field description: 300 characters at most")
-    .optional()
-    .transform((v) => v || undefined),
-});
-
-const about = {
-  source: z.enum(["server", "browser"]),
-  description: z
-    .string()
-    .trim()
-    .max(500, "Description: 500 characters at most")
-    .nullable()
-    .transform((v) => v || null),
-  fields: z
-    .array(FieldSchema)
-    .max(MAX_EVENT_FIELDS, `${MAX_EVENT_FIELDS} fields at most`)
-    .superRefine((fields, ctx) => {
-      const seen = new Set<string>();
-      for (const { name } of fields) {
-        if (seen.has(name)) ctx.addIssue({ code: z.ZodIssueCode.custom, message: `The field "${name}" is listed twice` });
-        seen.add(name);
-      }
-    }),
-};
-
-export const CreateEventDefinitionSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .regex(
-      EVENT_NAME_PATTERN,
-      "Event name: lowercase letters, digits and _ . : -, starting with a letter or digit, 64 characters at most",
-    )
-    .refine((name) => !isSystemEvent(name), "This is one of Senlo's own events, it is already in the list"),
-  source: about.source.default("server"),
-  description: about.description.optional(),
-  fields: about.fields.optional(),
-});
-
-/** Strict, so an attempt to rename is refused and not silently dropped. */
-export const UpdateEventDefinitionSchema = z
-  .object({ source: about.source, description: about.description, fields: about.fields })
-  .partial()
-  .strict();
+/** How many events nobody described the API lists, the latest first. */
+export const API_DISCOVERED_LIMIT = 50;
 
 export interface EventRegistryRepositories {
   projects: Pick<IProjectRepository, "findById">;
@@ -129,6 +87,49 @@ export class EventRegistryService {
       events: registryEvents({ definitions, activity: [...latest, ...rest], uses, retentionDays }),
       retentionDays,
     };
+  }
+
+  /**
+   * The same list for an agent choosing names and fields (API v1): an event
+   * with no described fields gets those its recent events carried, and of the
+   * events nobody described only the latest are listed.
+   */
+  async listForApi(caller: Caller, projectId: number): Promise<RegistryEvent[]> {
+    const { events } = await this.list(caller, projectId);
+    let discovered = 0;
+    const listed = events.filter((e) => e.kind !== "discovered" || ++discovered <= API_DISCOVERED_LIMIT);
+    return Promise.all(
+      listed.map(async (event) => {
+        if (event.fields.length > 0 || !event.lastSeenAt) return event;
+        const types = await this.repos.contactEvents.payloadFieldTypes(projectId, event.name, FIELD_SUGGESTION_SAMPLE);
+        return { ...event, fields: fieldsOfPayloads(types) };
+      }),
+    );
+  }
+
+  /** Describes an event through the API: always one the user's server sends. */
+  async createFromApi(
+    caller: Caller,
+    projectId: number,
+    rawInput: unknown,
+    { dryRun = false }: { dryRun?: boolean } = {},
+  ): Promise<RegistryEvent | ApiValidationResult> {
+    await this.access.requireProject(caller, projectId, "write");
+    const input = parseApiInput(ApiCreateEventSchema, rawInput);
+    const existing = await this.repos.eventDefinitions.findByProject(projectId);
+    if (existing.some((d) => d.name === input.name)) {
+      throw new AppError(
+        "DUPLICATE_ENTRY",
+        `The event "${input.name}" is already described in this workspace.`,
+        { name: input.name },
+        undefined,
+        "Use it as it is: list the events to read its description and fields. The user changes them on the Events page in Senlo.",
+      );
+    }
+    await requireBelowCap("events", async () => existing.length);
+    if (dryRun) return { valid: true, warnings: [] };
+    await this.create(caller, projectId, input);
+    return (await this.listForApi(caller, projectId)).find((e) => e.name === input.name)!;
   }
 
   /**
