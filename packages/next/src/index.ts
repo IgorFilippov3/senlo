@@ -31,7 +31,7 @@ export {
   type TrustedClientIp,
 } from "./rate-limit";
 export { confirmLeavingResponse, pixelResponse, requestMetadata } from "./tracking";
-export { handleProviderWebhook } from "./webhooks";
+export { handleIntegrationWebhook, handleProviderWebhook } from "./webhooks";
 export { validateApiKey, type ApiAuthResult } from "./api-auth";
 export type { ApiCall, ApiCallLog } from "./api-calls";
 export { createSenloRoutes, type SenloRoutes } from "./routes";

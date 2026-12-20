@@ -305,6 +305,60 @@ describe("webhooks", () => {
   });
 });
 
+describe("integration webhooks", () => {
+  const send = async (result: unknown, { id = "42", body = '{ "id": "evt_1" }' } = {}) => {
+    const handle = vi.fn(async () => {
+      if (result instanceof Error) throw result;
+      return result;
+    });
+    const { routes, logger, rateLimit } = fakeHost({ integrationWebhooks: { handle } });
+    const req = new NextRequest(`http://localhost/api/integrations/stripe/${id}`, {
+      method: "POST",
+      headers: { "Stripe-Signature": "t=1,v1=abc" },
+      body,
+    });
+    const response = await routes.integrationWebhook.POST(req, params({ provider: "stripe", id }));
+    return { status: response.status, handle, logger, rateLimit };
+  };
+
+  it("passes the body as it was sent, which is what the signature covers", async () => {
+    const { status, handle, rateLimit } = await send({ status: "processed" });
+    expect(status).toBe(200);
+    expect(handle).toHaveBeenCalledWith(
+      "stripe",
+      42,
+      '{ "id": "evt_1" }',
+      expect.objectContaining({ "stripe-signature": "t=1,v1=abc" }),
+    );
+    expect(rateLimit.limitRequest).toHaveBeenCalledWith(expect.anything(), "webhook");
+  });
+
+  it.each(["ignored", "duplicate", "failed"])("answers 200 to a webhook that was %s: sending it again would not help", async (status) => {
+    expect((await send({ status })).status).toBe(200);
+  });
+
+  it.each([
+    ["not_found", 404],
+    ["secret_not_configured", 401],
+    ["invalid_signature", 401],
+    ["invalid_payload", 400],
+  ])("answers a %s rejection with %i", async (reason, status) => {
+    expect((await send({ status: "rejected", reason })).status).toBe(status);
+  });
+
+  it("answers 500 to a temporary failure, so that the service sends it again", async () => {
+    const { status, logger } = await send(new Error("redis down"));
+    expect(status).toBe(500);
+    expect(logger.error).toHaveBeenCalled();
+  });
+
+  it.each(["0", "-1", "1.5", "1e3", "abc", "99999999999"])("a malformed id %s is a 404 without a lookup", async (id) => {
+    const { status, handle } = await send({ status: "processed" }, { id });
+    expect(status).toBe(404);
+    expect(handle).not.toHaveBeenCalled();
+  });
+});
+
 describe("one-click unsubscribe", () => {
   const unsubscribe = async (result: unknown) => {
     const { routes } = fakeHost({

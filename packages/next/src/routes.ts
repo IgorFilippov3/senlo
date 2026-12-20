@@ -32,7 +32,7 @@ import { createV1Route, isDryRun, pathId } from "./api-v1-route";
 import { errorResponse } from "./errors";
 import type { SenloHost } from "./host";
 import { confirmLeavingResponse, pixelResponse, requestMetadata } from "./tracking";
-import { handleProviderWebhook, handleTwilioWebhook } from "./webhooks";
+import { handleIntegrationWebhook, handleProviderWebhook, handleTwilioWebhook } from "./webhooks";
 
 /** What Next passes as the second argument to a handler of a dynamic route. */
 interface RouteContext<P> {
@@ -53,7 +53,8 @@ type ParamHandler<P> = (request: NextRequest, context: RouteContext<P>) => Promi
  *
  * Paths are the host's (its `app/` tree), but mail already sent points at
  * `/api/t/*`, `/api/track/*` and `/api/unsubscribe/*`, and providers at
- * `/api/webhooks/*`: those must stay where self-hosted has them.
+ * `/api/webhooks/*` and `/api/integrations/*`: those must stay where
+ * self-hosted has them.
  */
 export function createSenloRoutes(host: SenloHost) {
   const services = () => host.getServices();
@@ -643,6 +644,17 @@ export function createSenloRoutes(host: SenloHost) {
     /** `POST /api/webhooks/twilio?m=<log id>`: Twilio's status callbacks for SMS. */
     webhookTwilio: {
       POST: ((req) => handleTwilioWebhook(host, req)) satisfies Handler,
+    },
+
+    /**
+     * `POST /api/integrations/:provider/:id`: a webhook of a service a
+     * workspace connected (Stripe, Paddle), signed with that connection's secret.
+     */
+    integrationWebhook: {
+      POST: (async (req, { params }) => {
+        const { provider, id } = await params;
+        return handleIntegrationWebhook(host, req, provider, id);
+      }) satisfies ParamHandler<{ provider: string; id: string }>,
     },
 
     /**
