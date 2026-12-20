@@ -58,6 +58,10 @@ export class ContactEventRepository implements IContactEventRepository {
     return row ? this.map(row) : null;
   }
 
+  async forget(id: number): Promise<void> {
+    await this.db.delete(contactEvents).where(eq(contactEvents.id, id));
+  }
+
   async existsSince(contactId: number, name: string, since: Date): Promise<boolean> {
     const [row] = await this.db
       .select({ id: contactEvents.id })

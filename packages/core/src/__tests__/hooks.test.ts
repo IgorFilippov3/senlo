@@ -92,6 +92,24 @@ describe("services call the ports once per action", () => {
     expect(projects.create).not.toHaveBeenCalled();
   });
 
+  it("a contact added quietly is counted like any other, without contact_added", async () => {
+    const p = ports();
+    const handleEvent = vi.fn();
+    const audience = new AudienceService(
+      {} as never,
+      { findByEmail: async () => null, upsert: async () => ({ id: 2 }) as Contact } as never,
+      {} as never,
+      { handleEvent } as never,
+      projects,
+      undefined,
+      p.hooks,
+    );
+    expect(await audience.addContactQuietly({ projectId: 1, email: "new@x.test" })).toEqual({ id: 2 });
+    expect(p.checks).toEqual([{ type: "contact.create", projectId: 1 }]);
+    expect(p.usage).toEqual([{ type: "contact.created", projectId: 1, contactId: 2 }]);
+    expect(handleEvent).not.toHaveBeenCalled();
+  });
+
   it("contact create: counted only when the address is new", async () => {
     const p = ports();
     const known = new Set(["old@x.test"]);

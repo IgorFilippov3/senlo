@@ -351,6 +351,10 @@ export interface ContactRepository {
   findByProject(projectId: number): Promise<Contact[]>;
   findById(id: number): Promise<Contact | null>;
   findByEmail(projectId: number, email: string): Promise<Contact | null>;
+  /** Like `findByEmail`, whatever the case of the letters; of several such contacts the exact one, then the oldest. */
+  findByEmailAnyCase(projectId: number, email: string): Promise<Contact | null>;
+  /** Writes these attributes into `meta` and leaves its others as they are, in one statement: two writers do not undo each other. */
+  mergeAttributes(id: number, attributes: Record<string, unknown>): Promise<void>;
   /** Top-level attribute keys (`meta`) of the project's latest `sample` contacts, sorted. */
   attributeKeys(projectId: number, sample: number): Promise<string[]>;
   /** Whether any contact of the project has a phone number. Optional: without it nobody warns about SMS steps that reach no one. */
@@ -394,6 +398,8 @@ export interface IContactEventRepository {
   }): Promise<ContactEvent | null>;
   /** The event stored with this key in the project, if any. */
   findByIdempotencyKey(projectId: number, idempotencyKey: string): Promise<ContactEvent | null>;
+  /** Removes a stored event that started nothing, so that its idempotency key can be used again. */
+  forget(id: number): Promise<void>;
   /** Whether the contact did `name` at or after `since`. */
   existsSince(contactId: number, name: string, since: Date): Promise<boolean>;
   /** The contact's `name` events at or after `since`, newest first, at most `limit`. */

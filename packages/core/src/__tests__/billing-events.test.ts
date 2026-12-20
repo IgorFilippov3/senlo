@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from "vitest";
-import { BILLING_EVENT_INFO, BILLING_EVENT_TYPES, billingMoney, type BillingEventType } from "../billing-events";
+import { BILLING_EVENT_INFO, BILLING_EVENT_TYPES, billingMoney, monthlyAmount, type BillingEventType } from "../billing-events";
 import { CreateEventDefinitionSchema } from "../event-definition-schema";
 import { WORKFLOW_TEMPLATES } from "../workflow-templates";
 
@@ -57,5 +57,20 @@ describe("billingMoney", () => {
     expect(billingMoney("", "USD")).toEqual({ amount: null, currency: "USD" });
     expect(billingMoney("abc", "USD")).toEqual({ amount: null, currency: "USD" });
     expect(billingMoney(2900, null)).toEqual({ amount: null, currency: null });
+  });
+});
+
+describe("monthlyAmount", () => {
+  it("spreads a price over its billing period", () => {
+    expect(monthlyAmount(29, "USD", "month")).toBe(29);
+    expect(monthlyAmount(290, "USD", "year")).toBe(24.17);
+    expect(monthlyAmount(87, "USD", "month", 3)).toBe(29);
+    expect(monthlyAmount(10, "USD", "week")).toBe(43.33);
+    expect(monthlyAmount(1, "USD", "day")).toBe(30.42);
+  });
+
+  it("rounds to what the currency has", () => {
+    expect(monthlyAmount(10000, "JPY", "year")).toBe(833);
+    expect(monthlyAmount(100, "KWD", "year")).toBe(8.333);
   });
 });

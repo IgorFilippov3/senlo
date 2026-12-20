@@ -304,7 +304,7 @@ export class AutomationService {
     private readonly workflowRepo: IWorkflowRepository,
     private readonly executionRepo: IWorkflowExecutionRepository,
     private readonly contactRepo: ContactRepository,
-    private readonly contactEvents: Pick<IContactEventRepository, "record" | "existsSince" | "listSince">,
+    private readonly contactEvents: Pick<IContactEventRepository, "record" | "existsSince" | "listSince" | "forget">,
     private readonly automationQueue: Queue<AutomationJobData>,
     private readonly triggerService: TriggerService,
     private readonly logger: Logger = consoleLogger,
@@ -529,6 +529,11 @@ export class AutomationService {
    * A plan refusal (`QuotaExceededError`) comes out of the first run it
    * stops: the runs before it have started and the event stays stored; the
    * caller (events API, contact creation) reports the reason.
+   *
+   * Any other failure (the queue is down) before a run started forgets an
+   * event sent with an idempotency key: the sender tries again with the same
+   * key, and that must not count as a duplicate. Once a run has started the
+   * event stays, or the retry could start it twice.
    */
   async handleEvent(options: {
     projectId: number;
@@ -557,12 +562,33 @@ export class AutomationService {
 
     // The contact is read once, and only when a goal, wait or trigger has filters.
     const contact = lazyContact(() => this.contactSnapshot(contactId));
-    await this.completeGoals(contactId, { name, payload }, contact);
-    await this.resumeWaiting(contactId, { name, payload, eventId: event.id }, contact);
-    const listening = await this.dispatchTriggers(projectId, contactId, { name, payload }, contact);
+    const progress = { started: false };
+    let listening: number;
+    try {
+      await this.completeGoals(contactId, { name, payload }, contact);
+      await this.resumeWaiting(contactId, { name, payload, eventId: event.id }, contact);
+      listening = await this.dispatchTriggers(projectId, contactId, { name, payload }, contact, progress);
+    } catch (error) {
+      if (options.idempotencyKey && !progress.started && !(error instanceof QuotaExceededError)) {
+        await this.forgetEvent(event.id);
+      }
+      throw error;
+    }
     if (listening > 0) return { event, duplicate: false };
     const idleAutomations = await this.workflowRepo.findIdleByTrigger(projectId, name);
     return { event, duplicate: false, ...(idleAutomations.length > 0 ? { idleAutomations } : {}) };
+  }
+
+  /** The error that led here is the one to report, so a failure is only logged. */
+  private async forgetEvent(eventId: number): Promise<void> {
+    try {
+      await this.contactEvents.forget(eventId);
+    } catch (error) {
+      this.logger.error("Could not forget an event that started nothing", {
+        eventId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   /** For the Events page only: a failure is logged and the event goes on. */
@@ -591,6 +617,8 @@ export class AutomationService {
     contactId: number,
     event: WorkflowEvent,
     contact: LazyContact,
+    /** Set once a run has started, for the caller to know when a later one fails. */
+    progress: { started: boolean },
   ): Promise<number> {
     const workflows = await this.workflowRepo.findActiveByTrigger(projectId, event.name);
     for (const workflow of workflows) {
@@ -600,7 +628,7 @@ export class AutomationService {
       if (!trigger) continue;
       const snapshot = triggerFiltersOf(trigger.data) ? await contact() : null;
       if (triggerAccepts(trigger.data, event, snapshot ?? { email: "" })) {
-        await this.triggerWorkflow({ workflowId: workflow.id, contactId, projectId, event });
+        if (await this.triggerWorkflow({ workflowId: workflow.id, contactId, projectId, event })) progress.started = true;
       }
     }
     // Live automations that listen for the event, whether their filters took this one or not.

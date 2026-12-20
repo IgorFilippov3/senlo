@@ -1,0 +1,51 @@
+// SPDX-FileCopyrightText: 2026 Igor Filippov <https://github.com/IgorFilippov3>
+//
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import type { BillingAttributes, BillingEvent } from "../../billing-events";
+import type { IntegrationProvider } from "../../domain";
+
+/** What a webhook of a billing service means for Senlo, the same whichever service sent it. */
+export interface BillingUpdate {
+  /** The service's customer. The contact is found by this email only. */
+  customer: { email: string | null; name?: string | null };
+  /** Null when only the contact's attributes change. */
+  event: BillingEvent | null;
+  /**
+   * The customer's billing as it is now, not as it was when the webhook was
+   * made: services deliver webhooks out of order. What is left out stays as it is.
+   */
+  attributes?: Partial<BillingAttributes>;
+}
+
+/**
+ * A service's webhook format: how a webhook is authenticated and what it
+ * means. `config` is the integration's own, with its secrets in the clear.
+ */
+export interface IntegrationAdapter {
+  readonly provider: IntegrationProvider;
+  /** Whether the body is signed with the integration's secret; false when there is no secret yet. Header names are lowercase. */
+  verify(
+    request: { rawBody: string; headers: Record<string, string> },
+    config: Record<string, unknown>,
+  ): boolean | Promise<boolean>;
+  /** The service's id and type of a verified webhook; null when the body is not one. */
+  identify(body: unknown): { id: string; type: string } | null;
+  /**
+   * Reads a verified webhook; null when Senlo has no use for it. It may ask
+   * the service's API, as not every webhook carries the customer's email. A
+   * webhook that can never be read throws `UnusableWebhookError`; any other
+   * error counts as temporary, and the service is made to send it again.
+   */
+  read(body: unknown, config: Record<string, unknown>): Promise<BillingUpdate | null>;
+}
+
+/** Sending the webhook again would not help. The message is shown to the user: no customer data in it. */
+export class UnusableWebhookError extends Error {
+  readonly name = "UnusableWebhookError";
+}
+
+export type IntegrationWebhookResult =
+  /** `failed`: it cannot be used, and would not be if sent again. All of these answer the service with success. */
+  | { status: "processed" | "ignored" | "duplicate" | "failed" }
+  | { status: "rejected"; reason: "not_found" | "secret_not_configured" | "invalid_signature" | "invalid_payload" };

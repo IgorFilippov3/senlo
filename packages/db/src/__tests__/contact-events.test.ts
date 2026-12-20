@@ -44,6 +44,16 @@ async function age(id: number, days: number) {
 }
 
 describe("contact events", () => {
+  it("a forgotten event frees its idempotency key", async () => {
+    const { projectId, contactId } = await seedContact();
+    const event = { projectId, contactId, name: "paid", payload: {}, idempotencyKey: "stripe:evt_1" };
+    const first = await events.record(event);
+    expect(await events.record(event)).toBeNull();
+    await events.forget(first!.id);
+    expect(await events.findByIdempotencyKey(projectId, "stripe:evt_1")).toBeNull();
+    expect(await events.record(event)).not.toBeNull();
+  });
+
   it("records an event with its payload", async () => {
     const { projectId, contactId } = await seedContact();
     const e = await events.record({ projectId, contactId, name: "trial_started", payload: { plan: "pro" } });

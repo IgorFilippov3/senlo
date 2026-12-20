@@ -43,6 +43,23 @@ export interface BillingPayload {
   provider: IntegrationProvider;
 }
 
+/** `past_due`: a renewal is unpaid and the service still tries; `canceled`: ended, whatever the reason. */
+export type BillingStatus = "trialing" | "active" | "past_due" | "paused" | "canceled";
+
+/**
+ * What a contact's attributes say about their billing. Prefixed: an app's
+ * own `plan` attribute is left alone.
+ */
+export interface BillingAttributes {
+  billing_plan: string | null;
+  /** Per month, in the currency's main unit (`monthlyAmount`); 0 once the subscription has ended. */
+  billing_mrr: number | null;
+  billing_currency: string | null;
+  billing_status: BillingStatus;
+  /** ISO 8601 in UTC. */
+  billing_customer_since: string | null;
+}
+
 /** What some events carry on top. Dates are ISO 8601 in UTC. */
 interface BillingPayloadExtras {
   trial_started: { trial_ends_at: string | null };
@@ -160,4 +177,12 @@ export function billingMoney(
   const code = currency?.trim().toUpperCase() || null;
   const value = typeof minor === "string" ? (minor.trim() === "" ? NaN : Number(minor)) : (minor ?? NaN);
   return { amount: code && Number.isFinite(value) ? value / 10 ** currencyDecimals(code) : null, currency: code };
+}
+
+const PERIODS_PER_YEAR: Record<BillingInterval, number> = { day: 365, week: 52, month: 12, year: 1 };
+
+/** What a price comes to per month: 290 a year is 24.17. */
+export function monthlyAmount(amount: number, currency: string, interval: BillingInterval, intervalCount = 1): number {
+  const unit = 10 ** currencyDecimals(currency);
+  return Math.round(((amount * PERIODS_PER_YEAR[interval]) / (12 * intervalCount)) * unit) / unit;
 }

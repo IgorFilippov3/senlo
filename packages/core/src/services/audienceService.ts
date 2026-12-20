@@ -25,6 +25,15 @@ export class AudienceService {
   }
 
   /**
+   * Creates the contact without `contact_added`, for a source that brings
+   * people who may have been customers for years (a billing service): the
+   * event would send them a welcome. Counted like any new contact.
+   */
+  async addContactQuietly(data: { projectId: number; email: string; name?: string | null }): Promise<Contact> {
+    return this.saveContact(data);
+  }
+
+  /**
    * Creates the contact (or updates a known address) and fires
    * `contact_added`. `event` carries what the events API received with it:
    * the payload and idempotency key of that `contact_added`.
@@ -44,15 +53,7 @@ export class AudienceService {
     },
     event: { payload?: Record<string, unknown>; idempotencyKey?: string | null } = {},
   ): Promise<Contact> {
-    // An upsert of a known address is an update, not a new contact: only a
-    // new one is checked against a plan and counted.
-    const isNew = !(await this.contactRepo.findByEmail(data.projectId, data.email));
-    if (isNew) await this.hooks.requireQuota({ type: "contact.create", projectId: data.projectId });
-
-    const contact = await this.contactRepo.upsert(data);
-    if (isNew) {
-      await this.hooks.recordUsage({ type: "contact.created", projectId: data.projectId, contactId: contact.id });
-    }
+    const contact = await this.saveContact(data);
 
     await this.automationService.handleEvent({
       projectId: data.projectId,
@@ -62,6 +63,19 @@ export class AudienceService {
       idempotencyKey: event.idempotencyKey,
     });
 
+    return contact;
+  }
+
+  private async saveContact(data: Parameters<AudienceService["createContact"]>[0]): Promise<Contact> {
+    // An upsert of a known address is an update, not a new contact: only a
+    // new one is checked against a plan and counted.
+    const isNew = !(await this.contactRepo.findByEmail(data.projectId, data.email));
+    if (isNew) await this.hooks.requireQuota({ type: "contact.create", projectId: data.projectId });
+
+    const contact = await this.contactRepo.upsert(data);
+    if (isNew) {
+      await this.hooks.recordUsage({ type: "contact.created", projectId: data.projectId, contactId: contact.id });
+    }
     return contact;
   }
 
