@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import type { Workflow, WorkflowVersion } from "../domain";
 import type { Logger } from "../logger";
-import { AutomationService } from "../services/automationService";
+import { AutomationService, EVENT_SEEN_INTERVAL_MS } from "../services/automationService";
 import { fakeExecutions } from "./fakes/executions";
 
 const silent: Logger = { debug() {}, info() {}, warn() {}, error() {} };
@@ -29,7 +29,7 @@ function workflow(id: number, status: Workflow["status"], trigger: Record<string
   };
 }
 
-function setup(defs: ReturnType<typeof workflow>[], { duplicate = false } = {}) {
+function setup(defs: ReturnType<typeof workflow>[], { duplicate = false, markSeen = vi.fn(async () => {}) } = {}) {
   const workflows = {
     // What the indexed query returns: ACTIVE, same project, same trigger event.
     findActiveByTrigger: vi.fn(async (projectId: number, name: string) =>
@@ -62,10 +62,17 @@ function setup(defs: ReturnType<typeof workflow>[], { duplicate = false } = {}) 
     {} as never,
     {} as never,
     silent,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    { markSeen },
   );
   const started = vi.spyOn(service, "triggerWorkflow").mockResolvedValue(null);
   const startedIds = () => started.mock.calls.map(([o]) => o.workflowId);
-  return { service, contactEvents, started, startedIds, workflows };
+  return { service, contactEvents, started, startedIds, workflows, markSeen };
 }
 
 describe("AutomationService.handleEvent", () => {
@@ -81,6 +88,27 @@ describe("AutomationService.handleEvent", () => {
 
     expect(result.duplicate).toBe(false);
     expect(contactEvents.record).toHaveBeenCalledWith({ projectId: 1, contactId: 9, name: "trial_started", payload: { plan: "pro" }, idempotencyKey: "k" });
+    expect(startedIds()).toEqual([1]);
+  });
+
+  it("notes when a custom event came, not a system event or a duplicate", async () => {
+    const { service, markSeen } = setup([]);
+    await service.handleEvent({ projectId: 1, contactId: 9, name: "trial_started" });
+    await service.handleEvent({ projectId: 1, contactId: 9, name: "contact_added" });
+    expect(markSeen).toHaveBeenCalledTimes(1);
+    expect(markSeen).toHaveBeenCalledWith(1, "trial_started", expect.any(Date), EVENT_SEEN_INTERVAL_MS);
+
+    const repeated = setup([], { duplicate: true });
+    await repeated.service.handleEvent({ projectId: 1, contactId: 9, name: "trial_started", idempotencyKey: "k" });
+    expect(repeated.markSeen).not.toHaveBeenCalled();
+  });
+
+  it("starts the automations even when that note fails", async () => {
+    const markSeen = vi.fn(async () => {
+      throw new Error("db down");
+    });
+    const { service, startedIds } = setup([workflow(1, "ACTIVE", { event: "x" })], { markSeen });
+    await service.handleEvent({ projectId: 1, contactId: 9, name: "x" });
     expect(startedIds()).toEqual([1]);
   });
 

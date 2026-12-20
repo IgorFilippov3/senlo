@@ -4,7 +4,7 @@
 
 import { and, count, desc, eq, gte, inArray, max, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import type { ContactEvent, EventStat, IContactEventRepository } from "@senlo/core";
+import type { ContactEvent, EventActivity, EventStat, IContactEventRepository } from "@senlo/core";
 import * as schema from "../schema";
 import { contactEvents } from "../schema";
 
@@ -123,6 +123,30 @@ export class ContactEventRepository implements IContactEventRepository {
       .orderBy(desc(last), contactEvents.name)
       .limit(options.limit);
     return rows.map((r) => ({ name: r.name, count: Number(r.count), lastSeenAt: r.last as Date }));
+  }
+
+  async eventActivity(
+    projectId: number,
+    options: { names?: string[]; limit: number; now: Date },
+  ): Promise<EventActivity[]> {
+    if (options.names && options.names.length === 0) return [];
+    const last = max(contactEvents.createdAt);
+    const within = (days: number) => {
+      const since = new Date(options.now.getTime() - days * 24 * 60 * 60 * 1000).toISOString();
+      return sql<number>`(count(*) FILTER (WHERE ${contactEvents.createdAt} >= ${since}::timestamptz))::int`;
+    };
+    const rows = await this.db
+      .select({ name: contactEvents.name, last7Days: within(7), last30Days: within(30), last })
+      .from(contactEvents)
+      .where(
+        options.names
+          ? and(eq(contactEvents.projectId, projectId), inArray(contactEvents.name, options.names))
+          : eq(contactEvents.projectId, projectId),
+      )
+      .groupBy(contactEvents.name)
+      .orderBy(desc(last), contactEvents.name)
+      .limit(options.limit);
+    return rows.map(({ last: lastSeenAt, ...r }) => ({ ...r, lastSeenAt: lastSeenAt as Date }));
   }
 
   /** A contact's events, newest first (its automation history). */

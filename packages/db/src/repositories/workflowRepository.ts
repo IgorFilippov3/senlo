@@ -1,4 +1,4 @@
-import { eq, desc, and, lt, max, min, sql } from "drizzle-orm";
+import { eq, desc, and, inArray, lt, max, min, ne, sql } from "drizzle-orm";
 import { BaseRepositoryWithTimestamps } from "./baseRepository";
 import * as schema from "../schema";
 import {
@@ -9,6 +9,7 @@ import {
   WorkflowGraphSnapshot,
   WorkflowSettings,
   WorkflowVersion,
+  type WorkflowSteps,
   type SecretCipher,
 } from "@senlo/core";
 import type { Database } from "../client";
@@ -291,6 +292,45 @@ export class WorkflowRepository
       .orderBy(this.table.id)
       .limit(5);
     return rows.map((r) => ({ ...r, status: r.status as Workflow["status"] }));
+  }
+
+  async findStepsByProject(projectId: number): Promise<WorkflowSteps[]> {
+    const versions = schema.workflowVersions;
+    const rows = await this.db
+      .select({
+        id: this.table.id,
+        name: this.table.name,
+        status: this.table.status,
+        settings: this.table.settings,
+        // The nodes alone: a version's edges are not needed here.
+        liveNodes: sql<WorkflowGraphSnapshot["nodes"] | null>`${versions.graph} -> 'nodes'`,
+        liveSettings: versions.settings,
+      })
+      .from(this.table)
+      .leftJoin(
+        versions,
+        and(eq(versions.id, this.table.activeVersionId), inArray(this.table.status, ["ACTIVE", "PAUSED"])),
+      )
+      .where(and(eq(this.table.projectId, projectId), ne(this.table.status, "ARCHIVED")))
+      .orderBy(this.table.id);
+    if (rows.length === 0) return [];
+
+    const drafts = new Map<number, WorkflowGraphSnapshot["nodes"]>(rows.map((r) => [r.id, []]));
+    const nodes = await this.db
+      .select()
+      .from(schema.workflowNodes)
+      .where(inArray(schema.workflowNodes.workflowId, [...drafts.keys()]));
+    for (const { workflowId, ...node } of nodes) {
+      drafts.get(workflowId)!.push({ ...node, data: node.data as Record<string, any> });
+    }
+
+    return rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      status: r.status as Workflow["status"],
+      draft: { nodes: drafts.get(r.id)!, settings: (r.settings as WorkflowSettings | null) ?? {} },
+      live: r.liveNodes ? { nodes: r.liveNodes, settings: (r.liveSettings as WorkflowSettings | null) ?? {} } : null,
+    }));
   }
 
   async findActiveByTrigger(projectId: number, eventName: string): Promise<Workflow[]> {

@@ -405,6 +405,20 @@ export interface IContactEventRepository {
    * those (a name the log does not have is left out).
    */
   eventStats(projectId: number, options: { names?: string[]; limit: number }): Promise<EventStat[]>;
+  /**
+   * Like `eventStats`, with how many came in the 7 and 30 days before `now`
+   * instead of the whole log. The log may hold less than 30 days: the caller
+   * knows the retention.
+   */
+  eventActivity(projectId: number, options: { names?: string[]; limit: number; now: Date }): Promise<EventActivity[]>;
+}
+
+/** One event name's recent activity in a project's event log. */
+export interface EventActivity {
+  name: string;
+  last7Days: number;
+  last30Days: number;
+  lastSeenAt: Date;
 }
 
 /** One event name in a project's event log (within its retention). */
@@ -623,6 +637,19 @@ export interface IWorkflowRepository {
    * events API to say why nothing started. At most 5, oldest first.
    */
   findIdleByTrigger(projectId: number, eventName: string): Promise<Array<Pick<Workflow, "id" | "name" | "status">>>;
+  /**
+   * Steps and settings of every automation of the project that is not
+   * archived, oldest first: to find what they refer to without reading them
+   * one by one.
+   */
+  findStepsByProject(projectId: number): Promise<WorkflowSteps[]>;
+}
+
+/** An automation's steps, without its edges. */
+export interface WorkflowSteps extends Pick<Workflow, "id" | "name" | "status"> {
+  draft: { nodes: WorkflowGraphSnapshot["nodes"]; settings: WorkflowSettings };
+  /** What its runs follow: the active version of a live or paused automation, which a later draft may differ from. */
+  live: { nodes: WorkflowGraphSnapshot["nodes"]; settings: WorkflowSettings } | null;
 }
 
 /** A new run: always RUNNING, at its trigger step. */

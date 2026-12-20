@@ -48,6 +48,7 @@ import { MailerFactory } from "./services/mail";
 import { TemplateService } from "./services/emailTemplateService";
 import { TemplateImportService } from "./services/templateImportService";
 import { EventIngestionService } from "./services/eventIngestionService";
+import { EventRegistryService } from "./services/eventRegistryService";
 import { ProjectService } from "./services/projectService";
 import { SavedRowService } from "./services/savedRowService";
 import { SettingsService } from "./services/settingsService";
@@ -115,6 +116,8 @@ export interface Services {
   dashboard: DashboardService;
   emailProvider: EmailProviderService;
   events: EventIngestionService;
+  /** The project's events as the Events page lists and describes them. */
+  eventRegistry: EventRegistryService;
   project: ProjectService;
   savedRow: SavedRowService;
   settings: SettingsService;
@@ -252,6 +255,7 @@ export function createServices({
             provider.type === "TWILIO" ? twilioStatusCallbackUrl(appUrl, messageLogId) : undefined,
         }
       : null,
+    r.eventDefinitions,
   );
 
   const audience = new AudienceService(r.suppressions, r.contacts, r.workflows, automation, r.projects, guard, hooks);
@@ -263,6 +267,7 @@ export function createServices({
     automationRuns: new AutomationRunsService(r, automation, guard, hooks, sandbox),
     audience,
     events: new EventIngestionService(r.contacts, r.contactEvents, audience, automation, r.phoneSuppressions),
+    eventRegistry: new EventRegistryService(r, guard, hooks),
     auth: new AuthService(r.apiKeys, r.projects, tokenVerifiers),
     campaign,
     dashboard: new DashboardService(r.dashboard, r.projects, guard),

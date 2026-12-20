@@ -69,6 +69,7 @@ function fakes(graph: { nodes?: any[]; edges?: any[] } = {}, domains?: string[])
     openSecret: vi.fn(async (token: string) => (token.startsWith("sealed:") ? token.slice(7) : null)),
     findActiveByTrigger: async () => [],
     findIdleByTrigger: async () => [],
+    findStepsByProject: async () => [],
   };
   const versions: WorkflowVersion[] = [];
   const contactEvents = {
