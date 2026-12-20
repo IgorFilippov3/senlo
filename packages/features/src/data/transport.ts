@@ -22,7 +22,7 @@ export const SENLO_ACTION_METHODS = {
   apiKeys: ["list", "create", "delete"],
   suppressions: ["listForProject", "delete"],
   dashboard: ["get"],
-  events: ["list", "create", "update", "delete"],
+  events: ["list", "suggestFields", "create", "update", "delete"],
   workflows: ["list", "create", "saveGraph", "setStatus", "delete", "stats", "updateSettings", "runStats", "eventNames", "connect", "fieldSuggestions", "runs", "run", "cancelRun", "testRun", "contactRuns", "export", "import", "createFromTemplate", "report", "sent", "abTests", "selectAbWinner"],
 } as const satisfies { [G in keyof SenloActions]: readonly (keyof SenloActions[G])[] };
 

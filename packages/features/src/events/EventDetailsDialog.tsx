@@ -21,22 +21,29 @@ export interface EventDetailsDialogProps {
   /** Full URL of `POST /api/events`. */
   endpoint: string;
   onClose: () => void;
+  /** Opens the form: to edit the description, or to write the first one. */
   onEdit: () => void;
+  /** The form is being prepared. */
+  isOpeningForm?: boolean;
   onDelete: () => void;
 }
 
 /** One event: what it means, its fields, the automations that use it and the code that sends it. */
-export function EventDetailsDialog({ projectId, event, retentionDays, endpoint, onClose, onEdit, onDelete }: EventDetailsDialogProps) {
+export function EventDetailsDialog({ projectId, event, retentionDays, endpoint, onClose, onEdit, isOpeningForm, onDelete }: EventDetailsDialogProps) {
   const { paths, renderLink } = useSenloNavigation();
-  const { data: suggestions } = useFieldSuggestions(projectId, event.name);
-  const { data: apiKeys } = useApiKeys(projectId);
+  const suggestions = useFieldSuggestions(projectId, event.name);
+  const apiKeys = useApiKeys(projectId);
   // Nothing described: the code shows the fields that came.
-  const seenFields = event.fields.length === 0 ? (suggestions?.event ?? []) : [];
+  const seenFields = event.fields.length === 0 ? (suggestions.data?.event ?? []) : [];
   const example = {
     name: event.name,
     fields: event.fields.length > 0 ? event.fields.map((f) => f.name) : seenFields,
     types: Object.fromEntries(event.fields.map((f) => [f.name, f.type])),
   };
+  // Opened once what it shows is known, so it does not grow on screen. A failed request is not waited for.
+  const isWaiting = (query: { isLoading: boolean; failureCount: number }) => query.isLoading && query.failureCount === 0;
+  if ((event.fields.length === 0 && isWaiting(suggestions)) || isWaiting(apiKeys)) return null;
+
   const link = "font-medium text-zinc-900 underline underline-offset-4";
 
   return (
@@ -56,6 +63,10 @@ export function EventDetailsDialog({ projectId, event, retentionDays, endpoint, 
               Edit
             </Button>
           </>
+        ) : event.kind !== "system" ? (
+          <Button onClick={onEdit} disabled={isOpeningForm}>
+            Describe
+          </Button>
         ) : undefined
       }
     >
@@ -67,7 +78,7 @@ export function EventDetailsDialog({ projectId, event, retentionDays, endpoint, 
 
         {(event.fields.length > 0 || seenFields.length > 0) && (
           <section className="space-y-2">
-            <h3 className="font-semibold text-zinc-900">{event.fields.length > 0 ? "Payload fields" : "Fields in recent events"}</h3>
+            <h3 className="font-semibold text-zinc-900">{event.fields.length > 0 ? "Data sent with the event" : "Data in recent events"}</h3>
             <ul className="space-y-1.5">
               {event.fields.map((f) => (
                 <li key={f.name} className="flex flex-wrap items-baseline gap-x-2">
@@ -117,7 +128,7 @@ export function EventDetailsDialog({ projectId, event, retentionDays, endpoint, 
               {event.name === "contact_added" && "Senlo also fires this event by itself when a contact is created. "}
               Put the person&apos;s address in <code>email</code>, and send from your server, so the key stays secret.
             </p>
-            {apiKeys && !apiKeys.some((k) => k.permissions.includes("send")) && (
+            {apiKeys.data && !apiKeys.data.some((k) => k.permissions.includes("send")) && (
               <p className="text-zinc-600">
                 This workspace has no API key that can send events. {renderLink(paths.apiKeys(projectId), "Create API key", link)}
               </p>

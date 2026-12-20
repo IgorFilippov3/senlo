@@ -218,6 +218,9 @@ const handlers: HandlerTable<SenloServerActions> = {
   ),
 
   "events.list": read((s, userId, projectId: number) => s.eventRegistry.list(userId, validateId(projectId, "projectId"))),
+  "events.suggestFields": read((s, userId, projectId: number, name: string) =>
+    s.eventRegistry.suggestFields(userId, validateId(projectId, "projectId"), name),
+  ),
   "events.create": form((s, userId, projectId: number, values: unknown) => s.eventRegistry.create(userId, validateId(projectId, "projectId"), values)),
   "events.update": form((s, userId, projectId: number, name: string, values: unknown) =>
     s.eventRegistry.update(userId, validateId(projectId, "projectId"), name, values),

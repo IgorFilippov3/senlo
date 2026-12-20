@@ -11,6 +11,7 @@ import type {
   EmailTemplate,
   EventDefinition,
   EventDefinitionValues,
+  EventFieldSuggestions,
   EventRegistryList,
   FormActionResult,
   MandrillImportReport,
@@ -159,6 +160,8 @@ export interface SenloActions {
   events: {
     /** The workspace's events: described, seen but not described, and Senlo's own. */
     list(projectId: number): Promise<ActionResult<EventRegistryList>>;
+    /** Fields to describe an event with: from its recent events, or what the automations read from it. */
+    suggestFields(projectId: number, name: string): Promise<ActionResult<EventFieldSuggestions>>;
     create(projectId: number, values: EventDefinitionValues): Promise<FormActionResult<EventDefinition>>;
     /** Everything but the name, which automations and the user's code refer to. */
     update(projectId: number, name: string, values: Partial<Omit<EventDefinitionValues, "name">>): Promise<FormActionResult<EventDefinition>>;

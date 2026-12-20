@@ -5,9 +5,16 @@
 import { z } from "zod";
 import { AccessGuard } from "../access";
 import { auditActor, type Caller } from "../caller";
-import { EVENT_FIELD_TYPES, type EventDefinition } from "../domain";
+import { EVENT_FIELD_TYPES, type EventDefinition, type EventField } from "../domain";
 import { FormValidationError, NotFoundError } from "../errors";
-import { eventUses, registryEvents, type EventRegistryList } from "../event-registry";
+import {
+  eventUses,
+  fieldOfName,
+  fieldsOfPayloads,
+  registryEvents,
+  type EventFieldSuggestions,
+  type EventRegistryList,
+} from "../event-registry";
 import { ServiceHooks } from "../hooks";
 import type {
   IContactEventRepository,
@@ -16,15 +23,17 @@ import type {
   IWorkflowRepository,
 } from "../ports";
 import { parseInput } from "../validation";
+import { FIELD_SUGGESTION_SAMPLE, type WorkflowService } from "./workflowService";
 import { EVENT_NAME_PATTERN, SYSTEM_EVENT_TYPES, isSystemEvent } from "../workflow-events";
 
 /** How many event names are read from the log, the latest first. More means names made up per request. */
 export const REGISTRY_LOG_LIMIT = 200;
 
 export const MAX_EVENT_FIELDS = 50;
+const MAX_FIELD_NAME_LENGTH = 100;
 
 const FieldSchema = z.object({
-  name: z.string().trim().min(1, "Every field needs a name").max(100, "Field name: 100 characters at most"),
+  name: z.string().trim().min(1, "Every field needs a name").max(MAX_FIELD_NAME_LENGTH, `Field name: ${MAX_FIELD_NAME_LENGTH} characters at most`),
   type: z.enum(EVENT_FIELD_TYPES).default("string"),
   description: z
     .string()
@@ -77,7 +86,7 @@ export const UpdateEventDefinitionSchema = z
 export interface EventRegistryRepositories {
   projects: Pick<IProjectRepository, "findById">;
   eventDefinitions: IEventDefinitionRepository;
-  contactEvents: Pick<IContactEventRepository, "eventActivity">;
+  contactEvents: Pick<IContactEventRepository, "eventActivity" | "payloadFieldTypes">;
   workflows: Pick<IWorkflowRepository, "findStepsByProject">;
 }
 
@@ -91,6 +100,7 @@ export class EventRegistryService {
 
   constructor(
     private readonly repos: EventRegistryRepositories,
+    private readonly automations: Pick<WorkflowService, "eventFieldsRead">,
     access?: AccessGuard,
     private readonly hooks: ServiceHooks = ServiceHooks.none,
   ) {
@@ -119,6 +129,27 @@ export class EventRegistryService {
       events: registryEvents({ definitions, activity: [...latest, ...rest], uses, retentionDays }),
       retentionDays,
     };
+  }
+
+  /**
+   * Fields to fill the form with when an event is described: those its
+   * recent events carried, or, when none did, those the automations read
+   * from it. Only ones the form would accept.
+   */
+  async suggestFields(caller: Caller, projectId: number, name: string): Promise<EventFieldSuggestions> {
+    await this.access.requireProject(caller, projectId, "read");
+    if (typeof name !== "string") return { fields: [], from: null };
+    const usable = (fields: EventField[]) =>
+      fields
+        .filter((f) => f.name !== "" && f.name === f.name.trim() && f.name.length <= MAX_FIELD_NAME_LENGTH)
+        .slice(0, MAX_EVENT_FIELDS);
+
+    const seen = usable(
+      fieldsOfPayloads(await this.repos.contactEvents.payloadFieldTypes(projectId, name, FIELD_SUGGESTION_SAMPLE)),
+    );
+    if (seen.length > 0) return { fields: seen, from: "events" };
+    const read = usable((await this.automations.eventFieldsRead(caller, projectId, name)).map(fieldOfName));
+    return { fields: read, from: read.length > 0 ? "automations" : null };
   }
 
   /** Describes an event, one that already came or one the app will send later. */

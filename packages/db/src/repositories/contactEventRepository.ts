@@ -4,7 +4,7 @@
 
 import { and, count, desc, eq, gte, inArray, max, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import type { ContactEvent, EventActivity, EventStat, IContactEventRepository } from "@senlo/core";
+import type { ContactEvent, EventActivity, EventStat, IContactEventRepository, PayloadFieldType } from "@senlo/core";
 import * as schema from "../schema";
 import { contactEvents } from "../schema";
 
@@ -106,6 +106,27 @@ export class ContactEventRepository implements IContactEventRepository {
       LIMIT 200
     `)) as unknown as { rows: Array<{ key: string }> };
     return result.rows.map((r) => r.key);
+  }
+
+  async payloadFieldTypes(projectId: number, name: string, sample: number): Promise<PayloadFieldType[]> {
+    // The values stay in the database: only their types are read.
+    const result = (await this.db.execute(sql`
+      SELECT DISTINCT f.key AS key,
+        CASE
+          WHEN jsonb_typeof(f.value) = 'string'
+            AND f.value #>> '{}' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}([T ][0-9]{2}:[0-9]{2}.*)?$' THEN 'date'
+          ELSE jsonb_typeof(f.value)
+        END AS type
+      FROM (
+        SELECT payload FROM ${contactEvents}
+        WHERE project_id = ${projectId} AND name = ${name} AND jsonb_typeof(payload) = 'object'
+        ORDER BY id DESC
+        LIMIT ${sample}
+      ) e, jsonb_each(e.payload) AS f
+      ORDER BY 1, 2
+      LIMIT 500
+    `)) as unknown as { rows: PayloadFieldType[] };
+    return result.rows.map(({ key, type }) => ({ key, type }));
   }
 
   async eventStats(projectId: number, options: { names?: string[]; limit: number }): Promise<EventStat[]> {

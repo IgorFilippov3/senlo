@@ -9,7 +9,7 @@
  */
 
 import type { EventDefinition, EventField, EventSource, WorkflowStatus } from "./domain";
-import type { EventActivity, WorkflowSteps } from "./ports";
+import type { EventActivity, PayloadFieldType, WorkflowSteps } from "./ports";
 import { automationEvents, type AutomationEventRole } from "./workflow-connect";
 import { SYSTEM_EVENT_TYPES, isSystemEvent, type SystemEventType } from "./workflow-events";
 
@@ -55,6 +55,30 @@ export interface EventRegistryList {
   events: RegistryEvent[];
   /** Days the event log is kept; null: forever. */
   retentionDays: number | null;
+}
+
+/** Fields to start an event's description from. */
+export interface EventFieldSuggestions {
+  fields: EventField[];
+  /** `events`: seen in recent events; `automations`: what the automations read, as none carried any; null: nothing to suggest. */
+  from: "events" | "automations" | null;
+}
+
+/** A field per key. Values of several types, or only nulls, are text: what can be said about them for sure. */
+export function fieldsOfPayloads(types: readonly PayloadFieldType[]): EventField[] {
+  const byKey = new Map<string, Set<EventField["type"]>>();
+  for (const { key, type } of types) {
+    const known = byKey.get(key) ?? new Set();
+    if (type !== "null") known.add(type);
+    byKey.set(key, known);
+  }
+  return [...byKey].map(([name, known]) => ({ name, type: known.size === 1 ? [...known][0]! : "string" }));
+}
+
+/** A field nobody has sent yet, its type guessed from the name only where the name leaves little doubt. */
+export function fieldOfName(name: string): EventField {
+  if (name === "tags") return { name, type: "array" };
+  return { name, type: /(_at|At|_date|Date)$/.test(name) || name === "date" ? "date" : "string" };
 }
 
 export const SYSTEM_EVENT_INFO: Record<SystemEventType, { description: string; fields: EventField[] }> = {

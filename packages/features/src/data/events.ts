@@ -23,6 +23,17 @@ export function useProjectEvents(projectId: number) {
   });
 }
 
+/**
+ * Asks for the fields an event's description can start from. On demand, not a
+ * query: the form is opened with the answer, so it has its full size at once.
+ */
+export function useSuggestEventFields(projectId: number) {
+  const actions = useSenloActions();
+  return useMutation({
+    mutationFn: async (name: string) => unwrap(await actions.events.suggestFields(projectId, name)),
+  });
+}
+
 /** Describes an event, or changes the description of `name`. */
 export function useSaveEvent(projectId: number) {
   const actions = useSenloActions();
