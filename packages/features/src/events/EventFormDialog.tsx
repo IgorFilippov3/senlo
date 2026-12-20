@@ -27,6 +27,8 @@ export interface EventFormDialogProps {
   projectId: number;
   /** The event to edit, or to describe when nobody has yet; without one, a new event. */
   event?: RegistryEvent;
+  /** The name a new event starts with. */
+  initialName?: string;
   /** Fields to start from when `event` has no description yet. */
   suggestions?: EventFieldSuggestions;
   onClose: () => void;
@@ -39,7 +41,7 @@ const SUGGESTED_FROM = {
 } as const;
 
 /** Describes an event: its name (once), what it means and what its payload carries. */
-export function EventFormDialog({ projectId, event, suggestions, onClose, onSaved }: EventFormDialogProps) {
+export function EventFormDialog({ projectId, event, initialName, suggestions, onClose, onSaved }: EventFormDialogProps) {
   const save = useSaveEvent(projectId);
   const [rows, setRows] = useState<FieldRow[]>(() => (suggestions?.fields ?? event?.fields ?? []).map((f, key) => ({ ...f, key })));
 
@@ -74,7 +76,7 @@ export function EventFormDialog({ projectId, event, suggestions, onClose, onSave
       <form onSubmit={submit} className="space-y-5">
         {!event && (
           <FormField label="Name" required hint="Lowercase letters, digits and _ . : - It cannot be changed later.">
-            <Input name="name" placeholder="trial_started" maxLength={64} required autoFocus className="font-mono" />
+            <Input name="name" defaultValue={initialName} placeholder="trial_started" maxLength={64} required autoFocus className="font-mono" />
           </FormField>
         )}
         <FormField label="Description" hint="When it happens, for you and your team">

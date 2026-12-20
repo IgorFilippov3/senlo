@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { WorkflowService } from "../services/workflowService";
 import { FormValidationError, LimitReachedError, NotFoundError, NotPublishableError, ValidationError } from "../errors";
 import { principalFromApiKey } from "../api-principal";
-import type { Campaign, Project, Workflow, WorkflowGraphSnapshot, WorkflowVersion } from "../domain";
+import type { Campaign, EventDefinition, Project, Workflow, WorkflowGraphSnapshot, WorkflowVersion } from "../domain";
 import type { EmailTemplate } from "../emailTemplate";
 import type { WorkflowSteps } from "../ports";
 
@@ -74,7 +74,6 @@ function fakes(graph: { nodes?: any[]; edges?: any[] } = {}, domains?: string[])
   };
   const versions: WorkflowVersion[] = [];
   const contactEvents = {
-    recentNames: vi.fn(async (_projectId: number, _limit: number) => ["trial_started", "invoice.paid"]),
     payloadKeys: vi.fn(async (_projectId: number, name: string, _sample: number) => (name === "trial_started" ? ["plan", "trial_ends_at"] : [])),
     eventStats: vi.fn(async (_projectId: number, o: { names?: string[]; limit: number }) =>
       [
@@ -86,6 +85,11 @@ function fakes(graph: { nodes?: any[]; edges?: any[] } = {}, domains?: string[])
         .slice(0, o.limit),
     ),
   };
+  const definitions: EventDefinition[] = [];
+  const eventDefinitions = {
+    findByProject: async (projectId: number) => definitions.filter((d) => d.projectId === projectId),
+    findByName: async (projectId: number, name: string) => definitions.find((d) => d.projectId === projectId && d.name === name) ?? null,
+  };
   const contacts = {
     attributeKeys: vi.fn(async (_projectId: number, _sample: number) => ["company", "plan"]),
     anyWithPhone: vi.fn(async (_projectId: number) => true),
@@ -93,7 +97,7 @@ function fakes(graph: { nodes?: any[]; edges?: any[] } = {}, domains?: string[])
   const templates = { findById: vi.fn(async (_id: number) => null as EmailTemplate | null) };
   return {
     service: new WorkflowService(
-      { workflows, projects, campaigns, contactEvents, contacts, templates },
+      { workflows, projects, campaigns, contactEvents, eventDefinitions, contacts, templates },
       undefined,
       undefined,
       domains ? { verifiedDomains: async () => domains } : null,
@@ -101,6 +105,7 @@ function fakes(graph: { nodes?: any[]; edges?: any[] } = {}, domains?: string[])
     templates,
     workflows,
     contactEvents,
+    definitions,
     contacts,
     rows,
     versions,
@@ -182,11 +187,36 @@ describe("WorkflowService", () => {
     await expect(service.fieldSuggestions("alice", 2, "x")).rejects.toBeInstanceOf(NotFoundError);
   });
 
-  it("suggests the project's recent event names to its users only", async () => {
-    const { service, contactEvents } = fakes();
-    expect(await service.recentEventNames("alice", 1)).toEqual(["trial_started", "invoice.paid"]);
-    expect(contactEvents.recentNames).toHaveBeenCalledWith(1, 50);
-    await expect(service.recentEventNames("alice", 2)).rejects.toBeInstanceOf(NotFoundError);
+  it("knows a described event's fields before the first one comes, in the rule builder and on the Connect tab", async () => {
+    const { service, definitions } = fakes({
+      nodes: [
+        { id: "t", type: "trigger", data: { event: "trial_started" } },
+        { id: "w", type: "wait_event", data: { event: "paid", filters: { op: "and", rules: [{ source: "event", path: "coupon", operator: "exists" }] } } },
+      ],
+    });
+    const describe = (name: string, fields: string[], lastSeenAt: Date | null = null) =>
+      definitions.push({
+        id: definitions.length + 1,
+        projectId: 1,
+        name,
+        source: "server",
+        description: null,
+        fields: fields.map((f) => ({ name: f, type: "string" as const })),
+        lastSeenAt,
+        createdAt: new Date(),
+      });
+    describe("trial_started", ["seats", "plan"]);
+    describe("paid", ["amount"], new Date("2026-10-01T00:00:00Z"));
+
+    // Described first, then what came besides.
+    expect((await service.fieldSuggestions("alice", 1, "trial_started")).event).toEqual(["seats", "plan", "trial_ends_at"]);
+    expect((await service.fieldSuggestions("alice", 1, "paid")).event).toEqual(["amount"]);
+
+    expect(await service.connectInfo("alice", 10)).toMatchObject([
+      { name: "trial_started", fields: ["seats", "plan"], lastSeenAt: new Date("2026-12-01T00:00:00Z") },
+      // Not in the log any more: the description has the date. The automation also reads `coupon`.
+      { name: "paid", fields: ["amount", "coupon"], lastSeenAt: new Date("2026-10-01T00:00:00Z") },
+    ]);
   });
 
   it("tells the Connect tab which events the automation needs, their fields and when they last came", async () => {

@@ -50,8 +50,12 @@ export function useSaveEvent(projectId: number) {
           : await actions.events.update(projectId, input.name, input.values),
         FORM_FIELDS,
       ),
-    // Awaited, so the list already has the change when the dialog closes.
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.events.all }),
+    onSuccess: () => {
+      // The rule builder suggests the described fields.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workflows.allFieldSuggestions() });
+      // Awaited, so the list already has the change when the dialog closes.
+      return queryClient.invalidateQueries({ queryKey: queryKeys.events.all });
+    },
   });
 }
 

@@ -7,7 +7,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import type { Workflow, WorkflowEdge, WorkflowNode, WorkflowReportPeriod, WorkflowSettings } from "@senlo/core";
 import { MESSAGE_STEP_CHANNELS, automationEvents, validateWorkflowGraph } from "@senlo/core";
-import { AutomationBuilder, WorkflowSettingsForm, abTestToEmail, useAutomationStore } from "@senlo/automation-builder";
+import { AutomationBuilder, WorkflowSettingsForm, abTestToEmail, useAutomationStore, type BuilderEvent } from "@senlo/automation-builder";
 import { Button, Dialog } from "@senlo/ui";
 import { WorkflowEditorShell } from "../automations/WorkflowEditorShell";
 import { TestRunDialog } from "../automations/RunsPanel";
@@ -16,7 +16,9 @@ import { AbTestsTab } from "../automations/AbTestsTab";
 import { ConnectTab, WentLiveDialog, isWaitingForFirstEvent } from "../automations/ConnectTab";
 import { NewEmailDialog } from "../automations/NewEmailDialog";
 import { StepEmail } from "../automations/StepEmail";
+import { EventFormDialog } from "../events/EventFormDialog";
 import { useApiKeys } from "../data/api-keys";
+import { useProjectEvents } from "../data/events";
 import {
   WORKFLOW_TABS,
   WORKFLOW_TAB_LABELS,
@@ -30,7 +32,6 @@ import { useLogRetention } from "../data/workspaces";
 import {
   WorkflowNotReadyError,
   useFieldSuggestions,
-  useRecentEventNames,
   useSaveWorkflowGraph,
   useSaveWorkflowSettings,
   useExportWorkflow,
@@ -171,11 +172,34 @@ export function WorkflowEditorScreen({
   const save = useSaveWorkflowGraph(workflow.id);
   const changeStatus = useSetWorkflowStatus();
   const { data: triggers = [] } = useProjectCampaigns(workflow.projectId, { refetchOnFocus: true });
-  const { data: eventNames = [] } = useRecentEventNames(workflow.projectId);
+  const { data: registry } = useProjectEvents(workflow.projectId);
+  const events = useMemo<BuilderEvent[]>(
+    () =>
+      (registry?.events ?? [])
+        // A name only this automation has is what was typed here, maybe with a typo: not a suggestion.
+        .filter((e) => e.kind !== "expected" || e.usedBy.some((use) => use.workflowId !== workflow.id))
+        .map((e) => ({
+          name: e.name,
+          description: e.description,
+          fields: e.fields,
+          received: e.lastSeenAt !== null,
+          described: e.kind === "described",
+        })),
+    [registry, workflow.id],
+  );
   // Payload keys follow the event the trigger listens for, as it is on screen.
   const triggerEvent = (nodes.find((n) => n.type === "trigger")?.data as { event?: unknown } | undefined)?.event;
   const triggerEventName = typeof triggerEvent === "string" && triggerEvent !== "" ? triggerEvent : null;
-  const { data: fieldSuggestions } = useFieldSuggestions(workflow.projectId, triggerEventName);
+  const { data: triggerFields } = useFieldSuggestions(workflow.projectId, triggerEventName);
+  const fieldSuggestions = useMemo(() => {
+    const described = registry?.events.find((e) => e.name === triggerEventName)?.fields ?? [];
+    return {
+      contact: triggerFields?.contact ?? [],
+      // The described ones are here already while the rest load.
+      event: [...new Set([...described.map((f) => f.name), ...(triggerFields?.event ?? [])])],
+      described,
+    };
+  }, [registry, triggerEventName, triggerFields]);
   const { data: retention } = useLogRetention(workflow.projectId);
   const { data: runStats } = useWorkflowRunStats(workflow.id, { refetchInterval: status === "ACTIVE" ? 10000 : undefined });
   const report = useWorkflowReport(workflow.id, period, {
@@ -195,6 +219,9 @@ export function WorkflowEditorScreen({
   const [wentLive, setWentLive] = useState(false);
   /** The step that asked for a new email: its name to start with, and what to tell it. */
   const [newEmail, setNewEmail] = useState<{ name?: string; onCreated: (email: { id: number; name: string }) => void } | null>(null);
+
+  /** The step (or the goal) that asked for a new event. */
+  const [newEvent, setNewEvent] = useState<{ name?: string; onCreated: (name: string) => void } | null>(null);
 
   // Winners of the A/B tests, for the canvas's cards; only an automation with a test asks.
   const hasAbTest = nodes.some((n) => n.type === "ab_test");
@@ -430,13 +457,14 @@ export function WorkflowEditorScreen({
         <AutomationBuilder
           triggers={triggers}
           stats={nodeStats}
-          eventNames={eventNames}
+          events={events}
           fieldSuggestions={fieldSuggestions}
           historyRetentionDays={retention?.days}
           abWinners={abWinners}
           hiddenStepTypes={hiddenStepTypes}
           onOpenConnect={() => setTab("connect")}
           onCreateEmail={setNewEmail}
+          onCreateEvent={setNewEvent}
           renderEmail={(triggerId, subject) => {
             const trigger = triggers.find((t) => t.id === triggerId);
             // Keyed: the open preview belongs to one email, not to the panel.
@@ -547,6 +575,17 @@ export function WorkflowEditorScreen({
           }}
         />
       )}
+      {newEvent && (
+        <EventFormDialog
+          projectId={workflow.projectId}
+          initialName={newEvent.name}
+          onClose={() => setNewEvent(null)}
+          onSaved={(event) => {
+            newEvent.onCreated(event.name);
+            setNewEvent(null);
+          }}
+        />
+      )}
       <WentLiveDialog
         isOpen={wentLive}
         onClose={() => setWentLive(false)}
@@ -568,7 +607,8 @@ export function WorkflowEditorScreen({
         errors={testErrors}
       />
       <Dialog
-        isOpen={settingsDraft !== null}
+        // Steps aside for the new event's form and comes back with it; the draft is kept here.
+        isOpen={settingsDraft !== null && newEvent === null}
         onClose={() => setSettingsDraft(null)}
         title="Automation settings"
         footer={
@@ -586,8 +626,9 @@ export function WorkflowEditorScreen({
           <WorkflowSettingsForm
             value={settingsDraft}
             onChange={setSettingsDraft}
-            eventNames={eventNames}
+            events={events}
             fieldSuggestions={fieldSuggestions}
+            onCreateEvent={setNewEvent}
           />
         )}
         {settingsErrors && (

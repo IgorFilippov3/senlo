@@ -22,6 +22,7 @@ import type {
   ContactRepository,
   ICampaignRepository,
   IContactEventRepository,
+  IEventDefinitionRepository,
   IEmailTemplateRepository,
   IProjectRepository,
   IWorkflowRepository,
@@ -151,7 +152,9 @@ export interface WorkflowServiceRepositories {
   workflows: IWorkflowRepository;
   projects: Pick<IProjectRepository, "findById">;
   campaigns: Pick<ICampaignRepository, "findById" | "findByProject">;
-  contactEvents: Pick<IContactEventRepository, "recentNames" | "payloadKeys" | "eventStats">;
+  contactEvents: Pick<IContactEventRepository, "payloadKeys" | "eventStats">;
+  /** The events the project described: their fields are known before the first one comes. */
+  eventDefinitions: Pick<IEventDefinitionRepository, "findByName" | "findByProject">;
   contacts: Pick<ContactRepository, "attributeKeys" | "anyWithPhone">;
   /** The templates email steps send: read for the API's warnings. */
   templates: Pick<IEmailTemplateRepository, "findById">;
@@ -188,9 +191,6 @@ export interface FieldSuggestions {
   /** Payload keys of recent events with the trigger's name. */
   event: string[];
 }
-
-/** How many event names the trigger panel suggests. */
-export const RECENT_EVENT_NAMES_LIMIT = 50;
 
 /**
  * Workflows as the builder manages them: list, create with a starting
@@ -244,12 +244,6 @@ export class WorkflowService {
     return workflow;
   }
 
-  /** Event names the project has sent, most recently used first: the trigger panel's suggestions. */
-  async recentEventNames(userId: string, projectId: number): Promise<string[]> {
-    await this.access.requireProject(userId, projectId, "read");
-    return this.repos.contactEvents.recentNames(projectId, RECENT_EVENT_NAMES_LIMIT);
-  }
-
   /**
    * The events the project gets, for an agent choosing names and fields:
    * Senlo's system events first (always, they come by themselves), then the
@@ -289,18 +283,25 @@ export class WorkflowService {
     const snapshot = { nodes, edges };
     const events = automationEvents(snapshot, settings);
     if (events.length === 0) return [];
-    const [stats, emails] = await Promise.all([
+    const [stats, emails, definitions] = await Promise.all([
       this.repos.contactEvents.eventStats(projectId, { names: events.map((e) => e.name), limit: events.length }),
       this.emailsOf(projectId, snapshot),
+      this.repos.eventDefinitions.findByProject(projectId),
     ]);
+    const described = new Map(definitions.map((d) => [d.name, d]));
     const seen = new Map(stats.map((s) => [s.name, s.lastSeenAt]));
     const read = automationEventFields(snapshot, settings, emails);
     return Promise.all(
       events.map(async (e) => {
-        const lastSeenAt = seen.get(e.name) ?? null;
+        const inLog = seen.get(e.name) ?? null;
+        // A description keeps the date after the log has dropped the event.
+        const lastSeenAt = inLog ?? described.get(e.name)?.lastSeenAt ?? null;
+        // Everything the app is to send: what the event is described with, and what this automation reads besides.
+        const known = [...new Set([...(described.get(e.name)?.fields ?? []).map((f) => f.name), ...(read.get(e.name) ?? [])])];
         const fields =
-          read.get(e.name) ??
-          (lastSeenAt ? await this.repos.contactEvents.payloadKeys(projectId, e.name, FIELD_SUGGESTION_SAMPLE) : []);
+          known.length === 0 && inLog
+            ? await this.repos.contactEvents.payloadKeys(projectId, e.name, FIELD_SUGGESTION_SAMPLE)
+            : known;
         return { ...e, fields, lastSeenAt };
       }),
     );
@@ -308,18 +309,18 @@ export class WorkflowService {
 
   /**
    * Field names for the rule builder: the project's contact attributes, and
-   * the payload keys its events named `eventName` carried. Sampled from the
-   * latest rows; a suggestion, not a schema.
+   * the fields of `eventName`: the described ones, then the payload keys seen.
+   * Sampled from the latest rows; a suggestion, not a schema.
    */
   async fieldSuggestions(userId: string, projectId: number, eventName?: string | null): Promise<FieldSuggestions> {
     await this.access.requireProject(userId, projectId, "read");
-    const [contact, event] = await Promise.all([
+    const name = eventName && isValidEventName(eventName) ? eventName : null;
+    const [contact, seen, definition] = await Promise.all([
       this.repos.contacts.attributeKeys(projectId, FIELD_SUGGESTION_SAMPLE),
-      eventName && isValidEventName(eventName)
-        ? this.repos.contactEvents.payloadKeys(projectId, eventName, FIELD_SUGGESTION_SAMPLE)
-        : Promise.resolve([]),
+      name ? this.repos.contactEvents.payloadKeys(projectId, name, FIELD_SUGGESTION_SAMPLE) : [],
+      name ? this.repos.eventDefinitions.findByName(projectId, name) : null,
     ]);
-    return { contact, event };
+    return { contact, event: [...new Set([...(definition?.fields ?? []).map((f) => f.name), ...seen])] };
   }
 
   /**

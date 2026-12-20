@@ -178,8 +178,6 @@ export interface SenloActions {
     setStatus(workflowId: number, status: Workflow["status"]): Promise<ActionResult<void>>;
     delete(workflowId: number): Promise<ActionResult<void>>;
     stats(workflowId: number): Promise<ActionResult<WorkflowNodeStats[]>>;
-    /** Event names the project has sent, most recent first (trigger suggestions). */
-    eventNames(projectId: number): Promise<ActionResult<string[]>>;
     /** The saved automation's events with the fields to send and when each last came (the Connect tab). */
     connect(workflowId: number): Promise<ActionResult<AutomationEventInfo[]>>;
     /** Goal, entry rules, kind; a live workflow publishes a new version. */

@@ -1,14 +1,14 @@
-import React, { useId } from "react";
+import React from "react";
 import { Plus, X } from "lucide-react";
 import {
   isConditionGroup,
-  isValidEventName,
   RULE_OPERATORS,
   VALUELESS_OPERATORS,
   type ConditionGroup,
   type ConditionPlace,
   type ConditionRule,
   type ConditionSource,
+  type EventField,
   type RuleOperator,
 } from "@senlo/core";
 import {
@@ -27,7 +27,6 @@ import {
   SOURCE_LABELS,
   appendAt,
   emptyGroup,
-  fieldOptions,
   newRule,
   removeAt,
   replaceAt,
@@ -36,6 +35,8 @@ import {
   type RulePath,
 } from "../conditions/rules";
 import { useBuilderContext } from "./BuilderContext";
+import { EventSelect } from "./EventSelect";
+import { FieldSelect } from "./FieldSelect";
 
 export interface EmailStepOption {
   id: string;
@@ -48,14 +49,16 @@ interface Props {
   place: ConditionPlace;
   /** Email steps of the automation, for email rules. */
   emailSteps?: EmailStepOption[];
+  /** Fields of the event these rules read, when it is not the one that starts the automation (a wait's, the goal's). */
+  eventFields?: EventField[];
 }
 
 /**
  * Rules in a group ("all" or "any"), with one level of nested groups: what
  * a Condition in rules mode checks, or a trigger's filters.
  */
-export function RuleEditor({ group = emptyGroup(), onChange, place, emailSteps = [] }: Props) {
-  return <GroupEditor root={group} path={[]} group={group} onChange={onChange} place={place} emailSteps={emailSteps} />;
+export function RuleEditor({ group = emptyGroup(), onChange, place, emailSteps = [], eventFields }: Props) {
+  return <GroupEditor root={group} path={[]} group={group} onChange={onChange} place={place} emailSteps={emailSteps} eventFields={eventFields} />;
 }
 
 function GroupEditor({
@@ -65,6 +68,7 @@ function GroupEditor({
   onChange,
   place,
   emailSteps,
+  eventFields,
 }: {
   root: ConditionGroup;
   path: RulePath;
@@ -72,6 +76,7 @@ function GroupEditor({
   onChange: (group: ConditionGroup) => void;
   place: ConditionPlace;
   emailSteps: EmailStepOption[];
+  eventFields?: EventField[];
 }) {
   const nested = path.length > 0;
   const firstSource = SOURCES_BY_PLACE[place][0];
@@ -111,6 +116,7 @@ function GroupEditor({
             onChange={onChange}
             place={place}
             emailSteps={emailSteps}
+            eventFields={eventFields}
           />
         ) : (
           <RuleRow
@@ -118,6 +124,7 @@ function GroupEditor({
             rule={item}
             place={place}
             emailSteps={emailSteps}
+            eventFields={eventFields}
             onChange={(rule) => onChange(replaceAt(root, [...path, index], rule))}
             onRemove={() => onChange(removeAt(root, [...path, index]))}
           />
@@ -146,17 +153,18 @@ function RuleRow({
   rule,
   place,
   emailSteps,
+  eventFields,
   onChange,
   onRemove,
 }: {
   rule: ConditionRule;
   place: ConditionPlace;
   emailSteps: EmailStepOption[];
+  eventFields?: EventField[];
   onChange: (rule: ConditionRule) => void;
   onRemove: () => void;
 }) {
-  const { fieldSuggestions, eventNames, historyRetentionDays } = useBuilderContext();
-  const listId = useId();
+  const { historyRetentionDays } = useBuilderContext();
 
   return (
     <div className="rounded-md border border-gray-200 bg-gray-50 p-2 space-y-1.5">
@@ -183,18 +191,14 @@ function RuleRow({
 
       {(rule.source === "contact" || rule.source === "event" || rule.source === "step") && (
         <>
-          <Input
+          <FieldSelect
+            source={rule.source}
             value={rule.path}
-            list={listId}
-            onChange={(e) => onChange({ ...rule, path: e.target.value.trim() })}
+            onChange={(path) => onChange({ ...rule, path })}
+            eventFields={eventFields}
             placeholder={rule.source === "contact" ? "plan, email, tags…" : "field in the payload, e.g. reason"}
-            className="h-7 font-mono text-[11px]"
+            className="h-7 text-[11px]"
           />
-          <datalist id={listId}>
-            {fieldOptions(rule.source, fieldSuggestions).map((field) => (
-              <option key={field} value={field} />
-            ))}
-          </datalist>
           <Select value={rule.operator} onValueChange={(op) => onChange(withOperator(rule, op as RuleOperator))}>
             <SelectTrigger className="h-7 text-[11px]">
               <SelectValue />
@@ -229,19 +233,13 @@ function RuleRow({
               <SelectItem value="did_not">did not do</SelectItem>
             </SelectContent>
           </Select>
-          <Input
+          <EventSelect
+            aria-label="Event"
             value={rule.event}
-            list={listId}
-            onChange={(e) => onChange({ ...rule, event: e.target.value.trim().toLowerCase() })}
+            onChange={(event) => onChange({ ...rule, event })}
             placeholder="event name, e.g. project_created"
-            className="h-7 font-mono text-[11px]"
-            aria-invalid={(rule.event !== "" && !isValidEventName(rule.event)) || undefined}
+            className="h-7 text-[11px]"
           />
-          <datalist id={listId}>
-            {eventNames.map((name) => (
-              <option key={name} value={name} />
-            ))}
-          </datalist>
           <div className="flex items-center gap-1 text-[11px] text-gray-600">
             <span>in the last</span>
             <Input

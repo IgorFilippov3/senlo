@@ -1,4 +1,4 @@
-import React, { useId } from "react";
+import React from "react";
 import {
   FormField,
   Input,
@@ -9,8 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@senlo/ui";
-import { fieldOptions } from "../conditions/rules";
-import { useBuilderContext } from "./BuilderContext";
+import { FieldSelect } from "./FieldSelect";
 import { OnErrorField } from "./OnErrorField";
 
 interface Until {
@@ -34,8 +33,6 @@ const UNITS = (
 
 /** Wait for a time, or until a date from the trigger event or the contact (with an offset). */
 export function DelayConfig({ data, onChange }: Props) {
-  const { fieldSuggestions } = useBuilderContext();
-  const listId = useId();
   const mode = data.mode === "until" ? "until" : "for";
   const until = (data.until as Until | undefined) ?? { source: "event", path: "" };
   const setUntil = (next: Partial<Until>) => onChange({ until: { ...until, ...next } });
@@ -94,18 +91,14 @@ export function DelayConfig({ data, onChange }: Props) {
                 <SelectItem value="contact">Contact</SelectItem>
               </SelectContent>
             </Select>
-            <Input
-              value={until.path ?? ""}
-              list={listId}
-              onChange={(e) => setUntil({ path: e.target.value.trim() })}
-              placeholder={until.source === "contact" ? "e.g. renews_at" : "e.g. trial_ends_at"}
-              className="mt-2 font-mono text-xs"
-            />
-            <datalist id={listId}>
-              {fieldOptions(until.source ?? "event", fieldSuggestions).map((field) => (
-                <option key={field} value={field} />
-              ))}
-            </datalist>
+            <div className="mt-2">
+              <FieldSelect
+                source={until.source ?? "event"}
+                value={until.path ?? ""}
+                onChange={(path) => setUntil({ path })}
+                placeholder={until.source === "contact" ? "e.g. renews_at" : "e.g. trial_ends_at"}
+              />
+            </div>
           </FormField>
           <FormField>
             <Label>Offset</Label>

@@ -23,7 +23,7 @@ export const SENLO_ACTION_METHODS = {
   suppressions: ["listForProject", "delete"],
   dashboard: ["get"],
   events: ["list", "suggestFields", "create", "update", "delete"],
-  workflows: ["list", "create", "saveGraph", "setStatus", "delete", "stats", "updateSettings", "runStats", "eventNames", "connect", "fieldSuggestions", "runs", "run", "cancelRun", "testRun", "contactRuns", "export", "import", "createFromTemplate", "report", "sent", "abTests", "selectAbWinner"],
+  workflows: ["list", "create", "saveGraph", "setStatus", "delete", "stats", "updateSettings", "runStats", "connect", "fieldSuggestions", "runs", "run", "cancelRun", "testRun", "contactRuns", "export", "import", "createFromTemplate", "report", "sent", "abTests", "selectAbWinner"],
 } as const satisfies { [G in keyof SenloActions]: readonly (keyof SenloActions[G])[] };
 
 /** `"group.method"` for every method of an actions interface. */

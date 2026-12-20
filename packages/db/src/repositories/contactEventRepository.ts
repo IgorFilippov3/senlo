@@ -81,18 +81,6 @@ export class ContactEventRepository implements IContactEventRepository {
     return rows.map((r) => this.map(r));
   }
 
-  async recentNames(projectId: number, limit: number): Promise<string[]> {
-    const last = max(contactEvents.createdAt);
-    const rows = await this.db
-      .select({ name: contactEvents.name, last })
-      .from(contactEvents)
-      .where(eq(contactEvents.projectId, projectId))
-      .groupBy(contactEvents.name)
-      .orderBy(desc(last), contactEvents.name)
-      .limit(limit);
-    return rows.map((r) => r.name);
-  }
-
   async payloadKeys(projectId: number, name: string, sample: number): Promise<string[]> {
     const result = (await this.db.execute(sql`
       SELECT DISTINCT k AS key

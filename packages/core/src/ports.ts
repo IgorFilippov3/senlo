@@ -396,8 +396,6 @@ export interface IContactEventRepository {
   existsSince(contactId: number, name: string, since: Date): Promise<boolean>;
   /** The contact's `name` events at or after `since`, newest first, at most `limit`. */
   listSince(contactId: number, name: string, since: Date, limit: number): Promise<ContactEvent[]>;
-  /** Event names the project used, most recently used first (builder suggestions). */
-  recentNames(projectId: number, limit: number): Promise<string[]>;
   /** Top-level payload keys of the project's latest `sample` events named `name`, sorted. */
   payloadKeys(projectId: number, name: string, sample: number): Promise<string[]>;
   /** The same keys with every type their values had, one row per pair, sorted by key. `date`: text that is an ISO date. */

@@ -76,20 +76,6 @@ describe("contact events", () => {
     expect(await events.existsSince(contactId, "other", daysAgo(7))).toBe(false);
   });
 
-  it("lists the project's event names, most recently used first", async () => {
-    const { projectId, contactId } = await seedContact();
-    const other = await seedContact();
-    const old = await events.record({ projectId, contactId, name: "old", payload: {} });
-    await age(old!.id, 10);
-    const mid = await events.record({ projectId, contactId, name: "mid", payload: {} });
-    await age(mid!.id, 5);
-    await events.record({ projectId, contactId, name: "old", payload: {} }); // used again today
-    await events.record({ ...other, name: "elsewhere", payload: {} });
-
-    expect(await events.recentNames(projectId, 10)).toEqual(["old", "mid"]);
-    expect(await events.recentNames(projectId, 1)).toEqual(["old"]);
-  });
-
   it("counts each event over the last 7 and 30 days", async () => {
     const { projectId, contactId } = await seedContact();
     const other = await seedContact();
