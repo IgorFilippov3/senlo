@@ -1,0 +1,52 @@
+---
+title: Events
+description: What happens in your product, described in one place, so anyone can build an automation on it.
+---
+
+```bash
+curl -X POST https://senlo.io/api/events \
+  -H "Authorization: Bearer $SENLO_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "event": "trial_extended", "email": "ada@example.com", "payload": { "days": 7 } }'
+```
+
+An **event** is something a person did or that happened to them: a trial started, a payment failed, an order shipped. Your app sends it with [`POST /api/events`](../api/events.mdx), and [automations](./triggers-and-automations.mdx) start, continue or end on it.
+
+The **Events** page of a workspace lists all of them: what each means, where it comes from, when the last one came, how many came in the last 7 and 30 days, and which automations use it. Filter the list by source, or search by name and description.
+
+## What is in the list
+
+| Event | How it looks |
+| --- | --- |
+| **Described** | Somebody wrote down what it means. It stays in the list whether or not it comes. |
+| **Came without a description** | Your app sent it. **Describe** opens a form with its name and the fields of its recent payloads filled in. |
+| **Expected by an automation** | An automation names it, but none has come. Either your app does not send it yet, or the name has a typo. |
+| **Senlo's own** | `contact_added`, `contact_updated` and `tag_added`, marked *Senlo*. |
+
+Describing an event changes nothing about how it is accepted: an event with any valid name goes through, described or not.
+
+## Describe an event
+
+**Add event** takes a name, a description and the data the event carries. You can do it before your app sends the first one; an automation can use the event and its fields right away.
+
+- **Name.** Lowercase letters, digits and `_ . : -`, up to 64 characters. It cannot be changed later, because your app and your automations refer to it.
+- **Description.** When it happens, in plain words, for whoever builds the automation.
+- **Data sent with the event.** The fields of `payload`, each with a type and what it is. Emails read a field as `{{event.days}}`, and filters suggest it. The list is a reference for your team: Senlo does not check payloads against it, and events with other fields are accepted too.
+
+Deleting an event removes its description only. Your app can go on sending it, and automations still react to it.
+
+## Send it
+
+Open an event to see the request that sends it, in curl and Node, with a sample value for each field. Send events from your server, so the API key stays secret.
+
+## In automations
+
+A trigger, a **Wait for event** step, the goal and a history rule all pick from the same list, with each event's description. **Create event** at its end describes a new one without leaving the automation. A name can also be typed by hand.
+
+## How long events are kept
+
+The log of events that came is kept as long as the workspace keeps its email details (see data retention in the workspace settings). The 7 and 30 day counts are left out when the log is kept for less. A described event remembers when it last came even after the log forgets; an event nobody described leaves the list with its last entry in the log, unless an automation uses it.
+
+## From an agent or a script
+
+[`GET /api/v1/events`](../api/v1-automations.mdx) returns the same list, and `POST /api/v1/events` describes an event. Coding agents use them through the [MCP server](../agents/mcp.mdx) as `list_events` and `create_event`.

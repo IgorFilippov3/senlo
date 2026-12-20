@@ -62,7 +62,7 @@ Three names are system events with a side effect on the contact. Any other name 
 
 Then the event is stored in the contact's event history, and every **active** [automation](../concepts/triggers-and-automations.mdx) whose trigger listens for that exact name starts a run for the contact, unless one is already running for them. An automation on `tag_added` can be limited to one tag; it then starts only when `payload.tags` contains it.
 
-Events are kept as long as the workspace keeps its delivery log (see data retention in the workspace settings).
+Every event shows on the workspace's **Events** page, where you can say what it means and what its payload carries: see [Events](../concepts/events.mdx). The event itself is kept as long as the workspace keeps its delivery log (see data retention in the workspace settings).
 
 ## Response
 

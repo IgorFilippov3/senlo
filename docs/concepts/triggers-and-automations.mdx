@@ -53,7 +53,7 @@ Events an automation can start on:
 | `contact_added` | A contact is created. |
 | `contact_updated` | Your app updates a contact. |
 | `tag_added` | Your app tags a contact. The trigger can be limited to one tag. |
-| any name of your own | Whatever your app reports: `trial_started`, `invoice_failed`, `project_created`. Type the name in the trigger, or pick one your app has already sent. |
+| any name of your own | Whatever your app reports: `trial_started`, `invoice_failed`, `project_created`. Pick it from the workspace's [events](./events.mdx), create it there, or type the name. |
 
 An automation starts only on its own event name: an automation on `trial_started` ignores `invoice_failed`.
 
@@ -88,7 +88,7 @@ A run that is no longer wanted (the invoice got paid, the user left) is ended wi
 
 ### Runs and test runs
 
-**Connect**, the automation's last tab, lists every event your app has to send for it: the one that starts it, those its steps wait for and the goal, each with when it last came. It has the request in curl and Node with the payload fields the automation reads, and a prompt that gives the whole job to a coding agent.
+**Connect**, the automation's last tab, lists every event your app has to send for it: the one that starts it, those its steps wait for and the goal, each with when it last came. It has the request in curl and Node with the event's described fields and those the automation reads, and a prompt that gives the whole job to a coding agent.
 
 **Runs** in the editor's header lists the automation's runs, newest first, filtered by status or contact. A run opens as a timeline: each step, the branch it took, why it was skipped (an unsubscribed contact, the frequency cap), its error, and the run's context (the trigger event and step outputs). **Contact history** shows one contact's runs across all automations of the workspace.
 
