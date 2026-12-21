@@ -30,6 +30,7 @@ import {
   EmailWorkerProcessor,
   createAutomationWorker,
   createEmailWorker,
+  createIntegrationWorker,
 } from "./worker";
 
 export interface RunningWorkers {
@@ -125,6 +126,7 @@ export function startWorkers({
   const workers: Array<[string, Worker]> = [
     ["email", createEmailWorker(emailProcessor, connection)],
     ["automation", createAutomationWorker(automationProcessor, connection)],
+    ["integration", createIntegrationWorker(services.integrations, connection)],
   ];
 
   // The maintenance worker runs the automation sweeper every five minutes

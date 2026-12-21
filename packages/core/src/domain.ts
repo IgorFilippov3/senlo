@@ -191,6 +191,19 @@ export type IntegrationProvider = (typeof INTEGRATION_PROVIDERS)[number];
 export const INTEGRATION_STATUSES = ["pending", "active", "error"] as const;
 export type IntegrationStatus = (typeof INTEGRATION_STATUSES)[number];
 
+/** The one-off import of a service's customers as contacts. */
+export interface IntegrationImport {
+  status: "running" | "done" | "failed";
+  startedAt: Date;
+  finishedAt: Date | null;
+  /** Contacts created or updated so far. */
+  contacts: number;
+  /** Customers left out: no usable email. */
+  skipped: number;
+  /** Why it failed, for the user. */
+  error: string | null;
+}
+
 /** A service connected to a workspace (`integrations`), at most one per provider. Server-side only: `config` holds its secrets. */
 export interface Integration {
   id: number;
@@ -204,13 +217,15 @@ export interface Integration {
   /** When the service's last webhook was accepted. */
   lastEventAt: Date | null;
   lastError: string | null;
+  /** The last import of its customers; null before the first. */
+  customerImport: IntegrationImport | null;
   createdAt: Date;
   updatedAt: Date;
 }
 
 /** An integration as a browser may see it: without its secrets. */
 export interface PublicIntegration
-  extends Pick<Integration, "id" | "provider" | "configUnreadable" | "status" | "lastEventAt" | "lastError" | "createdAt"> {
+  extends Pick<Integration, "id" | "provider" | "configUnreadable" | "status" | "lastEventAt" | "lastError" | "customerImport" | "createdAt"> {
   /** The start and end of the key, to tell which one it is; null when it cannot be read. */
   keyHint: string | null;
   /** Connected to the service's test mode: no real money behind its events. */

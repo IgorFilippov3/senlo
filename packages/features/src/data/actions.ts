@@ -178,6 +178,8 @@ export interface SenloActions {
     connect(projectId: number, provider: IntegrationProvider, values: { apiKey: string }): Promise<FormActionResult<PublicIntegration>>;
     /** `webhookRemoved: false`: the webhook is still at the service, and the user has to delete it there. */
     disconnect(projectId: number, provider: IntegrationProvider): Promise<ActionResult<{ webhookRemoved: boolean }>>;
+    /** Imports the service's customers as contacts, in the background. Sends nothing. */
+    import(projectId: number, provider: IntegrationProvider): Promise<ActionResult<PublicIntegration>>;
     /** The latest webhooks of a service, newest first. */
     recentWebhooks(projectId: number, provider: IntegrationProvider): Promise<ActionResult<IntegrationWebhook[]>>;
   };

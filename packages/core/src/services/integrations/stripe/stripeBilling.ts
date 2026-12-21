@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { billingMoney, monthlyAmount, type BillingAttributes, type BillingPayload, type BillingStatus } from "../../../billing-events";
+import type { StripeGet } from "./stripeApi";
 import type { StripeCustomer, StripeItem, StripeSubscription } from "./types";
 
 /** The name of a product, by its id. */
@@ -94,4 +95,33 @@ export async function billingOf(
 
 export function isoDate(seconds: number | null | undefined): string | null {
   return seconds === null || seconds === undefined ? null : new Date(seconds * 1000).toISOString();
+}
+
+/** What stays on a contact whose last subscription ended: what they had, and no revenue. */
+export async function canceledBilling(
+  customer: StripeCustomer,
+  subscription: StripeSubscription,
+  productName: ProductName,
+): Promise<BillingAttributes> {
+  const plan = mainItem(subscription.items.data);
+  return {
+    billing_plan: plan ? await productName(plan.price.product) : null,
+    billing_mrr: 0,
+    billing_currency: subscription.currency.toUpperCase(),
+    billing_status: "canceled",
+    billing_customer_since: isoDate(customer.created),
+  };
+}
+
+/** Product names asked for once each. */
+export function cachedProductName(get: StripeGet): ProductName {
+  const names = new Map<string, Promise<string | null>>();
+  return (id) => {
+    let name = names.get(id);
+    if (!name) {
+      name = get<{ name?: string | null }>("products", id).then((product) => product.name ?? null);
+      names.set(id, name);
+    }
+    return name;
+  };
 }

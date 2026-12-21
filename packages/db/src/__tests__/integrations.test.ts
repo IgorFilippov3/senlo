@@ -47,7 +47,7 @@ describe("integrations", () => {
   it("starts pending, with nothing received yet", async () => {
     const projectId = await seedProject();
     const created = await integrations.create({ projectId, provider: "stripe" });
-    expect(created).toMatchObject({ projectId, provider: "stripe", config: {}, status: "pending", lastEventAt: null, lastError: null });
+    expect(created).toMatchObject({ projectId, provider: "stripe", config: {}, status: "pending", lastEventAt: null, lastError: null, customerImport: null });
     expect(await integrations.findById(created!.id)).toEqual(created);
     expect(await integrations.findById(created!.id + 1)).toBeNull();
   });
@@ -103,6 +103,16 @@ describe("integrations", () => {
       lastEventAt: at,
     });
     expect(await integrations.update(id + 1, { status: "error" })).toBeNull();
+  });
+
+  it("keeps the state of its import, dates included", async () => {
+    const { id } = await connect(await seedProject());
+    const startedAt = new Date("2026-12-21T10:00:00Z");
+    const state = { status: "running" as const, startedAt, finishedAt: null, contacts: 100, skipped: 2, error: null };
+    expect((await integrations.update(id, { customerImport: state }))?.customerImport).toEqual(state);
+    expect((await integrations.findById(id))?.customerImport).toEqual(state);
+    // Other changes leave it alone.
+    expect((await integrations.update(id, { lastError: null }))?.customerImport).toEqual(state);
   });
 
   it("goes with its project, and its webhook log goes with it", async () => {

@@ -4,10 +4,11 @@
 
 import { Queue } from "bullmq";
 import type { Redis } from "ioredis";
-import type { EmailJobData, AutomationJobData } from "./types";
+import type { EmailJobData, AutomationJobData, IntegrationJobData } from "./types";
 
 export const EMAIL_QUEUE_NAME = "email-queue";
 export const AUTOMATION_QUEUE_NAME = "automation-queue";
+export const INTEGRATION_QUEUE_NAME = "integration-queue";
 
 /** Where queues and workers keep their state. */
 export interface QueueConnection {
@@ -19,6 +20,7 @@ export interface QueueConnection {
 export interface SenloQueues {
   email: Queue<EmailJobData>;
   automation: Queue<AutomationJobData>;
+  integration: Queue<IntegrationJobData>;
 }
 
 /**
@@ -46,6 +48,15 @@ export function createQueues({ connection, prefix }: QueueConnection): SenloQueu
         backoff: { type: "exponential", delay: 1000 },
         removeOnComplete: true,
         removeOnFail: false,
+      },
+    }),
+    integration: new Queue<IntegrationJobData>(INTEGRATION_QUEUE_NAME, {
+      ...options,
+      defaultJobOptions: {
+        // A failed import says why on the page; the user starts it again.
+        attempts: 1,
+        removeOnComplete: true,
+        removeOnFail: 50,
       },
     }),
   };

@@ -6,7 +6,8 @@ import { billingMoney, type BillingEvent, type BillingPayload } from "../../../b
 import { constantTimeEqual, hmacHex } from "../../../signing";
 import { IntegrationApiError, type BillingUpdate, type IntegrationAdapter } from "../types";
 import { stripeGet, stripeRequest, type FetchLike, type StripeGet } from "./stripeApi";
-import { billingOf, isoDate, mainItem, sameItems, subscriptionPrice, type ProductName } from "./stripeBilling";
+import { billingOf, cachedProductName, canceledBilling, isoDate, mainItem, sameItems, subscriptionPrice, type ProductName } from "./stripeBilling";
+import { stripeCustomers } from "./stripeImport";
 import { connectStripe, disconnectStripe, type StripeConfig } from "./stripeConnection";
 import type { StripeCharge, StripeCustomer, StripeEvent, StripeInvoice, StripeItem, StripeList, StripeSubscription } from "./types";
 
@@ -72,6 +73,12 @@ export function createStripeAdapter({
         : null;
     },
 
+    customers(config) {
+      const { apiKey } = config as StripeConfig;
+      if (!apiKey) throw new IntegrationApiError("There is no Stripe API key. Connect Stripe again.");
+      return stripeCustomers(stripeGet(requestWith(apiKey)));
+    },
+
     async read(body, config) {
       const event = body as StripeEvent;
       if (!isHandled(event.type)) return null;
@@ -84,12 +91,14 @@ export function createStripeAdapter({
 
 /** Reads one webhook: each product is asked for once. */
 class StripeReader {
-  private readonly products = new Map<string, Promise<string | null>>();
+  private readonly productName: ProductName;
 
   constructor(
     private readonly get: StripeGet,
     private readonly now: () => number,
-  ) {}
+  ) {
+    this.productName = cachedProductName(get);
+  }
 
   async read(type: StripeEventType, event: StripeEvent): Promise<BillingUpdate | null> {
     switch (type) {
@@ -118,15 +127,7 @@ class StripeReader {
       // that was never paid for (`incomplete`) says nothing.
       attributes:
         billing ??
-        (type === "customer.subscription.deleted"
-          ? {
-              billing_plan: payload.plan,
-              billing_mrr: 0,
-              billing_currency: payload.currency,
-              billing_status: "canceled",
-              billing_customer_since: isoDate(customer.created),
-            }
-          : undefined),
+        (type === "customer.subscription.deleted" ? await canceledBilling(customer, subscription, this.productName) : undefined),
     };
   }
 
@@ -228,15 +229,6 @@ class StripeReader {
     const item = mainItem(items);
     return item ? this.productName(item.price.product) : null;
   }
-
-  private readonly productName: ProductName = (id) => {
-    let name = this.products.get(id);
-    if (!name) {
-      name = this.get<{ name?: string | null }>("products", id).then((product) => product.name ?? null);
-      this.products.set(id, name);
-    }
-    return name;
-  };
 }
 
 const contactOf = (customer: StripeCustomer): BillingUpdate["customer"] => ({

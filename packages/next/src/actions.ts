@@ -252,6 +252,11 @@ const handlers: HandlerTable<SenloServerActions> = {
       s.integrations.disconnect(userId, validateId(projectId, "projectId"), provider),
     false,
   ),
+  "integrations.import": write(
+    (s, userId, projectId: number, provider: string) =>
+      s.integrations.startImport(userId, validateId(projectId, "projectId"), provider),
+    false,
+  ),
   "integrations.recentWebhooks": read((s, userId, projectId: number, provider: string) =>
     s.integrations.recentWebhooks(userId, validateId(projectId, "projectId"), provider),
   ),

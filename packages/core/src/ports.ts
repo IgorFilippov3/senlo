@@ -480,7 +480,7 @@ export interface IIntegrationRepository {
   /** Changes the given parts (`config` as a whole); null when there is no such integration. */
   update(
     id: number,
-    data: Partial<Pick<Integration, "config" | "status" | "lastEventAt" | "lastError">>,
+    data: Partial<Pick<Integration, "config" | "status" | "lastEventAt" | "lastError" | "customerImport">>,
   ): Promise<Integration | null>;
   /** Whether there was one to delete. Its webhook log goes with it. */
   delete(id: number): Promise<boolean>;

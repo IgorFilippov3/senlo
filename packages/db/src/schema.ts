@@ -889,6 +889,8 @@ export const integrations = pgTable(
     status: text("status").notNull().default("pending"),
     lastEventAt: timestamp("last_event_at", { withTimezone: true }),
     lastError: text("last_error"),
+    /** `IntegrationImport`, dates as ISO strings. */
+    customerImport: jsonb("customer_import"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

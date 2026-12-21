@@ -1,5 +1,6 @@
 import { Worker, Job, UnrecoverableError } from "bullmq";
-import type { EmailJobData, AutomationJobData } from "./types";
+import type { EmailJobData, AutomationJobData, IntegrationJobData } from "./types";
+import type { IntegrationService } from "../services/integrations/integrationService";
 import type { EmailProviderType } from "../domain";
 import type { ContactBlockedListener, HostedSending, IProjectRepository, TestSandbox } from "../ports";
 import {
@@ -29,6 +30,7 @@ import { ServiceHooks } from "../hooks";
 import {
   AUTOMATION_QUEUE_NAME,
   EMAIL_QUEUE_NAME,
+  INTEGRATION_QUEUE_NAME,
   type QueueConnection,
 } from "./queue";
 
@@ -605,5 +607,19 @@ export function createAutomationWorker(
       await processor.processAutomationJob(job);
     },
     { connection: connection as any, prefix },
+  );
+}
+
+/** Imports of connected services' customers; two at a time, each a stream of API pages. */
+export function createIntegrationWorker(
+  integrations: Pick<IntegrationService, "runImport">,
+  { connection, prefix }: QueueConnection,
+) {
+  return new Worker(
+    INTEGRATION_QUEUE_NAME,
+    async (job: Job<IntegrationJobData>) => {
+      await integrations.runImport(job.data);
+    },
+    { connection: connection as any, prefix, concurrency: 2 },
   );
 }

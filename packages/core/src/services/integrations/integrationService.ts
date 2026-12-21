@@ -2,29 +2,48 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { Queue } from "bullmq";
 import { AccessGuard } from "../../access";
 import { BILLING_EVENT_TYPES } from "../../billing-events";
 import { auditActor, type Caller } from "../../caller";
-import type { Integration, IntegrationWebhook, PublicIntegration } from "../../domain";
-import { NotFoundError } from "../../errors";
+import type { Integration, IntegrationImport, IntegrationWebhook, PublicIntegration } from "../../domain";
+import { NotFoundError, QuotaExceededError, ValidationError } from "../../errors";
 import { ServiceHooks } from "../../hooks";
 import { consoleLogger, logError, type Logger } from "../../logger";
-import type { IIntegrationRepository, IProjectRepository } from "../../ports";
+import type { ContactRepository, IIntegrationRepository, IProjectRepository } from "../../ports";
+import type { IntegrationJobData } from "../../queue/types";
+import type { AudienceService } from "../audienceService";
 import type { EventRegistryService } from "../eventRegistryService";
 import { INTEGRATION_ADAPTERS } from "./adapters";
-import type { IntegrationAdapter } from "./types";
+import { contactForCustomer } from "./customerContact";
+import { IntegrationApiError, UnusableWebhookError, type IntegrationAdapter } from "./types";
 
 /** How many of the latest webhooks the Integrations page shows. */
 export const RECENT_WEBHOOKS = 20;
 
+/** An import still running after this is taken for one whose worker stopped, and may be started again. */
+export const IMPORT_STALE_MS = 60 * 60 * 1000;
+
+/** How often an import writes how far it got. */
+export const IMPORT_PROGRESS_EVERY = 100;
+
 export interface IntegrationRepositories {
   projects: Pick<IProjectRepository, "findById">;
   integrations: IIntegrationRepository;
+  contacts: Pick<ContactRepository, "findByEmailAnyCase" | "update" | "mergeAttributes">;
+}
+
+export interface IntegrationServiceDeps {
+  registry: Pick<EventRegistryService, "describeIntegrationEvents">;
+  audience: Pick<AudienceService, "addContactQuietly">;
+  /** Where imports are queued for the worker. Without it nothing can be imported. */
+  queue?: Pick<Queue<IntegrationJobData>, "add">;
 }
 
 /**
- * Connects a workspace to the services its billing events come from. Their
- * secrets never leave here: callers get `PublicIntegration`.
+ * Connects a workspace to the services its billing events come from, and
+ * imports their customers once. Their secrets never leave here: callers get
+ * `PublicIntegration`.
  */
 export class IntegrationService {
   private readonly access: AccessGuard;
@@ -32,7 +51,7 @@ export class IntegrationService {
 
   constructor(
     private readonly repos: IntegrationRepositories,
-    private readonly registry: Pick<EventRegistryService, "describeIntegrationEvents">,
+    private readonly deps: IntegrationServiceDeps,
     /** Where the services reach this Senlo: the host's own address, not a project's domain. */
     private readonly appUrl: string,
     access?: AccessGuard,
@@ -63,6 +82,7 @@ export class IntegrationService {
   /**
    * Connects the service, or connects it anew with another key. What the
    * service refuses is a `FormValidationError`, and leaves things as they were.
+   * The first connection imports the service's customers.
    */
   async connect(caller: Caller, projectId: number, provider: string, rawInput: unknown): Promise<PublicIntegration> {
     await this.access.requireProject(caller, projectId, "write");
@@ -94,6 +114,14 @@ export class IntegrationService {
 
     await this.describeEvents(projectId);
     await this.audit(caller, created ? "connected" : "reconnected", saved);
+    if (adapter.customers && !saved.customerImport) {
+      try {
+        saved = await this.queueImport(saved);
+      } catch (error) {
+        // Connected all the same; the page offers the import.
+        logError(this.logger, "Could not start an integration's import", error, { integrationId: saved.id });
+      }
+    }
     return toPublic(saved, adapter);
   }
 
@@ -108,6 +136,88 @@ export class IntegrationService {
     await this.repos.integrations.delete(integration.id);
     await this.audit(caller, "disconnected", integration);
     return { webhookRemoved };
+  }
+
+  /** Imports the service's customers as contacts again, in the worker. Sends nothing and starts no automation. */
+  async startImport(caller: Caller, projectId: number, provider: string): Promise<PublicIntegration> {
+    await this.access.requireProject(caller, projectId, "write");
+    const { integration, adapter } = await this.require(projectId, provider);
+    if (!adapter.customers) throw new ValidationError("There is nothing to import from this service.");
+    if (integration.configUnreadable || integration.status === "pending") {
+      throw new ValidationError("Connect the service again first: its key cannot be used.");
+    }
+    const last = integration.customerImport;
+    if (last?.status === "running" && Date.now() - last.startedAt.getTime() < IMPORT_STALE_MS) {
+      throw new ValidationError("An import is running already.");
+    }
+    const saved = await this.queueImport(integration);
+    await this.audit(caller, "import_started", saved);
+    return toPublic(saved, adapter);
+  }
+
+  /** The worker's side of an import. Writes how it went on the integration; never throws. */
+  async runImport({ integrationId, startedAt }: IntegrationJobData): Promise<void> {
+    const integration = await this.repos.integrations.findById(integrationId);
+    const adapter = integration && this.adapters.get(integration.provider);
+    const state = integration?.customerImport;
+    // Disconnected, or started again since.
+    if (!integration || !adapter?.customers || state?.status !== "running" || state.startedAt.toISOString() !== startedAt) return;
+
+    let contacts = 0;
+    let skipped = 0;
+    /** Writes the state unless the import is no longer this one; false then. */
+    const write = async (patch: Partial<IntegrationImport> = {}): Promise<boolean> => {
+      const now = await this.repos.integrations.findById(integrationId);
+      if (now?.customerImport?.startedAt.toISOString() !== startedAt) return false;
+      await this.repos.integrations.update(integrationId, { customerImport: { ...state, contacts, skipped, ...patch } });
+      return true;
+    };
+
+    try {
+      for await (const { customer, attributes } of adapter.customers(integration.config)) {
+        try {
+          const contact = await contactForCustomer(this.repos.contacts, this.deps.audience, integration.projectId, customer);
+          await this.repos.contacts.mergeAttributes(contact.id, { ...attributes });
+          contacts++;
+        } catch (error) {
+          if (!(error instanceof UnusableWebhookError)) throw error;
+          skipped++;
+        }
+        if ((contacts + skipped) % IMPORT_PROGRESS_EVERY === 0 && !(await write())) return;
+      }
+      await write({ status: "done", finishedAt: new Date() });
+    } catch (error) {
+      const known = error instanceof IntegrationApiError || error instanceof QuotaExceededError;
+      if (!known) logError(this.logger, "Integration import failed", error, { integrationId });
+      const message = known ? (error as Error).message : "Senlo could not finish the import. Start it again.";
+      try {
+        await write({ status: "failed", finishedAt: new Date(), error: message });
+      } catch (writeError) {
+        logError(this.logger, "Could not note a failed integration import", writeError, { integrationId });
+      }
+    }
+  }
+
+  private async queueImport(integration: Integration): Promise<Integration> {
+    const queue = this.deps.queue;
+    if (!queue) throw new ValidationError("This server has no worker queue for imports.");
+    const startedAt = new Date();
+    const state: IntegrationImport = { status: "running", startedAt, finishedAt: null, contacts: 0, skipped: 0, error: null };
+    const saved = await this.repos.integrations.update(integration.id, { customerImport: state });
+    if (!saved) throw new NotFoundError("Integration");
+    try {
+      await queue.add(
+        "import-customers",
+        { integrationId: integration.id, startedAt: startedAt.toISOString() },
+        { jobId: `import-${integration.id}-${startedAt.getTime()}` },
+      );
+    } catch (error) {
+      await this.repos.integrations.update(integration.id, {
+        customerImport: { ...state, status: "failed", finishedAt: new Date(), error: "The import could not be started. Try again." },
+      });
+      throw error;
+    }
+    return saved;
   }
 
   private adapter(provider: string): IntegrationAdapter {
@@ -137,7 +247,7 @@ export class IntegrationService {
   /** All at once, so that an automation can be built before the first one comes. They are also described as they come. */
   private async describeEvents(projectId: number): Promise<void> {
     try {
-      await this.registry.describeIntegrationEvents(projectId, BILLING_EVENT_TYPES);
+      await this.deps.registry.describeIntegrationEvents(projectId, BILLING_EVENT_TYPES);
     } catch (error) {
       logError(this.logger, "Could not describe integration events", error, { projectId });
     }
@@ -154,7 +264,7 @@ export class IntegrationService {
 }
 
 function toPublic(integration: Integration, adapter: IntegrationAdapter): PublicIntegration {
-  const { id, provider, configUnreadable, status, lastEventAt, lastError, createdAt } = integration;
+  const { id, provider, configUnreadable, status, lastEventAt, lastError, customerImport, createdAt } = integration;
   return {
     id,
     provider,
@@ -162,6 +272,7 @@ function toPublic(integration: Integration, adapter: IntegrationAdapter): Public
     status,
     lastEventAt,
     lastError,
+    customerImport,
     createdAt,
     ...adapter.describe(integration.config),
   };

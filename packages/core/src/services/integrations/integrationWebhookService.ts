@@ -2,9 +2,8 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { z } from "zod";
 import type { BillingAttributes, BillingEventType } from "../../billing-events";
-import type { Contact, Integration, IntegrationWebhook } from "../../domain";
+import type { Integration, IntegrationWebhook } from "../../domain";
 import { QuotaExceededError } from "../../errors";
 import { consoleLogger, logError, type Logger } from "../../logger";
 import type { ContactRepository, IContactEventRepository, IIntegrationRepository } from "../../ports";
@@ -12,15 +11,14 @@ import type { AudienceService } from "../audienceService";
 import type { AutomationService } from "../automationService";
 import type { EventRegistryService } from "../eventRegistryService";
 import { INTEGRATION_ADAPTERS } from "./adapters";
-import { IntegrationApiError, UnusableWebhookError, type BillingUpdate, type IntegrationAdapter, type IntegrationWebhookResult } from "./types";
+import { contactForCustomer } from "./customerContact";
+import { IntegrationApiError, UnusableWebhookError, type IntegrationAdapter, type IntegrationWebhookResult } from "./types";
 
 export interface IntegrationWebhookRepositories {
   integrations: Pick<IIntegrationRepository, "findById" | "update" | "recordWebhook">;
   contacts: Pick<ContactRepository, "findByEmailAnyCase" | "update" | "mergeAttributes">;
   contactEvents: Pick<IContactEventRepository, "findByIdempotencyKey">;
 }
-
-const EmailSchema = z.string().trim().toLowerCase().email();
 
 /** Shown in the webhook log; what exactly went wrong is in the server's log. */
 const TEMPORARY_FAILURE = "Senlo could not process it. The service will send it again.";
@@ -86,7 +84,7 @@ export class IntegrationWebhookService {
         return { status: "ignored" };
       }
 
-      const contact = await this.contactFor(projectId, update.customer);
+      const contact = await contactForCustomer(this.repos.contacts, this.audience, projectId, update.customer);
       // Before the event, so that the automations it starts read the new state.
       if (attributes) await this.repos.contacts.mergeAttributes(contact.id, attributes);
 
@@ -135,21 +133,6 @@ export class IntegrationWebhookService {
     } catch (error) {
       logError(this.logger, "Could not describe an integration event", error, { projectId, event: name });
     }
-  }
-
-  private async contactFor(projectId: number, customer: BillingUpdate["customer"]): Promise<Contact> {
-    const parsed = EmailSchema.safeParse(customer.email ?? "");
-    if (!parsed.success) {
-      throw new UnusableWebhookError(
-        customer.email?.trim() ? "The customer's email address is not valid." : "The customer has no email address.",
-      );
-    }
-    const name = customer.name?.trim() || null;
-    const known = await this.repos.contacts.findByEmailAnyCase(projectId, parsed.data);
-    if (!known) return this.audience.addContactQuietly({ projectId, email: parsed.data, name });
-    // The app's own name for the contact is kept.
-    if (name && !known.name) return (await this.repos.contacts.update(known.id, { name })) ?? known;
-    return known;
   }
 
   /** The webhook log and the integration's state. The webhook is dealt with by now, so a failure here is only logged. */

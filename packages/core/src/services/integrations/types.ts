@@ -18,6 +18,12 @@ export interface BillingUpdate {
   attributes?: Partial<BillingAttributes>;
 }
 
+/** A customer of the service with their billing as it is now, for the import. */
+export interface ImportedCustomer {
+  customer: BillingUpdate["customer"];
+  attributes: BillingAttributes;
+}
+
 /**
  * One service: how it is connected, how its webhooks are authenticated and
  * what they mean. `config` is the integration's own, with its secrets in the clear.
@@ -34,6 +40,8 @@ export interface IntegrationAdapter {
   disconnect(config: Record<string, unknown>): Promise<void>;
   /** What the user may see of the `config`. */
   describe(config: Record<string, unknown>): Pick<PublicIntegration, "keyHint" | "testMode">;
+  /** The service's customers, for a one-off import; a service without it has nothing to import. Errors as in `read`. */
+  customers?(config: Record<string, unknown>): AsyncIterable<ImportedCustomer>;
   /** Whether the body is signed with the integration's secret; false when there is no secret yet. Header names are lowercase. */
   verify(
     request: { rawBody: string; headers: Record<string, string> },

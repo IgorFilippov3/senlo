@@ -63,4 +63,5 @@ export interface StripeCharge {
 
 export interface StripeList<T> {
   data: T[];
+  has_more?: boolean;
 }

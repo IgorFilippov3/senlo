@@ -131,6 +131,7 @@ describe("dispatchSenloAction", () => {
         throw FormValidationError.field("apiKey", "Stripe does not accept this key.");
       }),
       disconnect: vi.fn(async () => ({ webhookRemoved: false })),
+      startImport: vi.fn(async () => ({ id: 42 })),
     };
     const { host, onMutated } = fakeHost({ integrations });
     expect(await dispatchSenloAction(host, "integrations.connect", ["7", "stripe", { apiKey: "rk" }])).toEqual({
@@ -141,6 +142,8 @@ describe("dispatchSenloAction", () => {
       success: true,
       data: { webhookRemoved: false },
     });
+    expect(await dispatchSenloAction(host, "integrations.import", [7, "stripe"])).toEqual({ success: true, data: { id: 42 } });
+    expect(integrations.startImport).toHaveBeenCalledWith("u1", 7, "stripe");
     expect(onMutated).not.toHaveBeenCalled();
   });
 

@@ -20,6 +20,18 @@ export function useIntegrations(projectId: number) {
     queryFn: async () => unwrap(await actions.integrations.list(projectId)),
     enabled: !!projectId,
     staleTime: 0,
+    // An import shows how far it got.
+    refetchInterval: (query) => (query.state.data?.some((i) => i.customerImport?.status === "running") ? 3000 : false),
+  });
+}
+
+/** Imports the service's customers again. */
+export function useImportCustomers(projectId: number, provider: IntegrationProvider) {
+  const actions = useSenloActions();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => unwrap(await actions.integrations.import(projectId, provider)),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.integrations.byProject(projectId), exact: true }),
   });
 }
 

@@ -36,7 +36,7 @@ import type {
   HostedSending,
   SenderPolicy,
 } from "./ports";
-import type { AutomationJobData, EmailJobData } from "./queue/types";
+import type { AutomationJobData, EmailJobData, IntegrationJobData } from "./queue/types";
 import { AudienceService } from "./services/audienceService";
 import { AuthService } from "./services/authService";
 import { ApiIdempotency } from "./api-idempotency";
@@ -107,6 +107,8 @@ export interface Repositories {
 export interface ServiceQueues {
   email: Queue<EmailJobData>;
   automation: Queue<AutomationJobData>;
+  /** Imports of connected services' customers. Optional for a host that builds its queues by hand; without it nothing can be imported. */
+  integration?: Queue<IntegrationJobData>;
 }
 
 export interface Services {
@@ -303,7 +305,7 @@ export function createServices({
     upload: new UploadService(storage ?? noStorage),
     user: new UserService(r.users, undefined, { onUserCreated, logger }),
     webhook: new WebhookService(r, logger, undefined, automation.onContactBlocked),
-    integrations: new IntegrationService(r, eventRegistry, settings.appUrl, guard, hooks, logger),
+    integrations: new IntegrationService(r, { registry: eventRegistry, audience, queue: queues.integration }, settings.appUrl, guard, hooks, logger),
     integrationWebhooks: new IntegrationWebhookService(r, audience, automation, eventRegistry, logger),
     smsStatus: new SmsStatusService(
       { messageLogs: r.messageLogs ?? null, providers: r.providers, suppressions: r.phoneSuppressions },

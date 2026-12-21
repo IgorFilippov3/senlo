@@ -52,3 +52,9 @@ export type AutomationJobData = {
   /** The run's generation when the job was queued; a job of an earlier pass (before a restart) is dropped. */
   generation?: number;
 };
+
+/** The import of a connected service's customers; `startedAt` tells it from a later import of the same integration. */
+export type IntegrationJobData = {
+  integrationId: number;
+  startedAt: string;
+};

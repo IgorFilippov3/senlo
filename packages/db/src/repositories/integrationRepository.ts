@@ -10,6 +10,7 @@ import {
   sealConfig,
   type IIntegrationRepository,
   type Integration,
+  type IntegrationImport,
   type IntegrationWebhook,
   type SecretCipher,
 } from "@senlo/core";
@@ -35,6 +36,7 @@ export class IntegrationRepository implements IIntegrationRepository {
       status: row.status as Integration["status"],
       lastEventAt: row.lastEventAt,
       lastError: row.lastError,
+      customerImport: toImport(row.customerImport),
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     };
@@ -77,9 +79,9 @@ export class IntegrationRepository implements IIntegrationRepository {
 
   async update(
     id: number,
-    data: Partial<Pick<Integration, "config" | "status" | "lastEventAt" | "lastError">>,
+    data: Partial<Pick<Integration, "config" | "status" | "lastEventAt" | "lastError" | "customerImport">>,
   ): Promise<Integration | null> {
-    const { config, status, lastEventAt, lastError } = data;
+    const { config, status, lastEventAt, lastError, customerImport } = data;
     const [row] = await this.db
       .update(integrations)
       .set({
@@ -87,6 +89,7 @@ export class IntegrationRepository implements IIntegrationRepository {
         status,
         lastEventAt,
         lastError,
+        customerImport,
         updatedAt: new Date(),
       })
       .where(eq(integrations.id, id))
@@ -133,4 +136,14 @@ export class IntegrationRepository implements IIntegrationRepository {
       .limit(limit);
     return rows.map((row) => this.toWebhook(row));
   }
+}
+
+function toImport(stored: unknown): IntegrationImport | null {
+  if (!stored || typeof stored !== "object") return null;
+  const value = stored as Record<string, unknown> & IntegrationImport;
+  return {
+    ...value,
+    startedAt: new Date(value.startedAt),
+    finishedAt: value.finishedAt ? new Date(value.finishedAt) : null,
+  };
 }

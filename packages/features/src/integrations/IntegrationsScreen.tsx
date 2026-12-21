@@ -7,7 +7,7 @@
 import React, { useState } from "react";
 import type { PublicIntegration } from "@senlo/core";
 import { Badge, Button, Card, PageHeader } from "@senlo/ui";
-import { useDisconnectIntegration, useIntegrations } from "../data/integrations";
+import { useDisconnectIntegration, useImportCustomers, useIntegrations } from "../data/integrations";
 import { useSenloNavigation } from "../layout/navigation-context";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { FormErrorBanner } from "../shared/FormErrorBanner";
@@ -122,6 +122,7 @@ function StripeCard({ projectId, integration }: { projectId: number; integration
             See what each event means on the {renderLink(paths.events(projectId), "Events", LINK)} page, or{" "}
             {renderLink(paths.newAutomation(projectId), "create an automation", LINK)} on one of them.
           </p>
+          <CustomerImport projectId={projectId} integration={integration} />
           <section className="space-y-3">
             <h3 className="text-sm font-semibold text-zinc-900">Recent webhooks</h3>
             <RecentWebhooks projectId={projectId} provider="stripe" serviceName="Stripe" />
@@ -142,5 +143,40 @@ function StripeCard({ projectId, integration }: { projectId: number; integration
         onConfirm={() => disconnect.mutate(undefined, { onSuccess: () => setOpen(null) })}
       />
     </Card>
+  );
+}
+
+const plural = (n: number, one: string) => `${n.toLocaleString("en-US")} ${one}${n === 1 ? "" : "s"}`;
+
+/** The customers already in Stripe, brought in as contacts once, without emails or automations. */
+function CustomerImport({ projectId, integration }: { projectId: number; integration: PublicIntegration }) {
+  const start = useImportCustomers(projectId, "stripe");
+  const state = integration.customerImport;
+  const usable = !integration.configUnreadable && integration.status !== "pending";
+
+  let text: string;
+  if (!state) text = "Your Stripe customers are not in Senlo yet.";
+  else if (state.status === "running") text = `Importing your Stripe customers: ${plural(state.contacts, "contact")} so far.`;
+  else if (state.status === "done")
+    text = `${plural(state.contacts, "customer")} imported ${timeAgo(state.finishedAt ?? state.startedAt)}${
+      state.skipped ? `, ${plural(state.skipped, "customer")} without an email left out` : ""
+    }.`;
+  else text = `The import stopped after ${plural(state.contacts, "contact")}.`;
+
+  return (
+    <section className="space-y-2">
+      <h3 className="text-sm font-semibold text-zinc-900">Customers</h3>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-zinc-600">
+          {text} Each customer with a subscription becomes a contact with their plan, monthly revenue and status. Nobody gets an email.
+        </p>
+        {state?.status !== "running" && usable && (
+          <Button variant="outline" size="sm" onClick={() => start.mutate()} disabled={start.isPending}>
+            {start.isPending ? "Starting..." : state ? "Import again" : "Import customers"}
+          </Button>
+        )}
+      </div>
+      <FormErrorBanner error={start.error?.message ?? (state?.status === "failed" ? state.error : null)} />
+    </section>
   );
 }

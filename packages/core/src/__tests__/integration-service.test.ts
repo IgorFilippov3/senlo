@@ -4,11 +4,18 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { BILLING_EVENT_TYPES } from "../billing-events";
-import type { Integration, Project } from "../domain";
-import { FormValidationError, NotFoundError } from "../errors";
+import type { Contact, Integration, Project } from "../domain";
+import { FormValidationError, NotFoundError, QuotaExceededError, ValidationError } from "../errors";
 import { ServiceHooks } from "../hooks";
 import type { Logger } from "../logger";
-import { IntegrationService, RECENT_WEBHOOKS, type IntegrationAdapter } from "../services/integrations";
+import {
+  IMPORT_STALE_MS,
+  IntegrationApiError,
+  IntegrationService,
+  RECENT_WEBHOOKS,
+  type ImportedCustomer,
+  type IntegrationAdapter,
+} from "../services/integrations";
 
 const silent: Logger = { debug() {}, info() {}, warn() {}, error() {} };
 const AT = new Date("2026-12-20T12:00:00Z");
@@ -21,6 +28,7 @@ const stripe = (over: Partial<Integration> = {}): Integration => ({
   status: "active",
   lastEventAt: null,
   lastError: null,
+  customerImport: null,
   createdAt: AT,
   updatedAt: AT,
   ...over,
@@ -52,20 +60,35 @@ function setup(rows: Integration[] = []) {
     verify: () => true,
     identify: () => null,
     read: async () => null,
+    customers: vi.fn(async function* (_config: Record<string, unknown>): AsyncGenerator<ImportedCustomer> {}),
   } satisfies IntegrationAdapter;
   const registry = { describeIntegrationEvents: vi.fn(async () => {}) };
+  const queue = { add: vi.fn(async (_name: string, _data: { integrationId: number; startedAt: string }, _options?: unknown) => ({}) as never) };
+  const people = new Map<string, Contact>();
+  const contacts = {
+    findByEmailAnyCase: vi.fn(async (_p: number, email: string) => people.get(email) ?? null),
+    update: vi.fn(async () => null),
+    mergeAttributes: vi.fn(async (_id: number, _attributes: Record<string, unknown>) => {}),
+  };
+  const audience = {
+    addContactQuietly: vi.fn(async (d: { email: string }) => {
+      const contact = { id: people.size + 1, email: d.email } as Contact;
+      people.set(d.email, contact);
+      return contact;
+    }),
+  };
   const record = vi.fn(async (_entry: unknown) => {});
   const projects = { findById: async (id: number) => (id === 1 ? ({ id: 1, userId: "alice" } as Project) : null) };
   const service = new IntegrationService(
-    { projects, integrations },
-    registry,
+    { projects, integrations, contacts },
+    { registry, audience, queue },
     "https://senlo.io/",
     undefined,
     new ServiceHooks({ audit: { record } }),
     silent,
     [adapter],
   );
-  return { service, stored, integrations, adapter, registry, record };
+  return { service, stored, integrations, adapter, registry, record, queue, contacts, audience, people };
 }
 
 describe("IntegrationService", () => {
@@ -81,10 +104,17 @@ describe("IntegrationService", () => {
       status: "active",
       lastEventAt: null,
       lastError: null,
+      customerImport: { status: "running", startedAt: expect.any(Date), finishedAt: null, contacts: 0, skipped: 0, error: null },
       createdAt: AT,
       keyHint: "…cret",
       testMode: true,
     });
+    // The first connection brings the customers in.
+    expect(s.queue.add).toHaveBeenCalledWith(
+      "import-customers",
+      { integrationId: 42, startedAt: connected.customerImport!.startedAt.toISOString() },
+      expect.objectContaining({ jobId: expect.stringMatching(/^import-42-\d+$/) }),
+    );
     // Ready for an automation before the first event comes.
     expect(s.registry.describeIntegrationEvents).toHaveBeenCalledWith(1, BILLING_EVENT_TYPES);
     expect(s.record).toHaveBeenCalledWith(
@@ -173,5 +203,88 @@ describe("IntegrationService", () => {
     }
     expect(s.adapter.connect).not.toHaveBeenCalled();
     expect(s.integrations.create).not.toHaveBeenCalled();
+  });
+});
+
+const customer = (email: string | null, plan = "Pro"): ImportedCustomer => ({
+  customer: { email, name: null },
+  attributes: { billing_plan: plan, billing_mrr: 29, billing_currency: "USD", billing_status: "active", billing_customer_since: null },
+});
+
+describe("importing customers", () => {
+  const running = async (s: ReturnType<typeof setup>) => {
+    await s.service.startImport("alice", 1, "stripe");
+    const [, data] = s.queue.add.mock.calls.at(-1)!;
+    return data;
+  };
+
+  it("makes contacts of the customers, with their billing, and notes how it went", async () => {
+    const s = setup([stripe()]);
+    s.people.set("ann@x.co", { id: 50, email: "ann@x.co" } as Contact);
+    s.adapter.customers.mockImplementation(async function* () {
+      yield customer("Bob@X.co");
+      yield customer("ann@x.co", "Basic");
+      yield customer(null);
+    });
+    await s.service.runImport(await running(s));
+
+    expect(s.audience.addContactQuietly).toHaveBeenCalledTimes(1);
+    expect(s.contacts.mergeAttributes).toHaveBeenCalledWith(2, expect.objectContaining({ billing_plan: "Pro" }));
+    expect(s.contacts.mergeAttributes).toHaveBeenCalledWith(50, expect.objectContaining({ billing_plan: "Basic" }));
+    expect(s.stored.get(42)!.customerImport).toMatchObject({ status: "done", contacts: 2, skipped: 1, error: null, finishedAt: expect.any(Date) });
+    expect(s.record).toHaveBeenCalledWith(expect.objectContaining({ action: "integration.import_started" }));
+  });
+
+  it("says why it stopped when the service or the plan refused", async () => {
+    for (const error of [new IntegrationApiError("Stripe refused the API key."), new QuotaExceededError("The Free plan allows 500 contacts.")]) {
+      const s = setup([stripe()]);
+      s.adapter.customers.mockImplementation(async function* () {
+        yield customer("a@x.co");
+        throw error;
+      });
+      await s.service.runImport(await running(s));
+      expect(s.stored.get(42)!.customerImport).toMatchObject({ status: "failed", contacts: 1, error: error.message });
+    }
+
+    const s = setup([stripe()]);
+    s.adapter.customers.mockImplementation(async function* () {
+      throw new Error("db at 10.0.0.1 is down");
+    });
+    await s.service.runImport(await running(s));
+    expect(s.stored.get(42)!.customerImport?.error).not.toContain("10.0.0.1");
+  });
+
+  it("does nothing for an import that is not this one any more", async () => {
+    const s = setup([stripe()]);
+    const data = await running(s);
+    await s.service.runImport({ ...data, startedAt: new Date(0).toISOString() });
+    expect(s.adapter.customers).not.toHaveBeenCalled();
+    s.stored.delete(42);
+    await s.service.runImport(data);
+    expect(s.adapter.customers).not.toHaveBeenCalled();
+  });
+
+  it("runs one at a time, unless the last one stopped long ago", async () => {
+    const s = setup([stripe()]);
+    await s.service.startImport("alice", 1, "stripe");
+    await expect(s.service.startImport("alice", 1, "stripe")).rejects.toThrow("running already");
+    s.stored.set(42, { ...s.stored.get(42)!, customerImport: { ...s.stored.get(42)!.customerImport!, startedAt: new Date(Date.now() - IMPORT_STALE_MS - 1) } });
+    await expect(s.service.startImport("alice", 1, "stripe")).resolves.toMatchObject({ customerImport: { status: "running" } });
+  });
+
+  it("needs a usable key, and is closed to others", async () => {
+    await expect(setup([stripe({ status: "pending" })]).service.startImport("alice", 1, "stripe")).rejects.toBeInstanceOf(ValidationError);
+    await expect(setup([stripe()]).service.startImport("bob", 1, "stripe")).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("notes a failure to queue it, and a reconnection does not import again", async () => {
+    const s = setup([stripe()]);
+    s.queue.add.mockRejectedValueOnce(new Error("redis down"));
+    await expect(s.service.startImport("alice", 1, "stripe")).rejects.toThrow("redis down");
+    expect(s.stored.get(42)!.customerImport).toMatchObject({ status: "failed" });
+
+    s.queue.add.mockClear();
+    await s.service.connect("alice", 1, "stripe", {});
+    expect(s.queue.add).not.toHaveBeenCalled();
   });
 });
