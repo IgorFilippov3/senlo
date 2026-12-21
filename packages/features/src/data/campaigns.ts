@@ -2,17 +2,19 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Campaign } from "@senlo/core";
-import type { FormValues } from "./actions";
+import type { FormValues, NewEmailValues } from "./actions";
 import { useSenloActions } from "./provider";
 import { queryKeys } from "./query-keys";
 import { unwrap, unwrapForm } from "./result";
 
-export function useProjectCampaigns(projectId: number) {
+/** The workspace's triggers; `refetchOnFocus` where they are edited in another browser tab. */
+export function useProjectCampaigns(projectId: number, options?: { refetchOnFocus?: boolean }) {
   const actions = useSenloActions();
   return useQuery({
     queryKey: queryKeys.campaigns.byProject(projectId),
     queryFn: async () => unwrap(await actions.campaigns.listForProject(projectId)),
     enabled: !!projectId,
+    ...(options?.refetchOnFocus ? { refetchOnWindowFocus: "always" as const } : {}),
   });
 }
 
@@ -59,6 +61,35 @@ export function useCreateTriggeredCampaign() {
         "fromEmail",
       ]),
     onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.campaigns.lists() }),
+  });
+}
+
+/** What the "New email" form starts with. Read each time it opens: a domain may have been verified since. */
+export function useEmailDefaults(projectId: number) {
+  const actions = useSenloActions();
+  return useQuery({
+    queryKey: queryKeys.campaigns.emailDefaults(projectId),
+    queryFn: async () => unwrap(await actions.campaigns.emailDefaults(projectId)),
+    enabled: !!projectId,
+    gcTime: 0,
+  });
+}
+
+/** An empty email (template and trigger); it is in the workspace's list at once. Not retried: a lost answer would make two. */
+export function useCreateEmail(projectId: number) {
+  const actions = useSenloActions();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (values: NewEmailValues): Promise<Campaign> =>
+      unwrapForm(await actions.campaigns.createEmail(projectId, values), ["name", "subject", "fromName", "fromEmail"]),
+    retry: false,
+    onSuccess: (created) => {
+      queryClient.setQueryData<Campaign[]>(queryKeys.campaigns.byProject(projectId), (old) => (old ? [created, ...old] : old));
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.campaigns.lists() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.templates.lists() });
+    },
   });
 }
 

@@ -11,6 +11,7 @@ import {
   ApiAutomationSchema,
   ApiAutomationWithExportSchema,
   ApiAutomationWithWarningsSchema,
+  ApiCreateEventSchema,
   ApiEventSchema,
   ApiTemplateWithWarningsSchema,
   ApiImportAutomationDocSchema,
@@ -59,6 +60,7 @@ export const API_V1_OPERATIONS = [
   "POST /api/v1/automations/{id}/test-runs",
   "GET /api/v1/automation-runs/{id}",
   "GET /api/v1/events",
+  "POST /api/v1/events",
   "GET /api/v1/guide",
 ] as const;
 
@@ -219,11 +221,11 @@ function buildRegistry(): OpenAPIRegistry {
     operationId: "sendTestTemplate",
     summary: "Send a test",
     description:
-      "Sends the saved template now, through the project's provider, to a member of the project's organization (self-hosted: the project owner). Any other address is refused with RECIPIENT_NOT_ALLOWED and the allowed ones in details.allowed. Senlo Cloud, no provider yet: the test goes through Senlo's sandbox (Senlo's sender, members with a confirmed address only, 30 per organization) and the answer has `sandbox`; the used-up allowance is SANDBOX_LIMIT_REACHED.",
+      "Sends the saved template now, through the project's sending (Senlo Cloud: from its verified domain; self-hosted: its provider), to a member of the project's organization (self-hosted: the project owner). Any other address is refused with RECIPIENT_NOT_ALLOWED and the allowed ones in details.allowed. Senlo Cloud, sending not on yet (domain not verified or still in review): the test goes through Senlo's sandbox (Senlo's sender, members with a confirmed address only, 30 per organization) and the answer has `sandbox`; the used-up allowance is SANDBOX_LIMIT_REACHED.",
     security,
     request: { params: idParam, headers: idempotencyHeader, body: json(ApiTestSendSchema) },
     responses: {
-      200: { description: "Accepted by the provider.", ...json(dataEnvelope(ApiTestSendResultSchema)) },
+      200: { description: "Accepted for delivery.", ...json(dataEnvelope(ApiTestSendResultSchema)) },
       ...invalid,
       ...notFound,
       502: errorResponse("The provider refused the email or did not answer (PROVIDER_ERROR)."),
@@ -423,7 +425,7 @@ function buildRegistry(): OpenAPIRegistry {
     operationId: "testAutomation",
     summary: "Start a test run",
     description:
-      "Runs the saved draft for one contact, with a sample event payload: delays are skipped, a wait for an event lasts at most 60 seconds, emails are real sends. The address must belong to a member of the organization (self-hosted: the project owner); the contact is created if needed. Senlo Cloud, no provider yet: the emails go through Senlo's sandbox, to members with a confirmed address only, counted against the organization's 30 sandbox tests. Poll GET /api/v1/automation-runs/{runId} for the outcome.",
+      "Runs the saved draft for one contact, with a sample event payload: delays are skipped, a wait for an event lasts at most 60 seconds, emails are real sends. The address must belong to a member of the organization (self-hosted: the project owner); the contact is created if needed. Senlo Cloud, sending not on yet (domain not verified or still in review): the emails go through Senlo's sandbox, to members with a confirmed address only, counted against the organization's 30 sandbox tests. Poll GET /api/v1/automation-runs/{runId} for the outcome.",
     security,
     request: { params: idParam, headers: idempotencyHeader, body: json(ApiTestRunDocSchema) },
     responses: {
@@ -502,10 +504,30 @@ function buildRegistry(): OpenAPIRegistry {
     operationId: "listEvents",
     summary: "List events",
     description:
-      "The events this workspace gets, to name them in automations: Senlo's system events first, then the custom ones its code sent, most recently seen first (up to 50), each with how many came, when the last one did and the top-level fields of its payload. Covers the workspace's log retention. A name that is not listed has never come.",
+      "The events of this workspace, to name them in automations: the described ones, those that came without a description (the latest 50), those an automation names but that never came, and Senlo's own. Each with what it means, its payload fields with their types, when the last one came, how many came lately and which automations use it. The latest to come first, those that never came after them, Senlo's own last. An event nobody described is listed only while the workspace's log retention has it.",
     security,
     responses: {
       200: { description: "The events.", ...json(dataEnvelope(z.object({ items: z.array(event) }))) },
+      ...commonErrors,
+    },
+  });
+
+  registry.registerPath({
+    method: "post",
+    path: "/api/v1/events",
+    operationId: "createEvent",
+    summary: "Describe an event",
+    description:
+      "Writes down an event the user's server sends, or will send: what it means and what its payload carries, so people and agents know it before the first one comes. It does not send the event and starts nothing; the code does, with POST /api/events. The name cannot be changed later. An event that is already described answers 409 CONFLICT; the user edits descriptions in the app.",
+    security,
+    request: { query: dryRunQuery, headers: idempotencyHeader, body: json(ApiCreateEventSchema) },
+    responses: {
+      201: { description: "The event.", ...json(dataEnvelope(event)) },
+      200: { description: "dryRun: the request is valid.", ...json(dataEnvelope(validation)) },
+      ...invalid,
+      409: errorResponse(
+        "CONFLICT: the event is already described. LIMIT_REACHED: the workspace has 500 described events. Or Idempotency-Key reused for another request, or the first one is still running.",
+      ),
       ...commonErrors,
     },
   });

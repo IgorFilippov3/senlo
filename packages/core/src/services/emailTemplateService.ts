@@ -8,10 +8,10 @@ import { AccessGuard, type AccessAction } from "../access";
 import { ServiceHooks } from "../hooks";
 import { fixedBaseUrl, resolveProjectBaseUrl, type ResolveBaseUrl } from "../base-url";
 import type { MailSettings } from "../config";
-import { EMPTY_EMAIL_DESIGN } from "../constants";
+import { EMPTY_EMAIL_DESIGN, EMPTY_EMAIL_HTML } from "../constants";
 import type { Campaign, EmailProvider, EmailProviderType, Project } from "../domain";
 import type { EmailDesignDocument } from "../emailDesign";
-import { MAX_HTML_TEMPLATE_LENGTH, isHtmlTemplate } from "../emailTemplate";
+import { MAX_HTML_TEMPLATE_LENGTH, isHtmlTemplate, type TemplatePreview } from "../emailTemplate";
 import type {
   EmailTemplate,
   EmailTemplateVersion,
@@ -20,7 +20,8 @@ import type {
 } from "../emailTemplate";
 import { sameJson } from "../canonical-json";
 import { FormValidationError, NotFoundError, ProviderError, RecipientNotAllowedError, ValidationError } from "../errors";
-import type { SendMailOptions, SendMailResult, TestSandbox } from "../ports";
+import type { SendMailOptions, SendMailResult, SenderPolicy, TestSandbox } from "../ports";
+import { resolveSender } from "../sender-domains";
 import { auditActor, isApiCaller, type Caller } from "../caller";
 import { replaceMergeTags, type MergeTag } from "../merge-tags";
 import { parseApiInput } from "../api-issues";
@@ -43,6 +44,7 @@ import type {
 import { htmlToPlainText } from "../renderer/htmlToText";
 import { renderEmailDesign } from "../renderer/renderEmailDesign";
 import { sanitizeUrlsInHtml } from "../renderer/escape";
+import { migrateEmailDesign } from "../migrations";
 import { parseInput } from "../validation";
 
 export const CreateTemplateSchema = z.object({
@@ -127,7 +129,6 @@ export interface EditorData {
  */
 const SINGLE_ADDRESS = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/;
 
-const HTML_PLACEHOLDER = "<p>Empty template</p>";
 
 export interface TemplateServiceRepositories {
   templates: IEmailTemplateRepository;
@@ -153,6 +154,25 @@ interface TemplateContent {
   html: string | null;
   subject: string;
   preheader: string | null;
+}
+
+/**
+ * The design with its conditions and loops taken off. Without a recipient's
+ * data a condition hides its part and a loop renders nothing, so an email
+ * made of variants would look empty.
+ */
+function withoutConditions(design: EmailDesignDocument): { design: EmailDesignDocument; hasConditions: boolean } {
+  let hasConditions = false;
+  const strip = <T extends object>(item: T): T => {
+    const { condition, loop, ...rest } = item as T & { condition?: unknown; loop?: unknown };
+    if (condition || loop) hasConditions = true;
+    return rest as T;
+  };
+  const rows = design.rows.map((row) => ({
+    ...strip(row),
+    columns: row.columns.map((column) => ({ ...column, blocks: column.blocks.map(strip) })),
+  }));
+  return { design: { ...design, rows }, hasConditions };
 }
 
 function contentOf(template: Pick<EmailTemplate, "designJson" | "html" | "subject" | "preheader">): TemplateContent {
@@ -226,6 +246,8 @@ export class TemplateService {
     private readonly resolveBaseUrl: ResolveBaseUrl = fixedBaseUrl(settings.appUrl),
     /** Tests for a workspace with no provider (managed); absent, such a test is refused. */
     private readonly sandbox?: TestSandbox,
+    /** Where the host restricts senders: a test without one goes out from the workspace's own domain. */
+    private readonly senders?: SenderPolicy,
   ) {
     this.access = access ?? new AccessGuard(repos.projects);
   }
@@ -251,6 +273,21 @@ export class TemplateService {
     return this.repos.templates.findByProject(projectId);
   }
 
+  /** How the saved template looks, for a place that shows it without its editor (an automation's email step). */
+  async preview(caller: Caller, templateId: number): Promise<TemplatePreview> {
+    const { template, project } = await this.requireTemplate(caller, templateId, "read");
+    const { name, subject } = template;
+    if (!template.designJson) {
+      return { name, subject, html: sanitizeUrlsInHtml(template.html), isEmpty: template.html.trim() === "", hasConditions: false };
+    }
+    const { design, hasConditions } = withoutConditions(migrateEmailDesign(template.designJson));
+    const html = renderEmailDesign(design, {
+      baseUrl: await resolveProjectBaseUrl(this.resolveBaseUrl, project.id),
+      title: subject,
+    });
+    return { name, subject, html, isEmpty: design.rows.length === 0, hasConditions };
+  }
+
   /** A new, empty template from form fields. */
   async create(caller: Caller, projectId: number, rawInput: unknown): Promise<EmailTemplate> {
     await this.access.requireProject(caller, projectId, "write");
@@ -260,7 +297,7 @@ export class TemplateService {
       name: input.name,
       subject: input.subject,
       locale: input.locale,
-      html: HTML_PLACEHOLDER,
+      html: EMPTY_EMAIL_HTML,
       designJson: EMPTY_EMAIL_DESIGN,
     });
     await this.audit(caller, "created", template.id, projectId);
@@ -691,10 +728,13 @@ export class TemplateService {
       tags: { project_id: String(project.id), campaign_id: "0", contact_id: "0" },
       stream: "transactional",
     };
+    const from = sandbox
+      ? null
+      : await resolveSender(input.from, { projectId: project.id, defaultFromEmail: this.settings.defaultFromEmail, senders: this.senders });
     const result: (SendMailResult & { remaining?: number }) | null = await withTimeout<SendMailResult & { remaining?: number }>(
       sandbox
         ? sandbox.send(project, mail)
-        : this.mailerFor(provider!).send({ from: input.from || this.settings.defaultFromEmail, ...mail }),
+        : this.mailerFor(provider!).send({ from: from!, ...mail }),
       TEST_SEND_TIMEOUT_MS,
     );
 
@@ -726,7 +766,7 @@ export class TemplateService {
 
 /** What an agent tells the user after a sandbox test (API v1 `sandbox.next`). */
 export const SANDBOX_NEXT_STEP =
-  "The test went through Senlo's sandbox, which only emails your organization's members. To email your customers, connect your own email provider (Settings → Email Provider); production email always goes through it.";
+  "The test went through Senlo's sandbox, which only emails your organization's members. To email your customers, add and verify your sending domain on the Domains page; production email goes out from it after a short review.";
 
 /** How long the editor waits for the provider to accept a test email. */
 export const TEST_SEND_TIMEOUT_MS = 15_000;

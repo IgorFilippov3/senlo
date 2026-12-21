@@ -11,11 +11,13 @@ export const queryKeys = {
     all: ["templates"] as const,
     lists: () => [...queryKeys.templates.all, "list"] as const,
     byProject: (projectId: number) => [...queryKeys.templates.lists(), projectId] as const,
+    preview: (id: number) => [...queryKeys.templates.all, "preview", id] as const,
   },
   campaigns: {
     all: ["campaigns"] as const,
     lists: () => [...queryKeys.campaigns.all, "list"] as const,
     byProject: (projectId: number) => [...queryKeys.campaigns.lists(), "project", projectId] as const,
+    emailDefaults: (projectId: number) => [...queryKeys.campaigns.all, "emailDefaults", projectId] as const,
     detail: (id: number) => [...queryKeys.campaigns.all, "detail", id] as const,
     events: (campaignId: number, params: Record<string, unknown>) =>
       [...queryKeys.campaigns.detail(campaignId), "events", params] as const,
@@ -40,6 +42,10 @@ export const queryKeys = {
     data: (projectId: number, days: number, eventLimit: number) =>
       [...queryKeys.dashboard.all, projectId, days, eventLimit] as const,
   },
+  events: {
+    all: ["events"] as const,
+    byProject: (projectId: number) => [...queryKeys.events.all, "project", projectId] as const,
+  },
   workflows: {
     all: ["workflows"] as const,
     lists: () => [...queryKeys.workflows.all, "list"] as const,
@@ -50,9 +56,10 @@ export const queryKeys = {
       [...queryKeys.workflows.all, "report", id, days, interval, channel] as const,
     sent: (id: number, filter: Record<string, unknown>) => [...queryKeys.workflows.all, "sent", id, filter] as const,
     abTests: (id: number) => [...queryKeys.workflows.all, "abTests", id] as const,
-    eventNames: (projectId: number) => [...queryKeys.workflows.all, "eventNames", projectId] as const,
+    connect: (id: number) => [...queryKeys.workflows.all, "connect", id] as const,
+    allFieldSuggestions: () => [...queryKeys.workflows.all, "fieldSuggestions"] as const,
     fieldSuggestions: (projectId: number, eventName: string | null) =>
-      [...queryKeys.workflows.all, "fieldSuggestions", projectId, eventName] as const,
+      [...queryKeys.workflows.allFieldSuggestions(), projectId, eventName] as const,
     runs: (id: number, filter: Record<string, unknown>) => [...queryKeys.workflows.all, "runs", id, filter] as const,
     allRuns: () => [...queryKeys.workflows.all, "runs"] as const,
     run: (runId: number) => [...queryKeys.workflows.all, "run", runId] as const,

@@ -44,6 +44,16 @@ async function age(id: number, days: number) {
 }
 
 describe("contact events", () => {
+  it("a forgotten event frees its idempotency key", async () => {
+    const { projectId, contactId } = await seedContact();
+    const event = { projectId, contactId, name: "paid", payload: {}, idempotencyKey: "stripe:evt_1" };
+    const first = await events.record(event);
+    expect(await events.record(event)).toBeNull();
+    await events.forget(first!.id);
+    expect(await events.findByIdempotencyKey(projectId, "stripe:evt_1")).toBeNull();
+    expect(await events.record(event)).not.toBeNull();
+  });
+
   it("records an event with its payload", async () => {
     const { projectId, contactId } = await seedContact();
     const e = await events.record({ projectId, contactId, name: "trial_started", payload: { plan: "pro" } });
@@ -76,18 +86,24 @@ describe("contact events", () => {
     expect(await events.existsSince(contactId, "other", daysAgo(7))).toBe(false);
   });
 
-  it("lists the project's event names, most recently used first", async () => {
+  it("counts each event over the last 7 and 30 days", async () => {
     const { projectId, contactId } = await seedContact();
     const other = await seedContact();
-    const old = await events.record({ projectId, contactId, name: "old", payload: {} });
-    await age(old!.id, 10);
-    const mid = await events.record({ projectId, contactId, name: "mid", payload: {} });
-    await age(mid!.id, 5);
-    await events.record({ projectId, contactId, name: "old", payload: {} }); // used again today
+    const add = async (name: string, days: number) => {
+      const e = await events.record({ projectId, contactId, name, payload: {} });
+      await age(e!.id, days);
+    };
+    for (const days of [1, 6, 8, 29, 31]) await add("paid", days);
+    await add("old", 90);
     await events.record({ ...other, name: "elsewhere", payload: {} });
 
-    expect(await events.recentNames(projectId, 10)).toEqual(["old", "mid"]);
-    expect(await events.recentNames(projectId, 1)).toEqual(["old"]);
+    expect(await events.eventActivity(projectId, { limit: 10, now: NOW })).toEqual([
+      { name: "paid", last7Days: 2, last30Days: 4, lastSeenAt: daysAgo(1) },
+      { name: "old", last7Days: 0, last30Days: 0, lastSeenAt: daysAgo(90) },
+    ]);
+    expect((await events.eventActivity(projectId, { limit: 1, now: NOW })).map((a) => a.name)).toEqual(["paid"]);
+    expect((await events.eventActivity(projectId, { names: ["old", "nope"], limit: 10, now: NOW })).map((a) => a.name)).toEqual(["old"]);
+    expect(await events.eventActivity(projectId, { names: [], limit: 10, now: NOW })).toEqual([]);
   });
 
   it("counts the project's events by name, most recently seen first, optionally only some names", async () => {
@@ -152,6 +168,27 @@ describe("contact events", () => {
     await db.insert(schema.contacts).values({ projectId, email: "b@x.io", meta: { plan: "free", locale_hint: "de" } });
     await db.insert(schema.contacts).values({ projectId, email: "c@x.io", meta: ["not", "an", "object"] });
     expect(await new ContactRepository(db).attributeKeys(projectId, 100)).toEqual(["company", "locale_hint", "plan"]);
+  });
+
+  it("reads the types of an event's payload fields, not their values", async () => {
+    const { projectId, contactId } = await seedContact();
+    const add = (name: string, payload: Record<string, unknown>) => events.record({ projectId, contactId, name, payload });
+    await add("paid", { amount: 29, plan: "pro", at: "2026-12-01T10:00:00Z", day: "2026-12-01", annual: false, items: [1], extra: { a: 1 } });
+    await add("paid", { amount: "29.00", coupon: null });
+    await add("other", { secret: 1 });
+
+    expect(await events.payloadFieldTypes(projectId, "paid", 100)).toEqual([
+      { key: "amount", type: "number" },
+      { key: "amount", type: "string" },
+      { key: "annual", type: "boolean" },
+      { key: "at", type: "date" },
+      { key: "coupon", type: "null" },
+      { key: "day", type: "date" },
+      { key: "extra", type: "object" },
+      { key: "items", type: "array" },
+      { key: "plan", type: "string" },
+    ]);
+    expect((await events.payloadFieldTypes(projectId, "paid", 1)).map((f) => f.key)).toEqual(["amount", "coupon"]);
   });
 
   it("lists a contact's events of a name since a time, newest first", async () => {

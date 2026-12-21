@@ -19,7 +19,7 @@ function sandboxFake(over: Partial<TestSandbox> = {}) {
   } as unknown as TestSandbox & { send: ReturnType<typeof vi.fn>; recipients: ReturnType<typeof vi.fn> };
 }
 
-function trigger(sandbox?: TestSandbox) {
+function trigger(sandbox?: TestSandbox, customProviders?: boolean) {
   const queue = { add: vi.fn(async (_n: string, _d: unknown, o?: { jobId?: string }) => ({ id: o?.jobId })) };
   const service = new TriggerService(
     { findById: async () => ({ id: 5, projectId: 1, type: "TRIGGERED", templateId: 9 }) as Campaign } as never,
@@ -32,6 +32,7 @@ function trigger(sandbox?: TestSandbox) {
     ServiceHooks.none,
     undefined,
     sandbox,
+    customProviders,
   );
   return { service, queue };
 }
@@ -57,6 +58,17 @@ describe("automation test runs through the sandbox: queueing", () => {
   it("still needs a provider for a real send, and without a sandbox", async () => {
     await expect(trigger(sandboxFake()).service.sendTriggeredEmail(send)).rejects.toBeInstanceOf(ValidationError);
     await expect(trigger().service.sendTriggeredEmail({ ...send, test: true })).rejects.toBeInstanceOf(ValidationError);
+  });
+});
+
+describe("a real send from a workspace that cannot send yet", () => {
+  it("names the Domains page where the host sends all email, and the provider setting elsewhere", async () => {
+    const hosted = await trigger(sandboxFake(), false).service.sendTriggeredEmail(send).catch((x) => x);
+    expect(hosted).toBeInstanceOf(ValidationError);
+    expect(hosted.message).toContain("Domains page");
+    expect(hosted.message).not.toMatch(/provider/i);
+    const own = await trigger().service.sendTriggeredEmail(send).catch((x) => x);
+    expect(own.message).toContain("Settings → Email Provider");
   });
 });
 

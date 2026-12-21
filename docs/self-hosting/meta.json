@@ -1,4 +1,10 @@
 {
   "title": "Self-hosting",
-  "pages": ["configuration", "production-checklist", "mcp", "upgrading"]
+  "pages": [
+    "cloud-or-self-host",
+    "configuration",
+    "production-checklist",
+    "mcp",
+    "upgrading"
+  ]
 }

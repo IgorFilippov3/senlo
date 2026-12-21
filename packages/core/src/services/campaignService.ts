@@ -9,12 +9,14 @@ import type {
   Campaign,
   CampaignStats,
   CampaignEvent,
+  EmailDefaults,
   LinkStat,
   Project,
   TimeSeriesData,
 } from "../domain";
 import type { EmailTemplate } from "../emailTemplate";
-import { NotFoundError, ValidationError } from "../errors";
+import { EMPTY_EMAIL_DESIGN, EMPTY_EMAIL_HTML } from "../constants";
+import { FormValidationError, NotFoundError, ValidationError } from "../errors";
 import { ServiceHooks } from "../hooks";
 import { requireBelowCap } from "../project-caps";
 import type {
@@ -22,12 +24,14 @@ import type {
   IEmailTemplateRepository,
   IProjectRepository,
   ITriggeredSendLogRepository,
+  SenderPolicy,
 } from "../ports";
 import { boundedInt, parseInput } from "../validation";
 import { parseApiInput } from "../api-issues";
 import { pageOf, type Page, type PageRequest } from "../api-v1/pagination";
 import { ApiCreateTriggerSchema, ApiUpdateTriggerSchema, type ApiValidationResult } from "../api-v1/schemas";
 import { triggerVariableWarnings } from "../template-variables";
+import { defaultSenderOf, senderDomainOf, senderDomainWarning } from "../sender-domains";
 import { jsonObjectError } from "../json-object";
 
 const optionalId = z.preprocess(
@@ -78,6 +82,14 @@ export const UpdateTriggeredCampaignSchema = z.object({
   localeTemplates: jsonField,
 });
 
+/** An email made in one step from an automation: a template and the trigger that sends it. */
+export const CreateEmailSchema = z.object({
+  name: z.string().trim().min(1, "Name is required").max(255),
+  subject: z.string().trim().min(1, "Subject is required").max(255),
+  fromName: z.string().trim().max(255).optional(),
+  fromEmail: optionalEmail,
+});
+
 export type CreateTriggeredCampaignInput = z.infer<typeof CreateTriggeredCampaignSchema>;
 export type UpdateTriggeredCampaignInput = z.infer<typeof UpdateTriggeredCampaignSchema>;
 
@@ -86,6 +98,14 @@ export interface CampaignDetails {
   project: Project;
   template: EmailTemplate;
   stats: CampaignStats;
+  /** Why this trigger's emails would be refused (its sender is not on a verified domain); null or absent when they would not. */
+  senderWarning?: string | null;
+  /**
+   * What the trigger sends from when it names no sender, where the host
+   * restricts senders; null while no domain is verified. Absent elsewhere:
+   * the server's default.
+   */
+  defaultFromEmail?: string | null;
 }
 
 export interface CampaignServiceRepositories {
@@ -94,6 +114,9 @@ export interface CampaignServiceRepositories {
   templates: IEmailTemplateRepository;
   sendLogs: ITriggeredSendLogRepository;
 }
+
+/** `defaultSenderOf` where the host restricts senders: the server's default is never an answer there. */
+const domainSender = (domains: string[]) => defaultSenderOf("", domains);
 
 /**
  * Campaigns and triggers as the UI works with them: everything checks that
@@ -107,8 +130,20 @@ export class CampaignService {
     private readonly repos: CampaignServiceRepositories,
     access?: AccessGuard,
     private readonly hooks: ServiceHooks = ServiceHooks.none,
+    /** Sender checks where the host restricts senders. */
+    private readonly senders: SenderPolicy | null = null,
   ) {
     this.access = access ?? new AccessGuard(repos.projects);
+  }
+
+  /** The domains the project may send from; null when nothing restricts senders. */
+  private async senderDomains(projectId: number): Promise<string[] | null> {
+    return this.senders ? this.senders.verifiedDomains(projectId) : null;
+  }
+
+  /** Why the project's sends from `fromEmail` would be refused; null when they would not (or nothing restricts senders). */
+  private async senderWarning(projectId: number, fromEmail: string | null | undefined): Promise<string | null> {
+    return senderDomainWarning(fromEmail, await this.senderDomains(projectId));
   }
 
   /** Triggers go into the audit log (who created or changed one, through the UI or the API). */
@@ -140,10 +175,11 @@ export class CampaignService {
   /** Null when the campaign's template is gone. */
   async getDetails(userId: string, campaignId: number): Promise<CampaignDetails | null> {
     const { campaign, project } = await this.requireCampaign(userId, campaignId, "read");
-    const [template, eventStats, sendStats] = await Promise.all([
+    const [template, eventStats, sendStats, domains] = await Promise.all([
       this.repos.templates.findById(campaign.templateId),
       this.repos.campaigns.getEventStatsByCampaign(campaignId),
       this.repos.sendLogs.getStatsByCampaign(campaignId),
+      this.senderDomains(project.id),
     ]);
     if (!template) return null;
     return {
@@ -151,6 +187,8 @@ export class CampaignService {
       project,
       template,
       stats: { ...sendStats, opens: eventStats.opens, clicks: eventStats.clicks },
+      senderWarning: senderDomainWarning(campaign.fromEmail, domains),
+      ...(domains ? { defaultFromEmail: domainSender(domains) } : {}),
     };
   }
 
@@ -219,6 +257,66 @@ export class CampaignService {
     return created;
   }
 
+  /**
+   * The sender a new email most likely has: the one of the workspace's latest
+   * email that may still send, else `hello@` the first verified domain.
+   */
+  async emailDefaults(userId: string, projectId: number): Promise<EmailDefaults> {
+    const project = await this.access.requireProject(userId, projectId, "read");
+    const domains = await this.senderDomains(projectId);
+    const defaultSender = domains && domainSender(domains);
+    const allowed = (email: string) => !domains || domains.includes(senderDomainOf(email) ?? "");
+    const latest = (await this.repos.campaigns.findByProject(projectId))
+      .filter((c) => c.type === "TRIGGERED" && c.fromEmail && allowed(c.fromEmail))
+      .sort((a, b) => b.id - a.id)[0];
+    if (latest) return { fromName: latest.fromName ?? "", fromEmail: latest.fromEmail!, domains, defaultSender };
+    return { fromName: project.name, fromEmail: defaultSender ?? "", domains, defaultSender };
+  }
+
+  /**
+   * A new, empty template and its trigger, together: what an automation's
+   * step needs to send an email that does not exist yet. A sender off the
+   * verified domains is refused here, where it is easy to correct; with no
+   * domain verified yet it may be left out.
+   */
+  async createEmail(userId: string, projectId: number, rawInput: unknown): Promise<Campaign> {
+    await this.access.requireProject(userId, projectId, "write");
+    const input = parseInput(CreateEmailSchema, rawInput);
+    const domains = await this.senderDomains(projectId);
+    if (domains?.length && !domains.includes(senderDomainOf(input.fromEmail ?? "") ?? "")) {
+      throw new FormValidationError({ fromEmail: [`Use an address on ${domains.join(" or ")}: other senders are refused.`] });
+    }
+
+    const template = await this.repos.templates.create({
+      projectId,
+      name: input.name,
+      subject: input.subject,
+      locale: "en",
+      html: EMPTY_EMAIL_HTML,
+      designJson: EMPTY_EMAIL_DESIGN,
+    });
+    let trigger: Campaign;
+    try {
+      trigger = await this.createTriggered(userId, {
+        name: input.name,
+        projectId,
+        templateId: template.id,
+        fromName: input.fromName || undefined,
+        fromEmail: input.fromEmail,
+      });
+    } catch (error) {
+      // Half an email is of no use in a step, and a retry would leave a second one.
+      await this.repos.templates.delete(template.id);
+      throw error;
+    }
+    await this.hooks.audit({
+      actor: auditActor(userId),
+      action: "template.created",
+      target: { type: "template", id: template.id, projectId },
+    });
+    return trigger;
+  }
+
   async updateTriggered(caller: Caller, campaignId: number, rawInput: unknown): Promise<Campaign> {
     const { project } = await this.requireCampaign(caller, campaignId, "write");
     const input = parseInput(UpdateTriggeredCampaignSchema, rawInput);
@@ -280,7 +378,10 @@ export class CampaignService {
     const input = parseApiInput(ApiCreateTriggerSchema, rawInput);
     const templates = await this.requireApiTemplates(projectId, input.templateId, input.localeTemplates);
     await requireBelowCap("triggers", () => this.repos.campaigns.countTriggered(projectId));
-    if (dryRun) return { valid: true, warnings: triggerVariableWarnings(templates, input.variablesSchema) };
+    if (dryRun) {
+      const sender = await this.senderWarning(projectId, input.fromEmail);
+      return { valid: true, warnings: [...triggerVariableWarnings(templates, input.variablesSchema), ...(sender ? [sender] : [])] };
+    }
 
     const created = await this.repos.campaigns.create({
       name: input.name,
@@ -320,7 +421,11 @@ export class CampaignService {
         ...Object.values(locales ?? {}),
       ]);
       const schema = input.variablesSchema !== undefined ? input.variablesSchema : campaign.variablesSchema;
-      return { valid: true, warnings: triggerVariableWarnings(templates, schema as Record<string, unknown> | null) };
+      const sender = await this.senderWarning(campaign.projectId, input.fromEmail !== undefined ? input.fromEmail : campaign.fromEmail);
+      return {
+        valid: true,
+        warnings: [...triggerVariableWarnings(templates, schema as Record<string, unknown> | null), ...(sender ? [sender] : [])],
+      };
     }
 
     const updated = await this.repos.campaigns.update(campaignId, {

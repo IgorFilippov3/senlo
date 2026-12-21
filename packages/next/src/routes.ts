@@ -32,7 +32,7 @@ import { createV1Route, isDryRun, pathId } from "./api-v1-route";
 import { errorResponse } from "./errors";
 import type { SenloHost } from "./host";
 import { confirmLeavingResponse, pixelResponse, requestMetadata } from "./tracking";
-import { handleProviderWebhook, handleTwilioWebhook } from "./webhooks";
+import { handleIntegrationWebhook, handleProviderWebhook, handleTwilioWebhook } from "./webhooks";
 
 /** What Next passes as the second argument to a handler of a dynamic route. */
 interface RouteContext<P> {
@@ -53,7 +53,8 @@ type ParamHandler<P> = (request: NextRequest, context: RouteContext<P>) => Promi
  *
  * Paths are the host's (its `app/` tree), but mail already sent points at
  * `/api/t/*`, `/api/track/*` and `/api/unsubscribe/*`, and providers at
- * `/api/webhooks/*`: those must stay where self-hosted has them.
+ * `/api/webhooks/*` and `/api/integrations/*`: those must stay where
+ * self-hosted has them.
  */
 export function createSenloRoutes(host: SenloHost) {
   const services = () => host.getServices();
@@ -326,11 +327,18 @@ export function createSenloRoutes(host: SenloHost) {
       ),
     },
 
-    /** `GET /api/v1/events`: the events the project gets, with their payload fields, for naming them in automations. */
+    /** `/api/v1/events`: the project's events with their fields, for naming them in automations; describing one. */
     v1Events: {
       GET: v1Route("listEvents", { permission: "manage" }, async ({ principal }) => ({
-        data: { items: (await services().workflow.listEvents(principal, principal.projectId)).map(toApiEvent) },
+        data: { items: (await services().eventRegistry.listForApi(principal, principal.projectId)).map(toApiEvent) },
       })),
+      POST: v1Route("createEvent", { permission: "manage", idempotent: true }, async ({ principal, req, body }) => {
+        const created = await services().eventRegistry.createFromApi(principal, principal.projectId, body, {
+          dryRun: isDryRun(req),
+        });
+        if ("valid" in created) return { data: created };
+        return { data: toApiEvent(created), status: 201 };
+      }),
     },
 
     /** `GET /api/v1/automations/[id]/stats`: runs, steps and the chart over the last days. */
@@ -636,6 +644,17 @@ export function createSenloRoutes(host: SenloHost) {
     /** `POST /api/webhooks/twilio?m=<log id>`: Twilio's status callbacks for SMS. */
     webhookTwilio: {
       POST: ((req) => handleTwilioWebhook(host, req)) satisfies Handler,
+    },
+
+    /**
+     * `POST /api/integrations/:provider/:id`: a webhook of a service a
+     * workspace connected (Stripe, Paddle), signed with that connection's secret.
+     */
+    integrationWebhook: {
+      POST: (async (req, { params }) => {
+        const { provider, id } = await params;
+        return handleIntegrationWebhook(host, req, provider, id);
+      }) satisfies ParamHandler<{ provider: string; id: string }>,
     },
 
     /**

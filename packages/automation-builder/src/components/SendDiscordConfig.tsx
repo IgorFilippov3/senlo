@@ -67,7 +67,7 @@ export function SendDiscordConfig({ data, onChange }: Props) {
       <OnErrorField type="send_discord" value={data.onError} onChange={(onError) => onChange({ onError })} />
 
       <FormField>
-        <Label>Node Label</Label>
+        <Label>Step name</Label>
         <Input
           value={(data.label as string) || ""}
           onChange={(e) => onChange({ label: e.target.value })}

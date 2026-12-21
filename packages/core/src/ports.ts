@@ -4,6 +4,10 @@ import type {
   Project,
   Contact,
   ContactEvent,
+  EventDefinition,
+  EventFieldType,
+  Integration,
+  IntegrationWebhook,
   Campaign,
   CampaignEvent,
   EmailProvider,
@@ -113,6 +117,16 @@ export type KeyCheck =
  * in the footer, and counts them against its limit. Absent (self-hosted), a
  * test without a provider is refused as before.
  */
+/**
+ * Which domains a workspace may send from: managed's verified Senlo sending
+ * domains of its organization. `null`: any sender (the user's provider
+ * decides). Oldest first: an email without a sender goes out from `hello@`
+ * the first one. Also used to warn before a send would be refused.
+ */
+export interface SenderPolicy {
+  verifiedDomains(projectId: number): Promise<string[] | null>;
+}
+
 export interface TestSandbox {
   /** The only addresses a sandbox test may go to, from the editor too. */
   recipients(project: Project): Promise<string[]>;
@@ -122,6 +136,17 @@ export interface TestSandbox {
    * is not counted. `remaining` is what is left after this one.
    */
   send(project: Project, mail: Omit<SendMailOptions, "from">): Promise<SendMailResult & { remaining: number }>;
+}
+
+/**
+ * Sending the host runs on its own account (managed: "Senlo sending" through
+ * the platform's Amazon SES, IHO-77). A provider of type `SENLO` stores no
+ * credentials; the host builds its mailer from the provider's organization
+ * and config, and refuses there what its plan or review does not allow.
+ * Absent (self-hosted), such a provider cannot send.
+ */
+export interface HostedSending {
+  mailer(provider: EmailProvider): IMailer;
 }
 
 export interface IMailer {
@@ -326,6 +351,10 @@ export interface ContactRepository {
   findByProject(projectId: number): Promise<Contact[]>;
   findById(id: number): Promise<Contact | null>;
   findByEmail(projectId: number, email: string): Promise<Contact | null>;
+  /** Like `findByEmail`, whatever the case of the letters; of several such contacts the exact one, then the oldest. */
+  findByEmailAnyCase(projectId: number, email: string): Promise<Contact | null>;
+  /** Writes these attributes into `meta` and leaves its others as they are, in one statement: two writers do not undo each other. */
+  mergeAttributes(id: number, attributes: Record<string, unknown>): Promise<void>;
   /** Top-level attribute keys (`meta`) of the project's latest `sample` contacts, sorted. */
   attributeKeys(projectId: number, sample: number): Promise<string[]>;
   /** Whether any contact of the project has a phone number. Optional: without it nobody warns about SMS steps that reach no one. */
@@ -369,20 +398,41 @@ export interface IContactEventRepository {
   }): Promise<ContactEvent | null>;
   /** The event stored with this key in the project, if any. */
   findByIdempotencyKey(projectId: number, idempotencyKey: string): Promise<ContactEvent | null>;
+  /** Removes a stored event that started nothing, so that its idempotency key can be used again. */
+  forget(id: number): Promise<void>;
   /** Whether the contact did `name` at or after `since`. */
   existsSince(contactId: number, name: string, since: Date): Promise<boolean>;
   /** The contact's `name` events at or after `since`, newest first, at most `limit`. */
   listSince(contactId: number, name: string, since: Date, limit: number): Promise<ContactEvent[]>;
-  /** Event names the project used, most recently used first (builder suggestions). */
-  recentNames(projectId: number, limit: number): Promise<string[]>;
   /** Top-level payload keys of the project's latest `sample` events named `name`, sorted. */
   payloadKeys(projectId: number, name: string, sample: number): Promise<string[]>;
+  /** The same keys with every type their values had, one row per pair, sorted by key. `date`: text that is an ISO date. */
+  payloadFieldTypes(projectId: number, name: string, sample: number): Promise<PayloadFieldType[]>;
   /**
    * How many events of each name the project has in the log and when the
    * last one came, most recent first, at most `limit`. With `names`, only
    * those (a name the log does not have is left out).
    */
   eventStats(projectId: number, options: { names?: string[]; limit: number }): Promise<EventStat[]>;
+  /**
+   * Like `eventStats`, with how many came in the 7 and 30 days before `now`
+   * instead of the whole log. The log may hold less than 30 days: the caller
+   * knows the retention.
+   */
+  eventActivity(projectId: number, options: { names?: string[]; limit: number; now: Date }): Promise<EventActivity[]>;
+}
+
+export interface PayloadFieldType {
+  key: string;
+  type: EventFieldType | "null";
+}
+
+/** One event name's recent activity in a project's event log. */
+export interface EventActivity {
+  name: string;
+  last7Days: number;
+  last30Days: number;
+  lastSeenAt: Date;
 }
 
 /** One event name in a project's event log (within its retention). */
@@ -390,6 +440,58 @@ export interface EventStat {
   name: string;
   count: number;
   lastSeenAt: Date;
+}
+
+/** The events a project described (`event_definitions`), by name. */
+export interface IEventDefinitionRepository {
+  /** Sorted by name. */
+  findByProject(projectId: number): Promise<EventDefinition[]>;
+  findByName(projectId: number, name: string): Promise<EventDefinition | null>;
+  /** Null when the project already has a definition with this name; that one is left as it is. */
+  create(
+    data: Pick<EventDefinition, "projectId" | "name" | "source"> &
+      Partial<Pick<EventDefinition, "description" | "fields" | "lastSeenAt">>,
+  ): Promise<EventDefinition | null>;
+  /** Changes the given parts; null when there is no such definition. */
+  update(
+    projectId: number,
+    name: string,
+    data: Partial<Pick<EventDefinition, "source" | "description" | "fields">>,
+  ): Promise<EventDefinition | null>;
+  /** Whether there was one to delete. The events in the log stay. */
+  delete(projectId: number, name: string): Promise<boolean>;
+  /**
+   * Notes that the event came at `at`. Writes only when the stored time is
+   * more than `minIntervalMs` older, so a busy event does not rewrite its row
+   * on every request. An event nobody described is left alone.
+   */
+  markSeen(projectId: number, name: string, at: Date, minIntervalMs: number): Promise<void>;
+}
+
+/** The services connected to a project (`integrations`) and the log of their webhooks. */
+export interface IIntegrationRepository {
+  findById(id: number): Promise<Integration | null>;
+  /** Sorted by provider. */
+  findByProject(projectId: number): Promise<Integration[]>;
+  /** Null when the project already has this provider connected; that one is left as it is. */
+  create(
+    data: Pick<Integration, "projectId" | "provider"> & Partial<Pick<Integration, "config" | "status">>,
+  ): Promise<Integration | null>;
+  /** Changes the given parts (`config` as a whole); null when there is no such integration. */
+  update(
+    id: number,
+    data: Partial<Pick<Integration, "config" | "status" | "lastEventAt" | "lastError">>,
+  ): Promise<Integration | null>;
+  /** Whether there was one to delete. Its webhook log goes with it. */
+  delete(id: number): Promise<boolean>;
+  /** Adds to the webhook log and drops what is past the latest `keep` (default `INTEGRATION_WEBHOOKS_KEPT`). */
+  recordWebhook(
+    data: Pick<IntegrationWebhook, "integrationId" | "externalId" | "type" | "outcome"> &
+      Partial<Pick<IntegrationWebhook, "event" | "detail">>,
+    keep?: number,
+  ): Promise<IntegrationWebhook>;
+  /** Newest first. */
+  listWebhooks(integrationId: number, limit: number): Promise<IntegrationWebhook[]>;
 }
 
 export interface IApiKeyRepository {
@@ -575,6 +677,19 @@ export interface IWorkflowRepository {
    * events API to say why nothing started. At most 5, oldest first.
    */
   findIdleByTrigger(projectId: number, eventName: string): Promise<Array<Pick<Workflow, "id" | "name" | "status">>>;
+  /**
+   * Steps and settings of every automation of the project that is not
+   * archived, oldest first: to find what they refer to without reading them
+   * one by one.
+   */
+  findStepsByProject(projectId: number): Promise<WorkflowSteps[]>;
+}
+
+/** An automation's steps, without its edges. */
+export interface WorkflowSteps extends Pick<Workflow, "id" | "name" | "status"> {
+  draft: { nodes: WorkflowGraphSnapshot["nodes"]; settings: WorkflowSettings };
+  /** What its runs follow: the active version of a live or paused automation, which a later draft may differ from. */
+  live: { nodes: WorkflowGraphSnapshot["nodes"]; settings: WorkflowSettings } | null;
 }
 
 /** A new run: always RUNNING, at its trigger step. */

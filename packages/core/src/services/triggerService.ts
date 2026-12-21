@@ -16,7 +16,8 @@ import {
 import { Queue } from "bullmq";
 import { z } from "zod";
 import { NotFoundError, RecipientNotAllowedError, ValidationError } from "../errors";
-import type { TestSandbox } from "../ports";
+import type { SenderPolicy, TestSandbox } from "../ports";
+import { resolveSender } from "../sender-domains";
 import { parseInput } from "../validation";
 import { ServiceHooks } from "../hooks";
 import { fixedBaseUrl, resolveProjectBaseUrl, type ResolveBaseUrl } from "../base-url";
@@ -86,6 +87,10 @@ export class TriggerService {
     private readonly resolveBaseUrl: ResolveBaseUrl = fixedBaseUrl(settings.appUrl),
     /** Test runs in a workspace with no provider (managed, IHO-25); absent, they need a provider too. */
     private readonly sandbox?: TestSandbox,
+    /** False where the host sends all email: a refusal then names the Domains page, not a provider to choose. */
+    private readonly customProviders = true,
+    /** Where the host restricts senders: a trigger without one sends from the workspace's own domain. */
+    private readonly senders?: SenderPolicy,
   ) {}
 
   /** The public API entry: the body as received, the project from the API key. */
@@ -145,7 +150,9 @@ export class TriggerService {
     } else {
       if (!project.providerId) {
         throw new ValidationError(
-          "No email provider is selected for this workspace. Choose one in the Senlo app under workspace Settings → Email Provider.",
+          this.customProviders
+            ? "No email provider is selected for this workspace. Choose one in the Senlo app under workspace Settings → Email Provider."
+            : "This workspace cannot send yet: its sending domain is not verified, or is still being reviewed. The Domains page in the Senlo app shows which.",
         );
       }
       const provider = await this.providerRepo.findById(project.providerId);
@@ -154,7 +161,12 @@ export class TriggerService {
       }
     }
 
-    const fromEmail = campaign.fromEmail || this.settings.defaultFromEmail;
+    const fromEmail = await resolveSender(campaign.fromEmail, {
+      projectId: project.id,
+      defaultFromEmail: this.settings.defaultFromEmail,
+      // The sandbox picks its own sender.
+      senders: viaSandbox ? null : this.senders,
+    });
     const fromAddress = campaign.fromName
       ? `${campaign.fromName} <${fromEmail}>`
       : fromEmail;

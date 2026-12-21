@@ -4,7 +4,7 @@
 
 import { notFound } from "next/navigation";
 import { ForbiddenError, NotFoundError, UnauthorizedError, providersOfChannel, sendingSetupOf } from "@senlo/core";
-import type { TriggerDetailsScreenProps } from "@senlo/features";
+import type { EventsScreenProps, TriggerDetailsScreenProps } from "@senlo/features";
 import type { WorkflowEditorScreenProps } from "@senlo/features/workflow-editor";
 import type { EditorScreenProps } from "./editor-screen";
 import type { SenloHost } from "./host";
@@ -108,7 +108,12 @@ export async function loadTriggerPage(
     host.getServices().campaign.getDetails(await host.requireUserId(), triggerId),
   );
   const { appUrl, defaultFromEmail } = host.getConfig();
-  return { details, apiEndpointUrl: `${appUrl}/api/triggered`, defaultFromEmail };
+  return {
+    details,
+    apiEndpointUrl: `${appUrl}/api/triggered`,
+    // Where the host restricts senders the service knows better than the server's config.
+    defaultFromEmail: details.defaultFromEmail === undefined ? defaultFromEmail : details.defaultFromEmail,
+  };
 }
 
 export interface WorkflowPageProps {
@@ -117,7 +122,7 @@ export interface WorkflowPageProps {
 }
 
 /** The tabs of an automation's page (`WORKFLOW_TABS` in `@senlo/features`), checked here on the server. */
-const WORKFLOW_PAGE_TABS = ["overview", "workflow", "messages", "ab-tests", "runs", "sent"] as const;
+const WORKFLOW_PAGE_TABS = ["overview", "workflow", "messages", "ab-tests", "runs", "sent", "connect"] as const;
 
 /**
  * An automation's page: the workflow, its saved graph, the address its test
@@ -142,7 +147,15 @@ export async function loadWorkflowPage(
     return {
       ...graph,
       testEmail: defaults.email,
+      eventsEndpoint: `${host.getConfig().appUrl}/api/events`,
       ...(tab ? { initialTab: tab as NonNullable<WorkflowEditorScreenProps["initialTab"]> } : {}),
     };
   });
+}
+
+/** The Events page. The screen reads the events itself; only the address apps send to comes from the server's config. */
+export async function loadEventsPage(host: SenloHost, page: { params: Promise<{ id: string }> }): Promise<EventsScreenProps> {
+  // Reading the params keeps the page dynamic, so the address is the running server's and not the build's.
+  pageId((await page.params).id);
+  return { eventsEndpoint: `${host.getConfig().appUrl}/api/events` };
 }

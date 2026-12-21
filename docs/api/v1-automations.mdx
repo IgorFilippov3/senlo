@@ -41,9 +41,10 @@ Operations need a key with `manage`. See [the overview](./v1.mdx) for errors, `d
 | `GET /api/v1/automations/{id}/stats` | How it did over the last `days` (default 30, up to 365): runs by outcome (`goal` = converted), messages sent, delivery and engagement, each step by status, and a chart (`interval`: `day` or `hour`). `channel` narrows the messages to one channel. Test runs are left out. |
 | `GET /api/v1/automations/{id}/ab-tests` | Each A/B test step: `not_started`, `running` or `winner`, and every variant's runs, goals, delivered, unique opens and clicks, unsubscribes and rates since the test started. The winner is picked in the app. |
 | `GET /api/v1/automation-runs/{id}` | A run, its steps, and the SMS it sent (`messages`) with their status now. |
-| `GET /api/v1/events` | The events the project gets: Senlo's system events, then up to 50 of its own, most recently seen first, each with `count`, `lastSeenAt` and the top-level `fields` of its payload. |
+| `GET /api/v1/events` | The project's events: `kind` (`described`, `discovered`, `expected` or `system`), `description`, `source`, payload `fields` with types, `lastSeenAt`, how many came in 7 and 30 days, and `usedBy`. Of the events nobody described, the latest 50. |
+| `POST /api/v1/events` | Describes an event: `{ name, description?, fields?: [{ name, type?, description? }] }`. `201`. It does not send the event. `409 CONFLICT` when it is already described. Takes `dryRun` and `Idempotency-Key`. |
 
-Reading, creating or replacing one automation also answers `warnings` ([what they cover](./v1.mdx#warnings)). Take event names and `{{event.*}}` fields from `GET /api/v1/events`: a name not listed has never reached the project within its log retention.
+Reading, creating or replacing one automation also answers `warnings` ([what they cover](./v1.mdx#warnings)). Take event names and `{{event.*}}` fields from `GET /api/v1/events`: a name not listed is unknown to the project, and `lastSeenAt: null` means none has come. An event nobody described is listed only while the log retention has it.
 
 ## Replacing a draft
 
@@ -75,7 +76,7 @@ A test run follows the **saved draft**, live or not, for one contact, starting f
 
 The address must belong to a **member of the organization** (self-hosted: the project owner); others are refused with `403 RECIPIENT_NOT_ALLOWED`. If there is no contact with that address yet, it is created; no `contact_added` event is fired, so no other automation starts for it.
 
-On Senlo Cloud, a project with no email provider still runs tests: the run's emails go through Senlo's sandbox, only to members with a confirmed email (`403 RECIPIENT_NOT_ALLOWED` with `details.scope: "sandbox"` otherwise), and count against the organization's 30 sandbox tests. When they are used up, the email step fails with the reason in the run's timeline.
+On Senlo Cloud, a project whose sending is not on yet (domain not verified or still in review) still runs tests: the run's emails go through Senlo's sandbox, only to members with a confirmed email (`403 RECIPIENT_NOT_ALLOWED` with `details.scope: "sandbox"` otherwise), and count against the organization's 30 sandbox tests. When they are used up, the email step fails with the reason in the run's timeline.
 
 The run is asynchronous: `201` only says it started. Read `GET /api/v1/automation-runs/{runId}` until `status` is `COMPLETED`, `FAILED` or `CANCELLED`:
 

@@ -120,6 +120,8 @@ export const emailProviderTypeEnum = pgEnum("email_provider_type", [
   // The first type of another channel: SMS. The enum's name is from when email was the only one.
   "TWILIO",
   "TENEO",
+  // Sending the host runs on its own account (Senlo Cloud, IHO-77): no credentials of its own.
+  "SENLO",
 ]);
 
 /**
@@ -838,6 +840,86 @@ export const contactEvents = pgTable(
       t.projectId,
       t.idempotencyKey,
     ),
+  }),
+);
+
+/**
+ * The events a project described: what they mean, where they come from, their
+ * payload fields. An event may come without a row here; Senlo's system events
+ * never have one.
+ */
+export const eventDefinitions = pgTable(
+  "event_definitions",
+  {
+    id: serial("id").primaryKey(),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    /** `EventSource`: server, browser, integration. */
+    source: text("source").notNull(),
+    description: text("description"),
+    /** `EventField[]`. */
+    fields: jsonb("fields").notNull().default([]),
+    /** Kept here because `contact_events` is trimmed by the retention job. Written at most once per interval (`markSeen`). */
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    projectNameUnq: unique("event_definitions_project_name_unq").on(t.projectId, t.name),
+  }),
+);
+
+/**
+ * Services connected to a project (Stripe, Paddle): their webhooks become
+ * events of the project's contacts.
+ */
+export const integrations = pgTable(
+  "integrations",
+  {
+    id: serial("id").primaryKey(),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    /** `IntegrationProvider`: stripe, paddle. */
+    provider: text("provider").notNull(),
+    /** Sealed (`SecretCipher`): holds the API key and the webhook secret. */
+    config: jsonb("config").notNull(),
+    /** `IntegrationStatus`: pending, active, error. */
+    status: text("status").notNull().default("pending"),
+    lastEventAt: timestamp("last_event_at", { withTimezone: true }),
+    lastError: text("last_error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    projectProviderUnq: unique("integrations_project_provider_unq").on(t.projectId, t.provider),
+  }),
+);
+
+/**
+ * The latest webhooks accepted from each integration. Trimmed by count on
+ * every insert, not by the retention job: no bodies, no customer data here.
+ */
+export const integrationWebhooks = pgTable(
+  "integration_webhooks",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    integrationId: integer("integration_id")
+      .notNull()
+      .references(() => integrations.id, { onDelete: "cascade" }),
+    /** The service's id of its event. Not unique: a failed one comes again. */
+    externalId: text("external_id").notNull(),
+    type: text("type").notNull(),
+    /** `IntegrationWebhookOutcome`: processed, ignored, failed. */
+    outcome: text("outcome").notNull(),
+    /** The Senlo event it became. */
+    event: text("event"),
+    detail: text("detail"),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    integrationIdx: index("integration_webhooks_integration_id_idx").on(t.integrationId, t.id.desc()),
   }),
 );
 

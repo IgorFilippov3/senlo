@@ -16,13 +16,14 @@ export type ActionTransport = (name: string, args: unknown[]) => Promise<any>;
 /** Every method of `SenloActions`, by group: what `createClientActions` builds. */
 export const SENLO_ACTION_METHODS = {
   workspaces: ["list", "create", "update", "delete", "logRetention", "automationSettings", "updateAutomationSettings"],
-  templates: ["list", "create", "delete", "mandrillList", "mandrillImport"],
-  campaigns: ["listForProject", "events", "linkStats", "timeSeries", "createTriggered", "updateTriggered", "delete"],
+  templates: ["list", "preview", "create", "delete", "mandrillList", "mandrillImport"],
+  campaigns: ["listForProject", "events", "linkStats", "timeSeries", "createTriggered", "emailDefaults", "createEmail", "updateTriggered", "delete"],
   emailProviders: ["list", "create", "update", "delete"],
   apiKeys: ["list", "create", "delete"],
   suppressions: ["listForProject", "delete"],
   dashboard: ["get"],
-  workflows: ["list", "create", "saveGraph", "setStatus", "delete", "stats", "updateSettings", "runStats", "eventNames", "fieldSuggestions", "runs", "run", "cancelRun", "testRun", "contactRuns", "export", "import", "createFromTemplate", "report", "sent", "abTests", "selectAbWinner"],
+  events: ["list", "suggestFields", "create", "update", "delete"],
+  workflows: ["list", "create", "saveGraph", "setStatus", "delete", "stats", "updateSettings", "runStats", "connect", "fieldSuggestions", "runs", "run", "cancelRun", "testRun", "contactRuns", "export", "import", "createFromTemplate", "report", "sent", "abTests", "selectAbWinner"],
 } as const satisfies { [G in keyof SenloActions]: readonly (keyof SenloActions[G])[] };
 
 /** `"group.method"` for every method of an actions interface. */

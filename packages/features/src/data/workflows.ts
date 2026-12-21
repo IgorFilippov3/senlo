@@ -119,14 +119,14 @@ export function useSelectAbWinner(workflowId: number) {
   });
 }
 
-/** Event names the project has sent: suggestions for a custom event trigger. */
-export function useRecentEventNames(projectId: number) {
+/** The saved automation's events and when each last came; refetched on an interval while the app is being connected. */
+export function useWorkflowConnect(workflowId: number, options?: { refetchInterval?: number }) {
   const actions = useSenloActions();
   return useQuery({
-    queryKey: queryKeys.workflows.eventNames(projectId),
-    queryFn: async () => unwrap(await actions.workflows.eventNames(projectId)),
-    enabled: !!projectId,
-    staleTime: 60_000,
+    queryKey: queryKeys.workflows.connect(workflowId),
+    queryFn: async () => unwrap(await actions.workflows.connect(workflowId)),
+    enabled: !!workflowId,
+    refetchInterval: options?.refetchInterval,
   });
 }
 
@@ -250,9 +250,11 @@ export function useCreateWorkflow(projectId: number) {
 
 export function useSaveWorkflowGraph(workflowId: number) {
   const actions = useSenloActions();
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (graph: { nodes: unknown[]; edges: unknown[] }) =>
       unwrapWorkflow(await actions.workflows.saveGraph(workflowId, graph)),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.workflows.connect(workflowId) }),
   });
 }
 

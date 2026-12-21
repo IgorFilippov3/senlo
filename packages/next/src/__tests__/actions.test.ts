@@ -109,6 +109,22 @@ describe("dispatchSenloAction", () => {
     expect(onMutated).not.toHaveBeenCalled();
   });
 
+  it("changes events by workspace and name, and never refreshes the page: the automation editor may have unsaved steps", async () => {
+    const eventRegistry = { create: vi.fn(async () => ({ name: "paid" })), update: vi.fn(async () => ({ name: "paid" })), delete: vi.fn(async () => {}) };
+    const { host, onMutated } = fakeHost({ eventRegistry });
+
+    expect(await dispatchSenloAction(host, "events.update", ["7", "paid", { description: "Money" }])).toEqual({
+      success: true,
+      data: { name: "paid" },
+    });
+    expect(eventRegistry.update).toHaveBeenCalledWith("u1", 7, "paid", { description: "Money" });
+    await dispatchSenloAction(host, "events.delete", [7, "paid"]);
+    expect(eventRegistry.delete).toHaveBeenCalledWith("u1", 7, "paid");
+    await dispatchSenloAction(host, "events.create", [7, { name: "paid" }]);
+    expect(eventRegistry.create).toHaveBeenCalledWith("u1", 7, { name: "paid" });
+    expect(onMutated).not.toHaveBeenCalled();
+  });
+
   it("keeps the editor's result shapes", async () => {
     const saveFromEditor = vi.fn(async () => {
       throw new Error("relation \"templates\" does not exist");

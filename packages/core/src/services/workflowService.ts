@@ -22,19 +22,23 @@ import type {
   ContactRepository,
   ICampaignRepository,
   IContactEventRepository,
+  IEventDefinitionRepository,
   IEmailTemplateRepository,
   IProjectRepository,
   IWorkflowRepository,
+  SenderPolicy,
 } from "../ports";
 import { parseInput } from "../validation";
 import { validateWorkflowGraph } from "../workflow-graph";
 import { abVariantTriggerId, abVariants } from "../workflow-ab";
 import { validateWorkflowSettings } from "../workflow-settings";
-import { SYSTEM_EVENT_TYPES, isSystemEvent, isValidEventName } from "../workflow-events";
-import { automationEventNames, automationWarnings, type AutomationEmail } from "../workflow-warnings";
+import { isValidEventName } from "../workflow-events";
+import { automationEventFields, automationEventNames, automationWarnings, type AutomationEmail } from "../workflow-warnings";
+import { automationEvents, type AutomationEventInfo } from "../workflow-connect";
 import type { HttpStepHeader } from "../workflow-http";
 import { secretStepOf } from "../workflow-webhook-steps";
 import { channelSetupReasons } from "../sending-setup";
+import { senderDomainOf } from "../sender-domains";
 import {
   buildWorkflowExport,
   exportEmailRefs,
@@ -148,7 +152,9 @@ export interface WorkflowServiceRepositories {
   workflows: IWorkflowRepository;
   projects: Pick<IProjectRepository, "findById">;
   campaigns: Pick<ICampaignRepository, "findById" | "findByProject">;
-  contactEvents: Pick<IContactEventRepository, "recentNames" | "payloadKeys" | "eventStats">;
+  contactEvents: Pick<IContactEventRepository, "payloadKeys" | "eventStats">;
+  /** The events the project described: their fields are known before the first one comes. */
+  eventDefinitions: Pick<IEventDefinitionRepository, "findByName" | "findByProject">;
   contacts: Pick<ContactRepository, "attributeKeys" | "anyWithPhone">;
   /** The templates email steps send: read for the API's warnings. */
   templates: Pick<IEmailTemplateRepository, "findById">;
@@ -160,21 +166,6 @@ export interface AutomationWriteResult {
   warnings: string[];
 }
 
-/** An event name in the project's log (API v1 `GET /events`). */
-export interface ProjectEventSummary {
-  name: string;
-  /** One of Senlo's system events (contact_added, ...): listed even before one comes. */
-  system: boolean;
-  /** How many the log has, within the project's log retention. */
-  count: number;
-  lastSeenAt: Date | null;
-  /** Top-level payload fields of the latest events of this name, sorted. */
-  fields: string[];
-}
-
-/** How many custom event names `listEvents` returns, most recently seen first. */
-export const EVENT_LIST_LIMIT = 50;
-
 /** How many contacts and events field suggestions are read from. */
 export const FIELD_SUGGESTION_SAMPLE = 500;
 
@@ -185,9 +176,6 @@ export interface FieldSuggestions {
   /** Payload keys of recent events with the trigger's name. */
   event: string[];
 }
-
-/** How many event names the trigger panel suggests. */
-export const RECENT_EVENT_NAMES_LIMIT = 50;
 
 /**
  * Workflows as the builder manages them: list, create with a starting
@@ -201,6 +189,8 @@ export class WorkflowService {
     private readonly repos: WorkflowServiceRepositories,
     access?: AccessGuard,
     private readonly hooks: ServiceHooks = ServiceHooks.none,
+    /** Where the host restricts senders (Senlo Cloud): an automation whose emails would be refused does not go live. */
+    private readonly senders: SenderPolicy | null = null,
   ) {
     this.access = access ?? new AccessGuard(repos.projects);
   }
@@ -239,52 +229,76 @@ export class WorkflowService {
     return workflow;
   }
 
-  /** Event names the project has sent, most recently used first: the trigger panel's suggestions. */
-  async recentEventNames(userId: string, projectId: number): Promise<string[]> {
-    await this.access.requireProject(userId, projectId, "read");
-    return this.repos.contactEvents.recentNames(projectId, RECENT_EVENT_NAMES_LIMIT);
-  }
-
   /**
-   * The events the project gets, for an agent choosing names and fields:
-   * Senlo's system events first (always, they come by themselves), then the
-   * custom ones in the log, most recently seen first, each with the fields
-   * its latest events carried. Within the project's log retention.
+   * The events the saved automation listens for, as its Connect tab shows
+   * them: what each is for, the payload fields to send, and when the last one
+   * came (within the project's log retention).
    */
-  async listEvents(caller: Caller, projectId: number): Promise<ProjectEventSummary[]> {
-    await this.access.requireProject(caller, projectId, "read");
-    const stats = await this.repos.contactEvents.eventStats(projectId, { limit: EVENT_LIST_LIMIT + SYSTEM_EVENT_TYPES.length });
-    const byName = new Map(stats.map((s) => [s.name, s]));
-    const custom = stats.filter((s) => !isSystemEvent(s.name)).slice(0, EVENT_LIST_LIMIT);
-    const names = [...SYSTEM_EVENT_TYPES, ...custom.map((s) => s.name)];
+  async connectInfo(caller: Caller, id: number): Promise<AutomationEventInfo[]> {
+    const workflow = await this.requireWorkflow(caller, id, "read");
+    const { projectId } = workflow;
+    const settings = workflow.settings ?? {};
+    const [nodes, edges] = await Promise.all([this.repos.workflows.getNodes(id), this.repos.workflows.getEdges(id)]);
+    const snapshot = { nodes, edges };
+    const events = automationEvents(snapshot, settings);
+    if (events.length === 0) return [];
+    const [stats, emails, definitions] = await Promise.all([
+      this.repos.contactEvents.eventStats(projectId, { names: events.map((e) => e.name), limit: events.length }),
+      this.emailsOf(projectId, snapshot),
+      this.repos.eventDefinitions.findByProject(projectId),
+    ]);
+    const described = new Map(definitions.map((d) => [d.name, d]));
+    const seen = new Map(stats.map((s) => [s.name, s.lastSeenAt]));
+    const read = automationEventFields(snapshot, settings, emails);
     return Promise.all(
-      names.map(async (name) => {
-        const stat = byName.get(name);
-        return {
-          name,
-          system: isSystemEvent(name),
-          count: stat?.count ?? 0,
-          lastSeenAt: stat?.lastSeenAt ?? null,
-          fields: stat ? await this.repos.contactEvents.payloadKeys(projectId, name, FIELD_SUGGESTION_SAMPLE) : [],
-        };
+      events.map(async (e) => {
+        const inLog = seen.get(e.name) ?? null;
+        // A description keeps the date after the log has dropped the event.
+        const lastSeenAt = inLog ?? described.get(e.name)?.lastSeenAt ?? null;
+        // Everything the app is to send: what the event is described with, and what this automation reads besides.
+        const known = [...new Set([...(described.get(e.name)?.fields ?? []).map((f) => f.name), ...(read.get(e.name) ?? [])])];
+        const fields =
+          known.length === 0 && inLog
+            ? await this.repos.contactEvents.payloadKeys(projectId, e.name, FIELD_SUGGESTION_SAMPLE)
+            : known;
+        return { ...e, fields, lastSeenAt };
       }),
     );
   }
 
   /**
    * Field names for the rule builder: the project's contact attributes, and
-   * the payload keys its events named `eventName` carried. Sampled from the
-   * latest rows; a suggestion, not a schema.
+   * the fields of `eventName`: the described ones, then the payload keys seen.
+   * Sampled from the latest rows; a suggestion, not a schema.
    */
   async fieldSuggestions(userId: string, projectId: number, eventName?: string | null): Promise<FieldSuggestions> {
     await this.access.requireProject(userId, projectId, "read");
-    const [contact, event] = await Promise.all([
+    const name = eventName && isValidEventName(eventName) ? eventName : null;
+    const [contact, seen, definition] = await Promise.all([
       this.repos.contacts.attributeKeys(projectId, FIELD_SUGGESTION_SAMPLE),
-      eventName && isValidEventName(eventName)
-        ? this.repos.contactEvents.payloadKeys(projectId, eventName, FIELD_SUGGESTION_SAMPLE)
-        : Promise.resolve([]),
+      name ? this.repos.contactEvents.payloadKeys(projectId, name, FIELD_SUGGESTION_SAMPLE) : [],
+      name ? this.repos.eventDefinitions.findByName(projectId, name) : null,
     ]);
-    return { contact, event };
+    return { contact, event: [...new Set([...(definition?.fields ?? []).map((f) => f.name), ...seen])] };
+  }
+
+  /**
+   * The payload fields the project's automations read from an event (rules,
+   * delays, texts, the emails they send), in drafts and live versions, sorted.
+   */
+  async eventFieldsRead(caller: Caller, projectId: number, eventName: string): Promise<string[]> {
+    await this.access.requireProject(caller, projectId, "read");
+    const fields = new Set<string>();
+    for (const { draft, live } of await this.repos.workflows.findStepsByProject(projectId)) {
+      for (const { nodes, settings } of live ? [live, draft] : [draft]) {
+        const snapshot = { nodes, edges: [] };
+        // Reading the emails is the slow part: only for automations that use the event.
+        if (!automationEvents(snapshot, settings).some((e) => e.name === eventName)) continue;
+        const read = automationEventFields(snapshot, settings, await this.emailsOf(projectId, snapshot));
+        read.get(eventName)?.forEach((field) => fields.add(field));
+      }
+    }
+    return [...fields].sort();
   }
 
   async getGraph(
@@ -523,6 +537,42 @@ export class WorkflowService {
   }
 
   /**
+   * Why the host would refuse the graph's emails: the workspace cannot send
+   * yet, or an email's own sender is off its verified domains. Checked when
+   * going live only: a live automation stays editable if a domain is lost.
+   */
+  private async senderReasons(projectId: number, graph: WorkflowGraphSnapshot): Promise<string[]> {
+    if (!this.senders) return [];
+    const triggerIds = new Set<number>();
+    for (const node of graph.nodes) {
+      const ids =
+        node.type === "action"
+          ? [actionCampaignId(node as GraphNode)]
+          : node.type === "ab_test"
+            ? abVariants(node.data).map(abVariantTriggerId)
+            : [];
+      for (const id of ids) if (id !== null) triggerIds.add(id);
+    }
+    if (triggerIds.size === 0) return [];
+
+    const domains = await this.senders.verifiedDomains(projectId);
+    if (domains === null) return [];
+    if (domains.length === 0) {
+      return ["This workspace cannot send emails yet: add and verify your sending domain on the Domains page."];
+    }
+    const project = await this.repos.projects.findById(projectId);
+    if (!project?.providerId) {
+      return ["This workspace cannot send emails yet: your domain is verified and waits for our review. Test runs work meanwhile."];
+    }
+    const emails = await Promise.all([...triggerIds].map((id) => this.repos.campaigns.findById(id)));
+    return emails.flatMap((email) =>
+      email?.projectId === projectId && email.fromEmail && !domains.includes(senderDomainOf(email.fromEmail) ?? "")
+        ? [`The email "${email.name}" is sent from ${email.fromEmail}, which is not on your verified domain (${domains.join(", ")}). Change it in the email's sender settings.`]
+        : [],
+    );
+  }
+
+  /**
    * Publishes the graph and the workflow's settings as the next version,
    * unless both equal the active one (a pause and resume, or a save without
    * changes, makes no version).
@@ -713,6 +763,39 @@ export class WorkflowService {
       ),
     );
 
+    const describedEvents = new Map(
+      (await this.repos.eventDefinitions.findByProject(projectId)).map((d) => [
+        d.name,
+        { fields: d.fields.map((f) => f.name), lastSeenAt: d.lastSeenAt },
+      ]),
+    );
+
+    const emails = await this.emailsOf(projectId, snapshot);
+
+    // Looked up only for an automation that texts: most do not.
+    let sms: { hasProvider: boolean; contactsHavePhones: boolean } | undefined;
+    if (snapshot.nodes.some((n) => n.type === "send_sms")) {
+      const project = await this.repos.projects.findById(projectId);
+      sms = {
+        hasProvider: !!project?.smsProviderId,
+        // A repository that cannot say counts as "has some": no warning on a guess.
+        contactsHavePhones: (await this.repos.contacts.anyWithPhone?.(projectId)) ?? true,
+      };
+    }
+
+    return automationWarnings({
+      graph: snapshot,
+      settings,
+      seenEvents,
+      describedEvents,
+      emails,
+      sms,
+      label,
+    });
+  }
+
+  /** The email steps' triggers and the templates they send, by node id. */
+  private async emailsOf(projectId: number, snapshot: WorkflowGraphSnapshot): Promise<Map<string, AutomationEmail>> {
     // A template's design, or for an HTML template (no design) its code, where its tags are.
     const contents = new Map<number, { design: unknown; html: string | null } | undefined>();
     const contentOf = async (templateId: number) => {
@@ -744,26 +827,7 @@ export class WorkflowService {
       }
       emails.set(node.id, { triggerId, triggerName: trigger.name, templates });
     }
-
-    // Looked up only for an automation that texts: most do not.
-    let sms: { hasProvider: boolean; contactsHavePhones: boolean } | undefined;
-    if (snapshot.nodes.some((n) => n.type === "send_sms")) {
-      const project = await this.repos.projects.findById(projectId);
-      sms = {
-        hasProvider: !!project?.smsProviderId,
-        // A repository that cannot say counts as "has some": no warning on a guess.
-        contactsHavePhones: (await this.repos.contacts.anyWithPhone?.(projectId)) ?? true,
-      };
-    }
-
-    return automationWarnings({
-      graph: snapshot,
-      settings,
-      seenEvents,
-      emails,
-      sms,
-      label,
-    });
+    return emails;
   }
 
   /** Going live through the API, with the builder's checks. */
@@ -938,7 +1002,7 @@ export class WorkflowService {
       graph,
       workflow.settings,
       "This automation cannot go live yet.",
-      await this.channelReasons(workflow.projectId, graph),
+      [...(await this.channelReasons(workflow.projectId, graph)), ...(await this.senderReasons(workflow.projectId, graph))],
     );
     // The version first: an ACTIVE workflow always has one to start runs on.
     await this.publishIfChanged(workflow, graph);

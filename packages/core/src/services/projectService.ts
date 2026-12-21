@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { z } from "zod";
-import { AccessGuard, listInScope, type AccessAction } from "../access";
+import { AccessGuard, listInScope, type AccessAction, type OwnerScope } from "../access";
 import { ServiceHooks } from "../hooks";
 import type { Project, ProjectAutomationSettings } from "../domain";
 import { FormValidationError, NotFoundError } from "../errors";
@@ -71,7 +71,18 @@ export type UpdateWorkspaceInput = z.input<typeof UpdateWorkspaceSchema>;
 
 export interface ProjectServiceRepositories {
   projects: IProjectRepository;
-  providers: Pick<IEmailProviderRepository, "findById">;
+  /** The listings find the host's provider for a new workspace; needed only without custom providers. */
+  providers: Pick<IEmailProviderRepository, "findById"> &
+    Partial<Pick<IEmailProviderRepository, "listForUser" | "listForOrganization">>;
+}
+
+export interface ProjectServiceOptions {
+  /**
+   * False where the host sends all email (`EmailProviderService.customProviders`):
+   * a new workspace sends through the host's `SENLO` provider at once, and
+   * a workspace cannot be pointed at any other provider. Default: true.
+   */
+  customProviders?: boolean;
 }
 
 /**
@@ -86,8 +97,20 @@ export class ProjectService {
     private readonly repos: ProjectServiceRepositories,
     access?: AccessGuard,
     private readonly hooks: ServiceHooks = ServiceHooks.none,
+    private readonly options: ProjectServiceOptions = {},
   ) {
     this.access = access ?? new AccessGuard(repos.projects);
+  }
+
+  /** The scope's `SENLO` provider, for a new workspace where the host sends all email. */
+  private async hostedProviderId(scope: OwnerScope): Promise<number | null> {
+    // Called on the repository itself: a class repository's methods need their `this`.
+    const repo = this.repos.providers;
+    if (!repo.listForUser || !repo.listForOrganization) return null;
+    const providers = scope.organizationId
+      ? await repo.listForOrganization(scope.organizationId)
+      : await repo.listForUser(scope.userId);
+    return providers.find((p) => p.type === "SENLO")?.id ?? null;
   }
 
   /** The projects in the user's scope (their own, or their organization's). */
@@ -142,12 +165,15 @@ export class ProjectService {
     const input = parseInput(CreateWorkspaceSchema, rawInput);
     const scope = await this.access.requireCreate(userId, "Workspace");
     await this.hooks.requireQuota({ type: "project.create", scope });
-    const project = await this.repos.projects.create({
+    const created = await this.repos.projects.create({
       name: input.name,
       description: input.description,
       userId,
       organizationId: scope.organizationId,
     });
+    // Where the host sends all email, a new workspace sends through it from the start.
+    const hosted = this.options.customProviders === false ? await this.hostedProviderId(scope) : null;
+    const project = (hosted && (await this.repos.projects.update(created.id, { providerId: hosted }))) || created;
     await this.hooks.recordUsage({ type: "project.created", projectId: project.id, scope });
     await this.hooks.audit({
       actor: { userId },
@@ -180,6 +206,9 @@ export class ProjectService {
         throw new FormValidationError({
           [field]: [channel === "sms" ? "Choose an SMS provider" : "Choose an email provider"],
         });
+      }
+      if (this.options.customProviders === false && provider.type !== "SENLO") {
+        throw new FormValidationError({ [field]: ["Workspaces here send through Senlo sending only."] });
       }
     }
 

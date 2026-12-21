@@ -17,16 +17,12 @@ import {
   FormField,
   Input,
   Label,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   cn,
 } from "@senlo/ui";
 import { Plus, Trash2 } from "lucide-react";
-import type { BuilderTrigger } from "./BuilderContext";
+import { useBuilderContext, type BuilderTrigger } from "./BuilderContext";
 import { AB_VARIANT_TONES } from "./nodes/AbTestNode";
+import { EmailSelect } from "./EmailSelect";
 import { OnErrorField } from "./OnErrorField";
 
 interface Props {
@@ -46,6 +42,7 @@ function renumber(variants: AbVariant[]): AbVariant[] {
 
 /** The A/B test step's settings: each variant's email, subject and share, and the step's label. */
 export function AbTestConfig({ data, triggers, onChange, onEndTest, winner }: Props) {
+  const { renderEmail } = useBuilderContext();
   const variants = abVariants(data);
   const total = variants.reduce((sum, v) => sum + (Number(v.weight) || 0), 0);
   const problems = validateAbTestStep(data).filter((p) => !p.startsWith("Choose the email"));
@@ -95,29 +92,16 @@ export function AbTestConfig({ data, triggers, onChange, onEndTest, winner }: Pr
             )}
           </div>
           <FormField>
-            <Label>Email (trigger)</Label>
-            <Select
-              value={variant.triggerId !== undefined ? String(variant.triggerId) : ""}
-              onValueChange={(val) => update(variant.id, { triggerId: val })}
-            >
-              <SelectTrigger>
-                <SelectValue placeholder={variant.emailRef ?? "Select trigger"} />
-              </SelectTrigger>
-              <SelectContent>
-                {triggers.length > 0 ? (
-                  triggers.map((t) => (
-                    <SelectItem key={t.id} value={String(t.id)}>
-                      {t.name}
-                    </SelectItem>
-                  ))
-                ) : (
-                  <SelectItem value="none" disabled>
-                    No triggers found
-                  </SelectItem>
-                )}
-              </SelectContent>
-            </Select>
+            <Label>Email</Label>
+            <EmailSelect
+              value={variant.triggerId}
+              triggers={triggers}
+              placeholder={variant.emailRef ?? undefined}
+              suggestedName={variant.label}
+              onChange={(triggerId) => update(variant.id, { triggerId })}
+            />
           </FormField>
+          {Number(variant.triggerId) > 0 && renderEmail?.(Number(variant.triggerId), variant.subject)}
           <FormField>
             <Label>Subject</Label>
             <Input
@@ -168,7 +152,7 @@ export function AbTestConfig({ data, triggers, onChange, onEndTest, winner }: Pr
       </p>
 
       <FormField>
-        <Label>Node Label</Label>
+        <Label>Step name</Label>
         <Input
           value={(data.label as string) || ""}
           onChange={(e) => onChange({ label: e.target.value })}

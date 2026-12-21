@@ -10,6 +10,7 @@ import { useCampaignEvents, useCampaignLinkStats, useCampaignTimeSeries } from "
 import { useLogRetention } from "../data/workspaces";
 import { useSenloDialogs } from "../dialogs/registry";
 import { useSenloNavigation } from "../layout/navigation-context";
+import { useSenloSendingMode } from "../data/sending-mode";
 import { DeliveryLogs, type DeliveryLogFilter } from "./DeliveryLogs";
 import { DEFAULT_ANALYTICS_PERIOD, TriggerAnalytics, type AnalyticsPeriod } from "./TriggerAnalytics";
 import { TriggerDetailsView } from "./TriggerDetailsView";
@@ -23,8 +24,8 @@ export interface TriggerDetailsScreenProps {
   details: CampaignDetails;
   /** Full URL of the send endpoint, from the server's configured app URL. */
   apiEndpointUrl: string;
-  /** Sender address used when the trigger sets none (server config). */
-  defaultFromEmail: string;
+  /** Sender address used when the trigger sets none; null when there is none yet (no verified domain). */
+  defaultFromEmail: string | null;
 }
 
 /** One trigger: configuration, API snippet, delivery logs, analytics. */
@@ -32,6 +33,7 @@ export function TriggerDetailsScreen({ details, apiEndpointUrl, defaultFromEmail
   const { campaign, project, template, stats } = details;
   const { paths, renderLink } = useSenloNavigation();
   const { open: openDialog } = useSenloDialogs();
+  const { customProviders } = useSenloSendingMode();
   useRefreshWhileSending(campaign.status);
 
   return (
@@ -48,6 +50,8 @@ export function TriggerDetailsScreen({ details, apiEndpointUrl, defaultFromEmail
       }
       onEdit={() => openDialog("EDIT_TRIGGER_CONFIG", { campaign, project, template })}
       deliveryLogs={<TriggerDeliveryLogs campaignId={campaign.id} />}
+      senderWarning={details.senderWarning}
+      renderDomainsLink={customProviders ? undefined : (children) => renderLink(paths.domains(), children, "")}
       analytics={
         <TriggerAnalyticsTab
           campaignId={campaign.id}

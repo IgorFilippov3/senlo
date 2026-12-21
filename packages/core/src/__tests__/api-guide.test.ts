@@ -62,7 +62,7 @@ describe("API v1 guide", () => {
   // Lessons from the first runs through MCP (2026-11-29): each rule below is
   // something an agent got wrong without it.
   it("says templates and triggers are never published, and automations only with the user's go-ahead", () => {
-    expect(guide.version).toBe(18);
+    expect(guide.version).toBe(20);
     expect(guide.guide).toContain("Templates and triggers are never published");
     expect(guide.guide).toContain("only when the user asked for it or agrees");
   });
@@ -72,8 +72,9 @@ describe("API v1 guide", () => {
   it("says to take events from the list, ask before guessing and list the guesses", () => {
     expect(guide.guide).toContain("## Ask before you guess");
     expect(guide.guide).toContain("end your answer with every assumption you made");
-    expect(guide.guide).toContain("`GET /api/v1/events` lists the events this workspace gets");
-    expect(guide.guide).toContain("A name not on the list has never come: do not invent one.");
+    expect(guide.guide).toContain("`GET /api/v1/events` lists the events of this workspace");
+    expect(guide.guide).toContain("A name not on the list is unknown to this workspace: do not invent one.");
+    expect(guide.guide).toContain("describe it with `POST /api/v1/events`");
   });
 
   it("explains the goal, fallbacks and warnings", () => {
@@ -98,7 +99,7 @@ describe("API v1 guide", () => {
   // Version 7 (IHO-25): with no provider the agent sends the first test through the sandbox instead of asking for one.
   it("says a workspace with no provider tests through the sandbox, and what to tell the user", () => {
     expect(guide.guide).toContain("Senlo's sandbox");
-    expect(guide.guide).toContain("Do not ask the user to set up a provider before the first test");
+    expect(guide.guide).toContain("Do not ask the user to set up a domain before the first test");
     expect(guide.guide).toContain("SANDBOX_LIMIT_REACHED");
     // Version 8: automation test runs too.
     expect(guide.guide).toContain("Automation test runs (\`test-runs\`) work the same way");

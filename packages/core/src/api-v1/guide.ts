@@ -22,7 +22,7 @@ extendZodWithOpenApi(z);
  */
 
 /** Bumped when the guide changes in a way a client may want to notice. */
-export const API_GUIDE_VERSION = 18;
+export const API_GUIDE_VERSION = 20;
 
 export const AUTOMATION_STEP_TYPES: Array<{ type: string; summary: string; data: string }> = [
   {
@@ -176,7 +176,7 @@ export const EXAMPLE_PASSWORD_RESET_DESIGN: EmailDesignDocument = {
 
 const GUIDE_TEXT = `# Senlo for coding agents
 
-Senlo sends transactional email through the user's own provider. You create the content through API v1 (or the Senlo MCP server, which wraps it); the user's code sends it with one call. Everything you make opens in Senlo's visual editor, where anyone on the team can change it later, so build it the way the editor builds it.
+Senlo sends transactional email: on Senlo Cloud through Senlo sending, from the user's own verified domain; self-hosted through the user's own provider. You create the content through API v1 (or the Senlo MCP server, which wraps it); the user's code sends it with one call. Everything you make opens in Senlo's visual editor, where anyone on the team can change it later, so build it the way the editor builds it.
 
 ## The usual order
 
@@ -200,14 +200,16 @@ Reading, creating or changing one template or automation (and a \`?dryRun=true\`
 
 ## Test sends
 
-Test emails and automation test runs go only to allowed addresses, and they are real emails through the user's provider:
+Test emails and automation test runs go only to allowed addresses, and they are real emails through the workspace's sending (Senlo sending on Senlo Cloud, the user's provider self-hosted):
 
 - **Senlo Cloud:** the members of the workspace's organization. Another address must be invited to the organization first.
 - **Self-hosted:** the project owner's address only. There are no organizations to add anyone to.
 
 A refused address answers \`RECIPIENT_NOT_ALLOWED\` with the allowed addresses in \`details.allowed\`. To reach any other address, the user's code sends through the trigger (\`POST /api/triggered\`): a real send, not a test.
 
-**No provider yet (Senlo Cloud).** A workspace with no email provider still gets test emails: they go through Senlo's sandbox, from Senlo's own address (\`from\` is ignored), to members of the organization with a confirmed address, at most 30 per organization. Do not ask the user to set up a provider before the first test; send it. The answer then has \`sandbox\`: \`remaining\` (tests left) and \`next\`, the next step to tell the user: production email to customers needs their own provider (Settings → Email Provider). When the allowance is used up the answer is \`SANDBOX_LIMIT_REACHED\`; retrying does not help. Automation test runs (\`test-runs\`) work the same way: their emails go through the sandbox, to the same members, and count against the same 30. Triggers from code and live automations still need a provider. Self-hosted has no sandbox.
+**Sending is not on yet (Senlo Cloud).** A workspace cannot send until its domain is verified and Senlo has reviewed the organization (usually within a day). It still gets test emails: they go through Senlo's sandbox, from Senlo's own address (\`from\` is ignored), to members of the organization with a confirmed address, at most 30 per organization. Do not ask the user to set up a domain before the first test; send it. The answer then has \`sandbox\`: \`remaining\` (tests left) and \`next\`, the next step to tell the user: production email to customers needs a verified and reviewed sending domain (the Domains page shows where it stands). When the allowance is used up the answer is \`SANDBOX_LIMIT_REACHED\`; retrying does not help. Automation test runs (\`test-runs\`) work the same way: their emails go through the sandbox, to the same members, and count against the same 30. Triggers from code and live automations still need it. Self-hosted has no sandbox.
+
+**Sender address (Senlo Cloud).** Email goes out only from a verified domain of the workspace's organization. A trigger's \`fromEmail\` must be an address on one of them; a trigger without one would send from Senlo's default address and be refused. A trigger's dry run (\`?dryRun=true\`) warns about such a sender: fix \`fromEmail\`, or tell the user which domain to verify.
 
 Test sends and test runs are limited per workspace, by the minute and by the hour. Send one, let the user check it, fix and send again; never send tests in a loop. Over the limit the answer is \`RATE_LIMITED\`, and its hint says how many seconds to wait.
 
@@ -278,7 +280,7 @@ When the user pastes an HTML email to bring into Senlo, do not send the HTML: re
 
 ## Events
 
-An automation starts on an event the user's code sends (\`POST /api/events\`). Three names are Senlo's own and change the contact too: \`contact_added\` (Senlo also fires it whenever a contact is created), \`contact_updated\` and \`tag_added\`. Any event may carry the contact's \`name\`, \`locale\`, \`metadata\` (attributes) \`smsOptedOut\` (true when the contact does not want SMS, false when they want it again) and \`phone\` (E.164 such as \`+14155552671\`; a number in another form is not saved and the answer lists it under \`warnings\`, the event still goes through). \`GET /api/v1/events\` lists the events this workspace gets: each name, how many came, when the last one did, and the top-level fields of its payload. Take event names and fields from there, or from the user's code. A name not on the list has never come: do not invent one. Ask the user what their code sends, or agree on a new name and give them the code that sends it. The same goes for fields (\`{{event.reason}}\`) and their values (\`"too_expensive"\`). The list covers the workspace's log retention.
+An automation starts on an event the user's code sends (\`POST /api/events\`). Three names are Senlo's own and change the contact too: \`contact_added\` (Senlo also fires it whenever a contact is created), \`contact_updated\` and \`tag_added\`. Any event may carry the contact's \`name\`, \`locale\`, \`metadata\` (attributes) \`smsOptedOut\` (true when the contact does not want SMS, false when they want it again) and \`phone\` (E.164 such as \`+14155552671\`; a number in another form is not saved and the answer lists it under \`warnings\`, the event still goes through). \`GET /api/v1/events\` lists the events of this workspace, each with its \`kind\`: \`described\` (somebody wrote down what it means), \`discovered\` (it came, nobody described it), \`expected\` (an automation names it, but nobody described it and none has come: maybe a typo) or \`system\`; its \`description\`, its payload \`fields\` with their types, when the last one came (\`lastSeenAt\`, null when none has) and the automations that use it. Take event names and fields from there, or from the user's code. A name not on the list is unknown to this workspace: do not invent one. Ask the user what their code sends, or agree on a new name, describe it with \`POST /api/v1/events\` (\`name\`, \`description\`, \`fields\`: what it means and what its payload will carry) and give them the code that sends it. Describing an event does not send it. The same goes for fields (\`{{event.reason}}\`) and their values (\`"too_expensive"\`). An event nobody described is listed only while the workspace's log retention has it.
 
 ## Automations
 

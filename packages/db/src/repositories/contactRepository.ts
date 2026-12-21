@@ -71,6 +71,26 @@ export class ContactRepository extends BaseRepository<
     return row ? this.mapToEntity(row) : null;
   }
 
+  async findByEmailAnyCase(projectId: number, email: string): Promise<Contact | null> {
+    const [row] = await this.db
+      .select()
+      .from(contacts)
+      .where(and(eq(contacts.projectId, projectId), sql`lower(${contacts.email}) = lower(${email})`))
+      .orderBy(desc(sql`${contacts.email} = ${email}`), contacts.id)
+      .limit(1);
+
+    return row ? this.mapToEntity(row) : null;
+  }
+
+  async mergeAttributes(id: number, attributes: Record<string, unknown>): Promise<void> {
+    await this.db
+      .update(contacts)
+      .set({
+        meta: sql`(CASE WHEN jsonb_typeof(${contacts.meta}) = 'object' THEN ${contacts.meta} ELSE '{}'::jsonb END) || ${JSON.stringify(attributes)}::jsonb`,
+      })
+      .where(eq(contacts.id, id));
+  }
+
   /**
    * Create a new contact.
    * @param data - Contact data including projectId, email, and optional name/phone/meta

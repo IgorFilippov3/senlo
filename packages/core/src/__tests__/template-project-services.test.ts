@@ -146,6 +146,39 @@ describe("TemplateService", () => {
     expect(repos.templates.delete).toHaveBeenCalledWith(10);
   });
 
+  it("previews a template with its tags left in and every conditional part shown", async () => {
+    const { service, templates } = templateFakes();
+    const block = (id: string, text: string) => ({ id, type: "paragraph", data: { text } });
+    const row = (id: string, text: string, extra: object = {}) => ({
+      id, type: "row", settings: {}, columns: [{ id: `c-${id}`, width: 100, blocks: [block(`b-${id}`, text)] }], ...extra,
+    });
+    templates.set(10, tpl(10, 1, {
+      name: "Offer",
+      subject: "Hi {{contact.first_name}}",
+      designJson: {
+        ...EMPTY_EMAIL_DESIGN,
+        rows: [
+          row("r1", "Hello {{contact.first_name}}"),
+          row("r2", "A discount for you", { condition: { variable: "event.reason", operator: "equals", value: "too_expensive" } }),
+          row("r3", "Item {{item.name}}", { loop: { variable: "items", alias: "item" } }),
+        ],
+      } as never,
+    }));
+    const preview = await service.preview("alice", 10);
+    expect(preview).toMatchObject({ name: "Offer", subject: "Hi {{contact.first_name}}", isEmpty: false, hasConditions: true });
+    expect(preview.html).toContain("{{contact.first_name}}");
+    expect(preview.html).toContain("A discount for you");
+    expect(preview.html).toContain("Item {{item.name}}");
+
+    templates.set(11, tpl(11, 1, { designJson: EMPTY_EMAIL_DESIGN }));
+    expect(await service.preview("alice", 11)).toMatchObject({ isEmpty: true, hasConditions: false });
+    templates.set(11, tpl(11, 1, { designJson: null, html: '<p>Hi *|FNAME|*</p><a href="javascript:alert(1)">x</a>' }));
+    const coded = await service.preview("alice", 11);
+    expect(coded.html).toContain("*|FNAME|*");
+    expect(coded.html).not.toContain("javascript:");
+    await expect(service.preview("alice", 20)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
   it("loads editor data with the trigger's variables as merge tags", async () => {
     const { service } = templateFakes();
     const data = await service.loadEditorData("alice", 10);
@@ -455,7 +488,7 @@ describe("TemplateService", () => {
       expect(e).toBeInstanceOf(RecipientNotAllowedError);
       expect(e.details).toEqual({ allowed: ["alice@x.io"], scope: "sandbox" });
       expect(e.message).toContain("sandbox");
-      expect(e.hint).toContain("connect an email provider");
+      expect(e.hint).toContain("verify your sending domain");
       expect(sandbox.send).not.toHaveBeenCalled();
     });
 
@@ -491,7 +524,7 @@ describe("TemplateService", () => {
       service["repos"].templates.findById = async (id: number) => (id === 12 ? tpl(12, 3, { designJson: EMPTY_EMAIL_DESIGN }) : null);
       const r = await service.sendTestFromApi(agent, 12, { to: "alice@x.io" });
       expect(r).toMatchObject({ to: "alice@x.io", messageId: "sb-1", sandbox: { remaining: 29 } });
-      expect(r.sandbox!.next).toContain("connect your own email provider");
+      expect(r.sandbox!.next).toContain("verify your sending domain");
     });
   });
 
@@ -514,6 +547,23 @@ describe("TemplateService", () => {
     );
     await service.sendTest("alice", 10, { to: "a@b.co", design: EMPTY_EMAIL_DESIGN });
     expect(record).toHaveBeenCalledWith({ type: "email.sent", projectId: 1, campaignId: null, provider: "RESEND", test: true });
+  });
+
+  it("sendTest without a sender goes out from the workspace's verified domain where the host restricts senders", async () => {
+    const { repos } = templateFakes();
+    const mailer = { send: vi.fn(async (_mail: unknown): Promise<SendMailResult> => ({ success: true, messageId: "m-1" })) };
+    const service = new TemplateService(
+      repos,
+      () => mailer,
+      { appUrl: "https://app.test", defaultFromEmail: "hello@app.test" },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { verifiedDomains: async () => ["acme.com"] },
+    );
+    await service.sendTest("alice", 10, { to: "a@b.co", from: "", design: EMPTY_EMAIL_DESIGN });
+    expect(mailer.send.mock.calls[0][0]).toMatchObject({ from: "hello@acme.com" });
   });
 
   it("sendTest returns the provider's refusal as a ProviderError", async () => {

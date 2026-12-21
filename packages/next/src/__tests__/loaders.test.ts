@@ -5,7 +5,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ForbiddenError, NotFoundError, UnauthorizedError } from "@senlo/core";
 import type { SenloHost } from "../host";
-import { loadEditorPage, loadTriggerPage, loadWorkflowPage } from "../loaders";
+import { loadEditorPage, loadEventsPage, loadTriggerPage, loadWorkflowPage } from "../loaders";
 
 const { NotFoundSignal } = vi.hoisted(() => ({ NotFoundSignal: class NotFoundSignal extends Error {} }));
 vi.mock("next/navigation", () => ({
@@ -175,6 +175,14 @@ describe("loadTriggerPage", () => {
     });
   });
 
+  it("prefers the workspace's own default sender, none included, to the server's", async () => {
+    for (const defaultFromEmail of ["hello@acme.com", null]) {
+      const getDetails = vi.fn(async () => ({ campaign: { id: 4 }, defaultFromEmail }));
+      const props = await loadTriggerPage(fakeHost({ campaign: { getDetails } }), page("4"));
+      expect(props.defaultFromEmail).toBe(defaultFromEmail);
+    }
+  });
+
   it("is a 404 when the template is gone (null details)", async () => {
     const getDetails = vi.fn(async () => null);
     await expect(
@@ -189,6 +197,14 @@ describe("loadTriggerPage", () => {
   });
 });
 
+describe("loadEventsPage", () => {
+  it("gives the address events are sent to, and is a 404 for a bad workspace id", async () => {
+    const page = (id: string) => ({ params: Promise.resolve({ id }) });
+    expect(await loadEventsPage(fakeHost({}), page("7"))).toEqual({ eventsEndpoint: "https://app.example/api/events" });
+    await expect(loadEventsPage(fakeHost({}), page("x"))).rejects.toBeInstanceOf(NotFoundSignal);
+  });
+});
+
 describe("loadWorkflowPage", () => {
   const page = (workflowId: string) => ({ params: Promise.resolve({ id: "7", workflowId }) });
 
@@ -200,6 +216,7 @@ describe("loadWorkflowPage", () => {
     expect(await loadWorkflowPage(fakeHost({ workflow: { getGraph }, automationRuns }), page("9"))).toEqual({
       ...graph,
       testEmail: "u1@example.com",
+      eventsEndpoint: "https://app.example/api/events",
     });
     expect(getGraph).toHaveBeenCalledWith("u1", 9);
     expect(automationRuns.testRunDefaults).toHaveBeenCalledWith("u1", 9);
@@ -211,6 +228,7 @@ describe("loadWorkflowPage", () => {
     const host = fakeHost({ workflow: { getGraph }, automationRuns });
     const withTab = (tab: string) => ({ params: Promise.resolve({ id: "7", workflowId: "9", tab }) });
     expect(await loadWorkflowPage(host, withTab("runs"))).toMatchObject({ initialTab: "runs" });
+    expect(await loadWorkflowPage(host, withTab("connect"))).toMatchObject({ initialTab: "connect" });
     expect(await loadWorkflowPage(host, page("9"))).not.toHaveProperty("initialTab");
     await expect(loadWorkflowPage(host, withTab("billing"))).rejects.toBeInstanceOf(NotFoundSignal);
   });

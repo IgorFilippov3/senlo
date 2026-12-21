@@ -77,3 +77,33 @@ describe("a contact's phone", () => {
     });
   });
 });
+
+describe("a contact from a connected service", () => {
+  it("is found whatever the case of its address: the exact one first, then the oldest", async () => {
+    const upper = await contacts.upsert({ projectId, email: "Bob@X.io" });
+    expect((await contacts.findByEmailAnyCase(projectId, "bob@x.io"))?.id).toBe(upper.id);
+    expect(await contacts.findByEmail(projectId, "bob@x.io")).toBeNull();
+
+    const other = await contacts.upsert({ projectId, email: "BOB@x.io" });
+    expect((await contacts.findByEmailAnyCase(projectId, "bob@x.io"))?.id).toBe(upper.id);
+    expect((await contacts.findByEmailAnyCase(projectId, "BOB@x.io"))?.id).toBe(other.id);
+
+    expect(await contacts.findByEmailAnyCase(projectId, "bobby@x.io")).toBeNull();
+    expect(await contacts.findByEmailAnyCase(projectId + 1000, "bob@x.io")).toBeNull();
+  });
+
+  it("gets its billing attributes next to its own", async () => {
+    const c = await contacts.upsert({ projectId, email: "bob@x.io", meta: { plan: "mine", billing_mrr: 10 } });
+    await contacts.mergeAttributes(c.id, { billing_mrr: 29, billing_plan: "It's \"Pro\"", billing_customer_since: null });
+    expect((await contacts.findById(c.id))?.meta).toEqual({
+      plan: "mine",
+      billing_mrr: 29,
+      billing_plan: "It's \"Pro\"",
+      billing_customer_since: null,
+    });
+
+    const empty = await contacts.upsert({ projectId, email: "ann@x.io" });
+    await contacts.mergeAttributes(empty.id, { billing_status: "active" });
+    expect((await contacts.findById(empty.id))?.meta).toEqual({ billing_status: "active" });
+  });
+});

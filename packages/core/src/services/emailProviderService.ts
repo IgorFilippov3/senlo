@@ -6,7 +6,7 @@ import { z } from "zod";
 import { AccessGuard, listInScope, type AccessAction } from "../access";
 import { ServiceHooks } from "../hooks";
 import type { EmailProvider, ProviderChannel, ProviderType, PublicEmailProvider } from "../domain";
-import { FormValidationError, NotFoundError, ValidationError } from "../errors";
+import { ForbiddenError, FormValidationError, NotFoundError, ValidationError } from "../errors";
 import { parseInput } from "../validation";
 import { CLOUDFLARE_ACCOUNT_ID } from "./mail/cloudflareMailer";
 import type { IEmailProviderRepository, IProjectRepository, KeyCheck } from "../ports";
@@ -473,6 +473,8 @@ export function mergeProviderConfig(
  * an edit has to supply every field its type needs, as a new provider would.
  */
 function replaceUnreadableConfig(provider: EmailProvider, input: EmailProviderUpdate): ProviderConfig {
+  // Senlo sending holds no credentials, so its config is never sealed: nothing to re-enter.
+  if (provider.type === "SENLO") return provider.config as ProviderConfig;
   const outcome = buildProviderConfig({
     ...input,
     name: input.name || provider.name,
@@ -495,6 +497,15 @@ export type SavedEmailProvider = PublicEmailProvider & { keyCheck?: KeyCheck };
  * Everything a UI receives is the public view; only `requireOwned` returns
  * credentials, for server-side use.
  */
+export interface EmailProviderServiceOptions {
+  /** See `EmailProviderService.customProviders`. Default: true, as self-hosted. */
+  customProviders?: boolean;
+}
+
+/** Why a provider cannot be added or changed where the host sends all email. */
+export const HOSTED_ONLY_MESSAGE =
+  "Email goes through Senlo sending here: there are no providers to add. Add and verify your sending domain instead.";
+
 export class EmailProviderService {
   constructor(
     private readonly providers: IEmailProviderRepository,
@@ -513,7 +524,23 @@ export class EmailProviderService {
      * Without it nothing is checked (tests, tools).
      */
     private readonly checkKey: CheckProviderKey | null = null,
+    private readonly options: EmailProviderServiceOptions = {},
   ) {}
+
+  /**
+   * Whether users add their own providers. False where the host sends all
+   * email itself (Senlo Cloud): only its `SENLO` provider exists, and the
+   * screens offer a sending domain instead of a provider.
+   */
+  get customProviders(): boolean {
+    return this.options.customProviders ?? true;
+  }
+
+  private requireCustomProviders(): void {
+    if (!this.customProviders) {
+      throw new ForbiddenError("Provider", HOSTED_ONLY_MESSAGE);
+    }
+  }
 
   /** The providers in the user's scope (their own, or their organization's). */
   async listForUser(userId: string): Promise<PublicEmailProvider[]> {
@@ -527,6 +554,7 @@ export class EmailProviderService {
 
   /** Raw form fields in; the schema and the per-type rules decide. */
   async create(userId: string, rawInput: unknown): Promise<SavedEmailProvider> {
+    this.requireCustomProviders();
     const input = parseInput(EmailProviderInputSchema, rawInput);
     const outcome = buildProviderConfig(input);
     if ("fieldErrors" in outcome) {
@@ -554,9 +582,15 @@ export class EmailProviderService {
 
   async update(userId: string, id: number, rawInput: unknown): Promise<SavedEmailProvider> {
     const provider = await this.requireOwned(userId, id, "write");
+    // Without custom providers only the host's own one is changed (its name, its workspaces).
+    if (provider.type !== "SENLO") this.requireCustomProviders();
     const input = parseInput(EmailProviderUpdateSchema, rawInput);
     const { workspaceIds } = parseInput(ProviderWorkspacesSchema, rawInput);
     await this.requireWorkspaces(userId, workspaceIds ?? []);
+    // The host sets Senlo sending up; a user may rename it or pick its workspaces, not turn it into another provider.
+    if (provider.type === "SENLO" && input.type) {
+      throw new FormValidationError({ type: ["Senlo sending cannot become another provider. Add a new provider instead."] });
+    }
     const type = input.type || provider.type;
     // Workspaces use it as their provider of that channel: an email provider cannot turn into an SMS one.
     const channel = channelOfProvider(provider);
@@ -598,6 +632,8 @@ export class EmailProviderService {
    */
   async delete(userId: string, id: number, rawOptions: unknown = {}): Promise<void> {
     const provider = await this.requireOwned(userId, id, "write");
+    // The host's provider is how every workspace sends; a leftover custom one may go.
+    if (provider.type === "SENLO") this.requireCustomProviders();
     const { replacementId } = parseInput(DeleteProviderSchema, rawOptions);
     if (replacementId) {
       if (replacementId === id) throw new ValidationError("Choose another provider to replace it with");

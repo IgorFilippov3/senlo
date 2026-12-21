@@ -7,6 +7,7 @@
 import React from "react";
 import { PageHeader } from "@senlo/ui";
 import { useProviders } from "../data/providers";
+import { useSenloSendingMode } from "../data/sending-mode";
 import { useLogRetention, useUpdateProject } from "../data/workspaces";
 import { useSenloDialogs } from "../dialogs/registry";
 import { useSenloNavigation } from "../layout/navigation-context";
@@ -23,7 +24,7 @@ export interface WorkspaceSettingsScreenProps {
   retentionNote?: React.ReactNode;
 }
 
-/** The workspace's general settings page: name, description, providers, data retention, delete. */
+/** The workspace's general settings page: name, description, providers (unless the host sends all email), data retention, delete. */
 export function WorkspaceSettingsScreen({ retentionNote }: WorkspaceSettingsScreenProps = {}) {
   const workspace = useCurrentWorkspace();
   const { paths, renderLink } = useSenloNavigation();
@@ -31,6 +32,7 @@ export function WorkspaceSettingsScreen({ retentionNote }: WorkspaceSettingsScre
   const update = useUpdateProject();
   const retention = useLogRetention(workspace.id);
   const { open: openDialog } = useSenloDialogs();
+  const { customProviders } = useSenloSendingMode();
 
   return (
     <main className="max-w-7xl mx-auto py-10 px-8">
@@ -47,6 +49,7 @@ export function WorkspaceSettingsScreen({ retentionNote }: WorkspaceSettingsScre
             key={workspace.updatedAt.toString()}
             workspace={workspace}
             emailProviders={providers}
+            customProviders={customProviders}
             renderProvidersLink={(children) =>
               renderLink(paths.providers(), children, "underline font-medium")
             }

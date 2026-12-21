@@ -1,6 +1,7 @@
 export * from "./actions";
 export * from "./transport";
 export * from "./provider";
+export * from "./sending-mode";
 export * from "./query-keys";
 export * from "./result";
 export * from "./workspaces";
@@ -10,4 +11,5 @@ export * from "./providers";
 export * from "./api-keys";
 export * from "./suppressions";
 export * from "./dashboard";
+export * from "./events";
 export * from "./workflows";

@@ -2,8 +2,9 @@ import { describe, it, expect, vi } from "vitest";
 import { WorkflowService } from "../services/workflowService";
 import { FormValidationError, LimitReachedError, NotFoundError, NotPublishableError, ValidationError } from "../errors";
 import { principalFromApiKey } from "../api-principal";
-import type { Campaign, Project, Workflow, WorkflowGraphSnapshot, WorkflowVersion } from "../domain";
+import type { Campaign, EventDefinition, Project, Workflow, WorkflowGraphSnapshot, WorkflowVersion } from "../domain";
 import type { EmailTemplate } from "../emailTemplate";
+import type { WorkflowSteps } from "../ports";
 
 const projects = {
   findById: async (id: number) =>
@@ -22,7 +23,7 @@ const campaigns = {
     Object.values(campaignRows).filter((c) => c.projectId === projectId) as Campaign[],
 };
 
-function fakes(graph: { nodes?: any[]; edges?: any[] } = {}) {
+function fakes(graph: { nodes?: any[]; edges?: any[] } = {}, domains?: string[]) {
   const rows = new Map<number, Workflow>([
     [10, { id: 10, projectId: 1, name: "w", status: "DRAFT", createdAt: new Date(), updatedAt: new Date() }],
     [20, { id: 20, projectId: 2, name: "w", status: "DRAFT", createdAt: new Date(), updatedAt: new Date() }],
@@ -69,10 +70,10 @@ function fakes(graph: { nodes?: any[]; edges?: any[] } = {}) {
     openSecret: vi.fn(async (token: string) => (token.startsWith("sealed:") ? token.slice(7) : null)),
     findActiveByTrigger: async () => [],
     findIdleByTrigger: async () => [],
+    findStepsByProject: vi.fn(async (_projectId: number): Promise<WorkflowSteps[]> => []),
   };
   const versions: WorkflowVersion[] = [];
   const contactEvents = {
-    recentNames: vi.fn(async (_projectId: number, _limit: number) => ["trial_started", "invoice.paid"]),
     payloadKeys: vi.fn(async (_projectId: number, name: string, _sample: number) => (name === "trial_started" ? ["plan", "trial_ends_at"] : [])),
     eventStats: vi.fn(async (_projectId: number, o: { names?: string[]; limit: number }) =>
       [
@@ -84,16 +85,27 @@ function fakes(graph: { nodes?: any[]; edges?: any[] } = {}) {
         .slice(0, o.limit),
     ),
   };
+  const definitions: EventDefinition[] = [];
+  const eventDefinitions = {
+    findByProject: async (projectId: number) => definitions.filter((d) => d.projectId === projectId),
+    findByName: async (projectId: number, name: string) => definitions.find((d) => d.projectId === projectId && d.name === name) ?? null,
+  };
   const contacts = {
     attributeKeys: vi.fn(async (_projectId: number, _sample: number) => ["company", "plan"]),
     anyWithPhone: vi.fn(async (_projectId: number) => true),
   };
   const templates = { findById: vi.fn(async (_id: number) => null as EmailTemplate | null) };
   return {
-    service: new WorkflowService({ workflows, projects, campaigns, contactEvents, contacts, templates }),
+    service: new WorkflowService(
+      { workflows, projects, campaigns, contactEvents, eventDefinitions, contacts, templates },
+      undefined,
+      undefined,
+      domains ? { verifiedDomains: async () => domains } : null,
+    ),
     templates,
     workflows,
     contactEvents,
+    definitions,
     contacts,
     rows,
     versions,
@@ -175,11 +187,82 @@ describe("WorkflowService", () => {
     await expect(service.fieldSuggestions("alice", 2, "x")).rejects.toBeInstanceOf(NotFoundError);
   });
 
-  it("suggests the project's recent event names to its users only", async () => {
-    const { service, contactEvents } = fakes();
-    expect(await service.recentEventNames("alice", 1)).toEqual(["trial_started", "invoice.paid"]);
-    expect(contactEvents.recentNames).toHaveBeenCalledWith(1, 50);
-    await expect(service.recentEventNames("alice", 2)).rejects.toBeInstanceOf(NotFoundError);
+  it("knows a described event's fields before the first one comes, in the rule builder and on the Connect tab", async () => {
+    const { service, definitions } = fakes({
+      nodes: [
+        { id: "t", type: "trigger", data: { event: "trial_started" } },
+        { id: "w", type: "wait_event", data: { event: "paid", filters: { op: "and", rules: [{ source: "event", path: "coupon", operator: "exists" }] } } },
+      ],
+    });
+    const describe = (name: string, fields: string[], lastSeenAt: Date | null = null) =>
+      definitions.push({
+        id: definitions.length + 1,
+        projectId: 1,
+        name,
+        source: "server",
+        description: null,
+        fields: fields.map((f) => ({ name: f, type: "string" as const })),
+        lastSeenAt,
+        createdAt: new Date(),
+      });
+    describe("trial_started", ["seats", "plan"]);
+    describe("paid", ["amount"], new Date("2026-10-01T00:00:00Z"));
+
+    // Described first, then what came besides.
+    expect((await service.fieldSuggestions("alice", 1, "trial_started")).event).toEqual(["seats", "plan", "trial_ends_at"]);
+    expect((await service.fieldSuggestions("alice", 1, "paid")).event).toEqual(["amount"]);
+
+    expect(await service.connectInfo("alice", 10)).toMatchObject([
+      { name: "trial_started", fields: ["seats", "plan"], lastSeenAt: new Date("2026-12-01T00:00:00Z") },
+      // Not in the log any more: the description has the date. The automation also reads `coupon`.
+      { name: "paid", fields: ["amount", "coupon"], lastSeenAt: new Date("2026-10-01T00:00:00Z") },
+    ]);
+  });
+
+  it("tells the Connect tab which events the automation needs, their fields and when they last came", async () => {
+    const { service, contactEvents } = fakes({
+      nodes: [
+        { id: "t", type: "trigger", data: { event: "trial_started" } },
+        { id: "w", type: "wait_event", data: { event: "project_created" } },
+      ],
+    });
+    expect(await service.connectInfo("alice", 10)).toEqual([
+      { name: "trial_started", system: false, roles: ["trigger"], fields: ["plan", "trial_ends_at"], lastSeenAt: new Date("2026-12-01T00:00:00Z") },
+      { name: "project_created", system: false, roles: ["wait"], fields: [], lastSeenAt: null },
+    ]);
+    expect(contactEvents.eventStats).toHaveBeenCalledWith(1, { names: ["trial_started", "project_created"], limit: 2 });
+    await expect(service.connectInfo("alice", 20)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("collects the fields automations read from an event, in the live version and the draft", async () => {
+    const { service, workflows, templates } = fakes();
+    const start = (event: string, rulePath: string) => ({
+      nodes: [
+        {
+          id: "t",
+          type: "trigger",
+          data: { event, filters: { match: "all", rules: [{ source: "event", path: rulePath, op: "equals", value: "x" }] } },
+        },
+      ],
+      settings: {},
+    });
+    const email = { id: "m", type: "action", data: { triggerId: 107 } };
+    templates.findById.mockResolvedValue({ id: 199, projectId: 1, designJson: null, html: "Ends {{event.ends_at}}" } as unknown as EmailTemplate);
+    const live = start("trial_started", "plan");
+    workflows.findStepsByProject.mockResolvedValue([
+      { id: 10, name: "a", status: "ACTIVE", live: { ...live, nodes: [...live.nodes, email] }, draft: start("trial_started", "seats") },
+      { id: 11, name: "b", status: "DRAFT", live: null, draft: start("paid", "amount") },
+    ]);
+
+    expect(await service.eventFieldsRead("alice", 1, "trial_started")).toEqual(["ends_at", "plan", "seats"]);
+    expect(await service.eventFieldsRead("alice", 1, "nope")).toEqual([]);
+    await expect(service.eventFieldsRead("alice", 2, "paid")).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("asks the event log nothing for an automation with no event yet", async () => {
+    const { service, contactEvents } = fakes({ nodes: [{ id: "t", type: "trigger", data: { event: "" } }] });
+    expect(await service.connectInfo("alice", 10)).toEqual([]);
+    expect(contactEvents.eventStats).not.toHaveBeenCalled();
   });
 
   it("creates a draft with a trigger node", async () => {
@@ -655,26 +738,6 @@ describe("templates", () => {
 describe("WorkflowService: events and warnings for agents", () => {
   const agent = principalFromApiKey({ id: 1, projectId: 1, permissions: ["manage"] }, "mcp/0.3.0");
 
-  it("lists Senlo's events first, then the project's custom ones with their fields", async () => {
-    const { service, contactEvents } = fakes();
-    const events = await service.listEvents(agent, 1);
-    expect(events.map((e) => [e.name, e.system, e.count])).toEqual([
-      ["contact_added", true, 9],
-      ["contact_updated", true, 0],
-      ["tag_added", true, 0],
-      ["trial_started", false, 3],
-      ["invoice.paid", false, 1],
-    ]);
-    expect(events.find((e) => e.name === "trial_started")).toMatchObject({
-      fields: ["plan", "trial_ends_at"],
-      lastSeenAt: new Date("2026-12-01T00:00:00Z"),
-    });
-    expect(events.find((e) => e.name === "contact_updated")).toMatchObject({ lastSeenAt: null, fields: [] });
-    expect(contactEvents.payloadKeys).not.toHaveBeenCalledWith(1, "contact_updated", expect.anything());
-    const other = principalFromApiKey({ id: 2, projectId: 2, permissions: ["manage"] }, null);
-    await expect(service.listEvents(other, 1)).rejects.toBeInstanceOf(NotFoundError);
-  });
-
   /** An export like the win-back an agent built: a guessed field and goal event, a wait on the goal, an email of variants. */
   const winBack = {
     format: "senlo.workflow",
@@ -776,6 +839,68 @@ describe("WorkflowService: events and warnings for agents", () => {
     templates.findById.mockResolvedValue({ id: 199, projectId: 2, designJson: offerDesign } as unknown as EmailTemplate);
     const { warnings } = await service.createFromApi(agent, 1, { workflow: winBack }, { dryRun: true });
     expect(warnings.join("\n")).not.toContain("The email of step");
+  });
+});
+
+describe("going live where the host restricts senders", () => {
+  const graphOf = (...steps: any[]) => ({
+    nodes: [{ id: "t", type: "trigger", data: { event: "trial_started" } }, ...steps],
+    edges: steps.map((s, i) => ({ id: `e${i}`, sourceNodeId: i ? steps[i - 1].id : "t", targetNodeId: s.id, sourceHandle: null })),
+  });
+  const email = (id: string, triggerId: number) => ({ id, type: "action", data: { triggerId } });
+  const reasonsOf = (service: WorkflowService) =>
+    service.setStatus("alice", 10, "ACTIVE").then(
+      () => [] as string[],
+      (e) => e.details.reasons as string[],
+    );
+  const withProject = async (project: Partial<Project>, run: () => Promise<void>) => {
+    const spy = vi.spyOn(projects, "findById").mockResolvedValue({ id: 1, userId: "alice", ...project } as Project);
+    try {
+      await run();
+    } finally {
+      spy.mockRestore();
+    }
+  };
+  const withSender = async (fromEmail: string | null, run: () => Promise<void>) => {
+    const before = campaignRows[100];
+    campaignRows[100] = { ...before, fromEmail };
+    try {
+      await run();
+    } finally {
+      campaignRows[100] = before;
+    }
+  };
+
+  it("is refused before a domain is verified, and while it waits for review", async () => {
+    const { service, workflows } = fakes(graphOf(email("a", 100)), []);
+    expect(await reasonsOf(service)).toEqual([expect.stringContaining("verify your sending domain")]);
+    expect(workflows.update).not.toHaveBeenCalled();
+    expect(await reasonsOf(fakes(graphOf(email("a", 100)), ["acme.com"]).service)).toEqual([expect.stringContaining("waits for our review")]);
+  });
+
+  it("is allowed for an email without a sender: it goes out from the verified domain", async () => {
+    await withProject({ providerId: 3 }, async () => {
+      expect(await reasonsOf(fakes(graphOf(email("a", 100)), ["acme.com"]).service)).toEqual([]);
+    });
+  });
+
+  it("names each email whose sender is off the domain, an A/B variant's too", async () => {
+    const test = { id: "ab", type: "ab_test", data: { variants: [{ id: "A", weight: 50, triggerId: 100 }, { id: "B", weight: 50, triggerId: 101 }] } };
+    await withProject({ providerId: 3 }, () =>
+      withSender("hi@other.com", async () => {
+        for (const step of [email("a", 100), test]) {
+          const reasons = await reasonsOf(fakes(graphOf(step), ["acme.com"]).service);
+          expect(reasons).toEqual([expect.stringMatching(/"Welcome email" is sent from hi@other\.com.*acme\.com/)]);
+        }
+      }),
+    );
+  });
+
+  it("does not matter to an automation without emails, or where any sender goes", async () => {
+    expect(await reasonsOf(fakes(graphOf({ id: "x", type: "exit", data: {} }), []).service)).toEqual([]);
+    await withSender("hi@other.com", async () => {
+      expect(await reasonsOf(fakes(graphOf(email("a", 100))).service)).toEqual([]);
+    });
   });
 });
 

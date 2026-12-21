@@ -17,6 +17,18 @@ export interface EmailTemplate {
   locale: string;
 }
 
+/** A saved template as the app shows it outside its editor (`TemplateService.preview`). */
+export interface TemplatePreview {
+  name: string;
+  subject: string;
+  /** Merge tags are left in the text, so it is clear what gets filled in. */
+  html: string;
+  /** Nothing has been added to the design yet. */
+  isEmpty: boolean;
+  /** The design has conditional or repeated parts: the HTML has every one of them, once. */
+  hasConditions: boolean;
+}
+
 export interface CreateEmailTemplateInput {
   projectId: number;
   name: string;

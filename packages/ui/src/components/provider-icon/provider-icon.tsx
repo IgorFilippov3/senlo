@@ -17,6 +17,8 @@ const MONOGRAMS: Record<string, string> = {
   MAILTRAP: "MT",
   TENEO: "TN",
   TWILIO: "TW",
+  // Senlo sending, the host's own (Senlo Cloud).
+  SENLO: "S",
 };
 
 /** The letters for a provider type: its own, or the first two of an unknown type. */

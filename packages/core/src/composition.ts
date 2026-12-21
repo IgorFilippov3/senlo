@@ -13,6 +13,8 @@ import { consoleLogger, type Logger } from "./logger";
 import type {
   ContactRepository,
   IContactEventRepository,
+  IEventDefinitionRepository,
+  IIntegrationRepository,
   IDashboardRepository,
   IApiKeyRepository,
   ICampaignRepository,
@@ -31,6 +33,8 @@ import type {
   IMessageLogRepository,
   IPhoneSuppressionRepository,
   TestSandbox,
+  HostedSending,
+  SenderPolicy,
 } from "./ports";
 import type { AutomationJobData, EmailJobData } from "./queue/types";
 import { AudienceService } from "./services/audienceService";
@@ -45,6 +49,7 @@ import { MailerFactory } from "./services/mail";
 import { TemplateService } from "./services/emailTemplateService";
 import { TemplateImportService } from "./services/templateImportService";
 import { EventIngestionService } from "./services/eventIngestionService";
+import { EventRegistryService } from "./services/eventRegistryService";
 import { ProjectService } from "./services/projectService";
 import { SavedRowService } from "./services/savedRowService";
 import { SettingsService } from "./services/settingsService";
@@ -54,6 +59,7 @@ import { TriggerService } from "./services/triggerService";
 import { UnsubscribeService } from "./services/unsubscribeService";
 import { UserService, type UserServiceOptions } from "./services/userService";
 import { WebhookService } from "./services/webhook";
+import { IntegrationWebhookService } from "./services/integrations";
 import { WorkflowService } from "./services/workflowService";
 import { providerChannelOf } from "./provider-channels";
 import { SmsSenderFactory, SmsStatusService, twilioStatusCallbackUrl } from "./services/sms";
@@ -68,6 +74,8 @@ export interface Repositories {
   campaigns: ICampaignRepository;
   contacts: ContactRepository;
   contactEvents: IContactEventRepository;
+  eventDefinitions: IEventDefinitionRepository;
+  integrations: IIntegrationRepository;
   dashboard: IDashboardRepository;
   executions: IWorkflowExecutionRepository;
   projects: IProjectRepository;
@@ -111,6 +119,8 @@ export interface Services {
   dashboard: DashboardService;
   emailProvider: EmailProviderService;
   events: EventIngestionService;
+  /** The project's events as the Events page lists and describes them. */
+  eventRegistry: EventRegistryService;
   project: ProjectService;
   savedRow: SavedRowService;
   settings: SettingsService;
@@ -123,6 +133,8 @@ export interface Services {
   unsubscribe: UnsubscribeService;
   user: UserService;
   webhook: WebhookService;
+  /** Webhooks of connected services (Stripe, Paddle), turned into events. */
+  integrationWebhooks: IntegrationWebhookService;
   /** Status reports of SMS providers (Twilio's status callbacks). */
   smsStatus: SmsStatusService;
   workflow: WorkflowService;
@@ -157,6 +169,9 @@ export function createServices({
   outbound = allowAllOutbound,
   tokenVerifiers = [],
   sandbox,
+  hostedSending,
+  customProviders = true,
+  senders,
 }: {
   repositories: Repositories;
   queues: ServiceQueues;
@@ -188,6 +203,21 @@ export function createServices({
   tokenVerifiers?: readonly BearerTokenVerifier[];
   /** Test emails for a workspace with no provider (managed). Default: none, such a test is refused. */
   sandbox?: TestSandbox;
+  /** Mailers of `SENLO` providers, the host's own sending (managed). Default: none, such a provider cannot send. */
+  hostedSending?: HostedSending;
+  /**
+   * Whether users add their own providers. False where the host sends all
+   * email through `hostedSending` (Senlo Cloud): providers cannot be added,
+   * and a new workspace uses the host's `SENLO` provider. Default: true.
+   */
+  customProviders?: boolean;
+  /**
+   * Domains a workspace may send from (managed: verified Senlo sending
+   * domains): an email without a sender goes out from the first one, and
+   * triggers warn about any other sender. Give it to the worker too, which
+   * sends automations' emails. Default: none, any sender.
+   */
+  senders?: SenderPolicy;
 }): Services {
   const guard = new AccessGuard(r.projects, access, r.users);
   const hooks = new ServiceHooks({ usage, quota, audit, retention }, logger);
@@ -203,6 +233,8 @@ export function createServices({
     hooks,
     resolveBaseUrl,
     sandbox,
+    customProviders,
+    senders,
   );
   const automation = new AutomationService(
     r.workflows,
@@ -228,10 +260,13 @@ export function createServices({
             provider.type === "TWILIO" ? twilioStatusCallbackUrl(appUrl, messageLogId) : undefined,
         }
       : null,
+    r.eventDefinitions,
   );
 
   const audience = new AudienceService(r.suppressions, r.contacts, r.workflows, automation, r.projects, guard, hooks);
-  const campaign = new CampaignService(r, guard, hooks);
+  const campaign = new CampaignService(r, guard, hooks, senders ?? null);
+  const workflow = new WorkflowService(r, guard, hooks, senders ?? null);
+  const eventRegistry = new EventRegistryService(r, workflow, guard, hooks);
 
   return {
     trigger,
@@ -239,35 +274,40 @@ export function createServices({
     automationRuns: new AutomationRunsService(r, automation, guard, hooks, sandbox),
     audience,
     events: new EventIngestionService(r.contacts, r.contactEvents, audience, automation, r.phoneSuppressions),
+    eventRegistry,
     auth: new AuthService(r.apiKeys, r.projects, tokenVerifiers),
     campaign,
     dashboard: new DashboardService(r.dashboard, r.projects, guard),
-    emailProvider: new EmailProviderService(r.providers, guard, hooks, r.projects, checkProviderKey(outbound)),
-    project: new ProjectService(r, guard, hooks),
+    emailProvider: new EmailProviderService(r.providers, guard, hooks, r.projects, checkProviderKey(outbound), {
+      customProviders,
+    }),
+    project: new ProjectService(r, guard, hooks, { customProviders }),
     settings: new SettingsService(r.apiKeys, r.projects, guard, hooks),
     savedRow: new SavedRowService(r.savedRows, r.projects, guard),
     // Triggers through the campaign service: the checks of a trigger made by hand.
     templateImport: new TemplateImportService(r, guard, hooks, campaign),
     template: new TemplateService(
       r,
-      (provider) => MailerFactory.create(provider, outbound),
+      (provider) => MailerFactory.create(provider, outbound, hostedSending),
       settings,
       guard,
       hooks,
       resolveBaseUrl,
       sandbox,
+      senders,
     ),
     tracking: new TrackingService(r, settings),
     unsubscribe: new UnsubscribeService(r, settings, automation.onContactBlocked, logger),
     upload: new UploadService(storage ?? noStorage),
     user: new UserService(r.users, undefined, { onUserCreated, logger }),
     webhook: new WebhookService(r, logger, undefined, automation.onContactBlocked),
+    integrationWebhooks: new IntegrationWebhookService(r, audience, automation, eventRegistry, logger),
     smsStatus: new SmsStatusService(
       { messageLogs: r.messageLogs ?? null, providers: r.providers, suppressions: r.phoneSuppressions },
       settings.appUrl,
       logger,
     ),
-    workflow: new WorkflowService(r, guard, hooks),
+    workflow,
     idempotency: new ApiIdempotency(r.idempotencyKeys),
   };
 }

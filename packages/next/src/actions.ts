@@ -143,6 +143,9 @@ const handlers: HandlerTable<SenloServerActions> = {
   "templates.list": read((s, userId, projectId: number) =>
     s.template.listProjectTemplates(userId, validateId(projectId, "projectId")),
   ),
+  "templates.preview": read((s, userId, templateId: number) =>
+    s.template.preview(userId, validateId(templateId, "templateId")),
+  ),
   "templates.create": write((s, userId, projectId: number, values) =>
     s.template.create(userId, validateId(projectId, "projectId"), values),
   ),
@@ -170,6 +173,12 @@ const handlers: HandlerTable<SenloServerActions> = {
     s.campaign.getTimeSeriesStats(userId, campaignId, options),
   ),
   "campaigns.createTriggered": form((s, userId, values) => s.campaign.createTriggered(userId, values)),
+  "campaigns.emailDefaults": read((s, userId, projectId: number) => s.campaign.emailDefaults(userId, validateId(projectId, "projectId"))),
+  // The automation editor keeps its canvas; refreshing the page under it would reset it.
+  "campaigns.createEmail": {
+    ...form((s, userId, projectId: number, values) => s.campaign.createEmail(userId, validateId(projectId, "projectId"), values)),
+    refresh: false,
+  },
   "campaigns.updateTriggered": form((s, userId, campaignId: number, values) =>
     s.campaign.updateTriggered(userId, campaignId, values),
   ),
@@ -208,6 +217,27 @@ const handlers: HandlerTable<SenloServerActions> = {
     s.dashboard.getData(userId, projectId, { days, eventLimit }),
   ),
 
+  "events.list": read((s, userId, projectId: number) => s.eventRegistry.list(userId, validateId(projectId, "projectId"))),
+  "events.suggestFields": read((s, userId, projectId: number, name: string) =>
+    s.eventRegistry.suggestFields(userId, validateId(projectId, "projectId"), name),
+  ),
+  // Events are read through queries only. An event is also made from the automation
+  // editor, where refreshing the page would put the saved graph over unsaved steps.
+  "events.create": {
+    ...form((s, userId, projectId: number, values: unknown) =>
+      s.eventRegistry.create(userId, validateId(projectId, "projectId"), values),
+    ),
+    refresh: false,
+  },
+  "events.update": {
+    ...form((s, userId, projectId: number, name: string, values: unknown) =>
+      s.eventRegistry.update(userId, validateId(projectId, "projectId"), name, values),
+    ),
+    refresh: false,
+  },
+  "events.delete": write(async (s, userId, projectId: number, name: string) => {
+    await s.eventRegistry.delete(userId, validateId(projectId, "projectId"), name);
+  }, false),
   "workflows.list": read((s, userId, projectId: number) => s.workflow.listForProject(userId, projectId)),
   "workflows.create": write((s, userId, projectId: number, name: string) =>
     s.workflow.create(userId, projectId, { name }),
@@ -234,7 +264,7 @@ const handlers: HandlerTable<SenloServerActions> = {
     await s.workflow.requireWorkflow(userId, workflowId, "read");
     return s.automation.getRunStats(workflowId);
   }),
-  "workflows.eventNames": read((s, userId, projectId: number) => s.workflow.recentEventNames(userId, projectId)),
+  "workflows.connect": read((s, userId, workflowId: number) => s.workflow.connectInfo(userId, workflowId)),
   "workflows.fieldSuggestions": read((s, userId, projectId: number, eventName: string | null) =>
     s.workflow.fieldSuggestions(userId, projectId, eventName),
   ),

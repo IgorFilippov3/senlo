@@ -1,12 +1,18 @@
 import type {
   ActionResult,
+  AutomationEventInfo,
   ApiKey,
   Campaign,
   CampaignEvent,
   DashboardActivity,
   DashboardEvent,
   DashboardStats,
+  EmailDefaults,
   EmailTemplate,
+  EventDefinition,
+  EventDefinitionValues,
+  EventFieldSuggestions,
+  EventRegistryList,
   FormActionResult,
   MandrillImportReport,
   MandrillTemplateSummary,
@@ -17,6 +23,7 @@ import type {
   PublicEmailProvider,
   KeyCheck,
   Suppression,
+  TemplatePreview,
   TimeSeriesData,
   ProjectAutomationSettings,
   Workflow,
@@ -62,6 +69,14 @@ export type FormValues = Record<string, unknown>;
  * resolves to a result, never throws for a refusal: the hooks turn failures
  * into rejected queries and mutations.
  */
+/** The "New email" form of an automation's step. */
+export interface NewEmailValues {
+  name: string;
+  subject: string;
+  fromName: string;
+  fromEmail: string;
+}
+
 export interface SenloActions {
   workspaces: {
     list(): Promise<ActionResult<Project[]>>;
@@ -80,6 +95,8 @@ export interface SenloActions {
   };
   templates: {
     list(projectId: number): Promise<ActionResult<EmailTemplate[]>>;
+    /** How a saved template looks, merge tags left in. */
+    preview(templateId: number): Promise<ActionResult<TemplatePreview>>;
     create(projectId: number, values: CreateTemplateValues): Promise<ActionResult<EmailTemplate>>;
     delete(projectId: number, templateId: number): Promise<ActionResult<void>>;
     /** A Mandrill account's templates, read with its API key (never stored). */
@@ -104,6 +121,10 @@ export interface SenloActions {
       options: { interval: "hour" | "day"; days?: number },
     ): Promise<ActionResult<TimeSeriesData[]>>;
     createTriggered(values: FormValues): Promise<FormActionResult<Campaign>>;
+    /** The sender a new email starts with, and the domains it must be on. */
+    emailDefaults(projectId: number): Promise<ActionResult<EmailDefaults>>;
+    /** An empty template and the trigger that sends it, in one step (an automation's "New email"). */
+    createEmail(projectId: number, values: NewEmailValues): Promise<FormActionResult<Campaign>>;
     updateTriggered(campaignId: number, values: FormValues): Promise<FormActionResult<Campaign>>;
     delete(campaignId: number): Promise<ActionResult<void>>;
   };
@@ -136,6 +157,17 @@ export interface SenloActions {
       ActionResult<{ stats: DashboardStats; activity: DashboardActivity[]; events: DashboardEvent[] }>
     >;
   };
+  events: {
+    /** The workspace's events: described, seen but not described, and Senlo's own. */
+    list(projectId: number): Promise<ActionResult<EventRegistryList>>;
+    /** Fields to describe an event with: from its recent events, or what the automations read from it. */
+    suggestFields(projectId: number, name: string): Promise<ActionResult<EventFieldSuggestions>>;
+    create(projectId: number, values: EventDefinitionValues): Promise<FormActionResult<EventDefinition>>;
+    /** Everything but the name, which automations and the user's code refer to. */
+    update(projectId: number, name: string, values: Partial<Omit<EventDefinitionValues, "name">>): Promise<FormActionResult<EventDefinition>>;
+    /** Removes the description; the event is still accepted and automations still use it. */
+    delete(projectId: number, name: string): Promise<ActionResult<void>>;
+  };
   workflows: {
     list(projectId: number): Promise<ActionResult<Workflow[]>>;
     create(projectId: number, name: string): Promise<ActionResult<Workflow>>;
@@ -146,8 +178,8 @@ export interface SenloActions {
     setStatus(workflowId: number, status: Workflow["status"]): Promise<ActionResult<void>>;
     delete(workflowId: number): Promise<ActionResult<void>>;
     stats(workflowId: number): Promise<ActionResult<WorkflowNodeStats[]>>;
-    /** Event names the project has sent, most recent first (trigger suggestions). */
-    eventNames(projectId: number): Promise<ActionResult<string[]>>;
+    /** The saved automation's events with the fields to send and when each last came (the Connect tab). */
+    connect(workflowId: number): Promise<ActionResult<AutomationEventInfo[]>>;
     /** Goal, entry rules, kind; a live workflow publishes a new version. */
     updateSettings(workflowId: number, settings: WorkflowSettings): Promise<ActionResult<WorkflowSettings>>;
     /** Runs by outcome; conversion = goal / started. */

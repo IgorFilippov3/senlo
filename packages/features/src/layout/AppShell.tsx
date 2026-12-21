@@ -8,6 +8,7 @@ import React, { useEffect, useState } from "react";
 import { providersOfChannel, sendingSetupOf } from "@senlo/core";
 import { useProviders } from "../data/providers";
 import { useProjects } from "../data/workspaces";
+import { useSenloSendingMode } from "../data/sending-mode";
 import { useRememberedWorkspace } from "../workspaces/rememberedWorkspace";
 import { useSenloNavigation } from "./navigation-context";
 import type { NavItem } from "./navigation";
@@ -37,16 +38,23 @@ export function AppSidebar({ onSignOut, ...props }: AppSidebarProps) {
   const { data: projects = [] } = useProjects();
   const { data: providers } = useProviders();
   const { setWorkspaceId } = useRememberedWorkspace();
+  const { customProviders, inReview } = useSenloSendingMode();
 
   // Shown only once both lists are in: a guess while loading would flash.
   const workspaceId = paths.workspaceIdFrom(pathname);
   const workspace = projects.find((p) => p.id === workspaceId);
   const setup = workspace && providers ? sendingSetupOf(workspace, providersOfChannel(providers, "email").length) : "ready";
-  const fixHref =
-    setup === "no-providers" ? paths.providers() : workspace ? paths.settings(workspace.id) : null;
+  // Without custom providers a workspace gets the host's provider once a domain is verified and approved.
+  const fixHref = !customProviders
+    ? paths.domains()
+    : setup === "no-providers"
+      ? paths.providers()
+      : workspace
+        ? paths.settings(workspace.id)
+        : null;
   const workspaceNotice =
     setup !== "ready" && fixHref && pathname !== fixHref ? (
-      <SendingDisabledNotice setup={setup} href={fixHref} renderLink={renderLink} />
+      <SendingDisabledNotice setup={customProviders ? setup : inReview ? "in-review" : "no-domain"} href={fixHref} renderLink={renderLink} />
     ) : null;
 
   return (

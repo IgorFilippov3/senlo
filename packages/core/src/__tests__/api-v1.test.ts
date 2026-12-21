@@ -178,10 +178,25 @@ describe("API v1 OpenAPI document", () => {
     expect(doc.components?.schemas?.AutomationWithWarnings).toBeDefined();
     expect(JSON.stringify(doc.paths?.["/api/v1/events"]?.get?.responses?.["200"])).toContain("#/components/schemas/Event");
 
-    const event = toApiEvent({ name: "order_paid", system: false, count: 3, lastSeenAt: new Date("2026-12-02T10:00:00Z"), fields: ["total"] });
-    expect(event).toEqual({ name: "order_paid", system: false, count: 3, lastSeenAt: "2026-12-02T10:00:00.000Z", fields: ["total"] });
-    expect(ApiEventSchema.safeParse(event).success).toBe(true);
-    expect(toApiEvent({ name: "tag_added", system: true, count: 0, lastSeenAt: null, fields: [] }).lastSeenAt).toBeNull();
+    expect(JSON.stringify(doc.paths?.["/api/v1/events"]?.post?.responses?.["201"])).toContain("#/components/schemas/Event");
+
+    const event = toApiEvent({
+      name: "order_paid",
+      kind: "described",
+      source: "server",
+      description: "An order was paid",
+      fields: [{ name: "total", type: "number", description: "In cents" }],
+      lastSeenAt: new Date("2026-12-02T10:00:00Z"),
+      last7Days: 3,
+      last30Days: null,
+      usedBy: [{ workflowId: 5, name: "Receipt", status: "ACTIVE", roles: ["trigger"] }],
+    });
+    expect(event).toMatchObject({
+      lastSeenAt: "2026-12-02T10:00:00.000Z",
+      last30Days: null,
+      usedBy: [{ automationId: 5, name: "Receipt", status: "ACTIVE", roles: ["trigger"] }],
+    });
+    expect(ApiEventSchema.strict().safeParse(event).success).toBe(true);
   });
 
   it("schemas accept what the routes send", () => {

@@ -207,7 +207,7 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
     category: "billing",
     popular: true,
     events: [
-      { name: "payment_failed", role: "trigger", payload: { amount: "29.00", update_url: "https://app.example.com/billing" } },
+      { name: "payment_failed", role: "trigger", payload: { amount: 29, currency: "USD", update_url: "https://app.example.com/billing" } },
       { name: "payment_succeeded", role: "goal" },
     ],
     settings: { kind: "transactional", goal: { event: "payment_succeeded" } },

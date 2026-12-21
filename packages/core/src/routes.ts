@@ -35,6 +35,8 @@ export const PUBLIC_PATH_PREFIXES = [
   "/api/unsubscribe/",
   "/api/debug/",
   "/api/webhooks/",
+  // Webhooks of connected services (Stripe, Paddle), checked by their signature.
+  "/api/integrations/",
 ] as const;
 
 /** Sign-in and sign-up pages: public, but a signed-in user is sent home. */

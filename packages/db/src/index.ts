@@ -28,6 +28,8 @@ export * from "./repositories/apiIdempotencyRepository";
 export * from "./repositories/campaignRepository";
 export * from "./repositories/contactRepository";
 export * from "./repositories/contactEventRepository";
+export * from "./repositories/eventDefinitionRepository";
+export * from "./repositories/integrationRepository";
 export * from "./repositories/emailProviderRepository";
 export * from "./repositories/apiKeyRepository";
 export * from "./repositories/triggeredSendLogRepository";

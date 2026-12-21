@@ -7,7 +7,9 @@ import { API_PERMISSIONS } from "../api-principal";
 import { emailDesignDocumentSchema } from "../emailDesign";
 import { MAX_HTML_TEMPLATE_LENGTH, isHtmlTemplate, type EmailTemplate } from "../emailTemplate";
 import type { Campaign, Workflow, WorkflowAbTestReport, WorkflowReport, WorkflowRunDetail } from "../domain";
-import type { ProjectEventSummary } from "../services/workflowService";
+import { EVENT_FIELD_TYPES, EVENT_SOURCES } from "../domain";
+import { CreateEventDefinitionSchema } from "../event-definition-schema";
+import type { RegistryEvent } from "../event-registry";
 
 /**
  * Request and response shapes of API v1. The routes answer with these and
@@ -213,10 +215,10 @@ export const ApiTestSendResultSchema = z.object({
   sandbox: z
     .object({
       remaining: z.number().int().describe("Sandbox test emails this organization has left."),
-      next: z.string().describe("What to tell the user next: connect a provider to email anyone else."),
+      next: z.string().describe("What to tell the user next: add and verify a sending domain to email anyone else."),
     })
     .optional()
-    .describe("Present when the workspace has no provider and the test went through Senlo's sandbox (Senlo Cloud only)."),
+    .describe("Present when the workspace cannot send from its own domain yet and the test went through Senlo's sandbox (Senlo Cloud only)."),
 });
 
 export const ApiValidationResultSchema = z.object({
@@ -226,24 +228,59 @@ export const ApiValidationResultSchema = z.object({
 
 // ------------------------------------------------------------------- events
 
+const ApiEventFieldSchema = z.object({
+  name: z.string().describe("A top-level key of the payload: {{event.<name>}} reads it."),
+  type: z.enum(EVENT_FIELD_TYPES),
+  description: z.string().optional(),
+});
+
 export const ApiEventSchema = z.object({
   name: z.string().describe("What POST /api/events takes as event, and what a trigger step, wait or goal names."),
-  system: z.boolean().describe("One of Senlo's system events (contact_added, contact_updated, tag_added): listed even before one comes."),
-  count: z.number().int().describe("How many the workspace's event log has (it keeps the log retention)."),
-  lastSeenAt: isoDate.nullable(),
-  fields: z.array(z.string()).describe("Top-level payload fields of the latest events of this name: what {{event.<field>}} can read."),
+  kind: z
+    .enum(["described", "discovered", "expected", "system"])
+    .describe(
+      "described: somebody wrote down what it means; discovered: it came, nobody described it; expected: an automation names it, but it is not described and none has come (maybe a typo); system: one of Senlo's own (contact_added, contact_updated, tag_added).",
+    ),
+  source: z.enum(EVENT_SOURCES).nullable().describe("Where it comes from: the user's server, their website or a connected service; null for Senlo's own."),
+  description: z.string().nullable(),
+  fields: z
+    .array(ApiEventFieldSchema)
+    .describe("The payload's fields as described, or, when nobody described any, as its recent events carried them."),
+  lastSeenAt: isoDate
+    .nullable()
+    .describe("When the last one came. null: none has; for an event that is not described, none within the workspace's log retention."),
+  last7Days: z.number().int().nullable().describe("How many came in the last 7 days; null when the log is kept for less."),
+  last30Days: z.number().int().nullable().describe("How many came in the last 30 days; null when the log is kept for less."),
+  usedBy: z
+    .array(
+      z.object({
+        automationId: z.number().int(),
+        name: z.string(),
+        status: z.string(),
+        roles: z.array(z.enum(["trigger", "wait", "goal", "history"])),
+      }),
+    )
+    .describe("The automations that use it, in their draft or live version."),
 });
 export type ApiEvent = z.infer<typeof ApiEventSchema>;
 
-export function toApiEvent(e: ProjectEventSummary): ApiEvent {
+export function toApiEvent(e: RegistryEvent): ApiEvent {
   return {
     name: e.name,
-    system: e.system,
-    count: e.count,
-    lastSeenAt: e.lastSeenAt ? new Date(e.lastSeenAt).toISOString() : null,
+    kind: e.kind,
+    source: e.source,
+    description: e.description,
     fields: e.fields,
+    lastSeenAt: e.lastSeenAt ? new Date(e.lastSeenAt).toISOString() : null,
+    last7Days: e.last7Days,
+    last30Days: e.last30Days,
+    usedBy: e.usedBy.map(({ workflowId, name, status, roles }) => ({ automationId: workflowId, name, status, roles })),
   };
 }
+
+/** Body of `POST /api/v1/events`. No source: what an agent adds is sent by the user's server. */
+export const ApiCreateEventSchema = CreateEventDefinitionSchema.omit({ source: true }).strict();
+
 export type ApiValidationResult = z.infer<typeof ApiValidationResultSchema>;
 
 /** Request bodies as the spec shows them: the same fields, the design named rather than spelled out. */

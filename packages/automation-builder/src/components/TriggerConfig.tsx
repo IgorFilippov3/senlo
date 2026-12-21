@@ -13,6 +13,7 @@ import {
 import { Button } from "@senlo/ui";
 import { emptyGroup, newRule } from "../conditions/rules";
 import { useBuilderContext } from "./BuilderContext";
+import { EventDescription, EventSelect } from "./EventSelect";
 import { RuleEditor } from "./RuleEditor";
 
 /** The select's value for a custom event; not an event name (no underscore prefix is valid). */
@@ -24,8 +25,6 @@ const SYSTEM_OPTIONS = [
   { value: "tag_added", label: "Tag added" },
 ] as const;
 
-const MAX_SUGGESTIONS = 8;
-
 interface Props {
   data: Record<string, unknown>;
   onChange: (data: Record<string, unknown>) => void;
@@ -33,11 +32,11 @@ interface Props {
 
 /**
  * What starts the automation: one of the system events, or a custom event
- * name the app sends to `POST /api/events`, with the project's recent names
- * as suggestions. A "Tag added" trigger can be narrowed to one tag.
+ * the app sends to `POST /api/events`, picked from the workspace's events or
+ * described here. A "Tag added" trigger can be narrowed to one tag.
  */
 export function TriggerConfig({ data, onChange }: Props) {
-  const { eventNames } = useBuilderContext();
+  const { events, historyRetentionDays, onOpenConnect } = useBuilderContext();
   const nameId = useId();
   const event = typeof data.event === "string" ? data.event : "";
   const mode = isSystemEvent(event) ? event : CUSTOM;
@@ -45,9 +44,7 @@ export function TriggerConfig({ data, onChange }: Props) {
   const filters = data.filters as ConditionGroup | undefined;
 
   const invalid = mode === CUSTOM && event !== "" && !isValidEventName(event);
-  const suggestions = eventNames
-    .filter((name) => !isSystemEvent(name) && name !== event && name.startsWith(event))
-    .slice(0, MAX_SUGGESTIONS);
+  const known = events.find((e) => e.name === event);
 
   const changeMode = (value: string) => {
     if (value === CUSTOM) {
@@ -79,40 +76,25 @@ export function TriggerConfig({ data, onChange }: Props) {
       {mode === CUSTOM && (
         <FormField>
           <Label htmlFor={nameId}>Event name</Label>
-          <Input
+          <EventSelect
             id={nameId}
             value={event}
-            onChange={(e) => onChange({ event: e.target.value.trim().toLowerCase() })}
+            onChange={(name) => onChange({ event: name })}
             placeholder="e.g. trial_started"
-            className="font-mono text-xs"
-            aria-invalid={invalid || undefined}
+            withSystem={false}
           />
+          <EventDescription name={event} />
           {invalid ? (
             <p className="text-[10px] text-red-600 mt-1">
               Lowercase letters, digits and _ . : -, starting with a letter or digit, up to 64 characters.
             </p>
+          ) : onOpenConnect && event !== "" ? (
+            <EventStatus received={known?.received ?? false} retentionDays={known?.described ? null : historyRetentionDays} onOpenConnect={onOpenConnect} />
           ) : (
             <p className="text-[10px] text-gray-400 mt-1">
               Send it as <code>event</code> to <code>POST /api/events</code>. Its <code>payload</code> is{" "}
               <code>{"{{event.*}}"}</code> in this automation&apos;s emails.
             </p>
-          )}
-          {suggestions.length > 0 && (
-            <div className="mt-2">
-              <p className="text-[10px] text-gray-500 mb-1">Sent recently</p>
-              <div className="flex flex-wrap gap-1">
-                {suggestions.map((name) => (
-                  <button
-                    key={name}
-                    type="button"
-                    onClick={() => onChange({ event: name })}
-                    className="rounded border border-gray-200 bg-gray-50 px-1.5 py-0.5 font-mono text-[10px] text-gray-700 hover:bg-gray-100"
-                  >
-                    {name}
-                  </button>
-                ))}
-              </div>
-            </div>
           )}
         </FormField>
       )}
@@ -153,6 +135,33 @@ export function TriggerConfig({ data, onChange }: Props) {
           </div>
         )}
       </FormField>
+    </div>
+  );
+}
+
+/** Whether the app has sent the event (within the log's retention), and the way to the code that sends it. */
+function EventStatus({
+  received,
+  retentionDays,
+  onOpenConnect,
+}: {
+  received: boolean;
+  retentionDays?: number | null;
+  onOpenConnect: () => void;
+}) {
+  return (
+    <div className={`mt-2 space-y-1 rounded-lg border p-3 text-xs ${received ? "border-green-200 bg-green-50" : "border-amber-200 bg-amber-50"}`}>
+      <p className="font-semibold text-gray-900">
+        {received
+          ? "Your app sends this event"
+          : retentionDays
+            ? `Not received in the last ${retentionDays} ${retentionDays === 1 ? "day" : "days"}`
+            : "Not received yet"}
+      </p>
+      {!received && <p className="text-gray-600">Your app sends this event to start the automation.</p>}
+      <button type="button" onClick={onOpenConnect} className="font-semibold text-gray-900 underline underline-offset-2">
+        See the code in Connect
+      </button>
     </div>
   );
 }

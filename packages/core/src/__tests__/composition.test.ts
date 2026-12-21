@@ -17,10 +17,18 @@ describe("createServices", () => {
   it("builds every service", () => {
     const services = createServices({ repositories, queues, settings });
     expect(Object.keys(services).sort()).toEqual(
-      ["audience", "auth", "automation", "automationRuns", "campaign", "dashboard", "emailProvider", "events", "idempotency", "project", "savedRow", "settings", "smsStatus", "template", "templateImport", "tracking", "trigger", "unsubscribe", "upload", "user", "webhook", "workflow"],
+      ["audience", "auth", "automation", "automationRuns", "campaign", "dashboard", "emailProvider", "eventRegistry", "events", "idempotency", "integrationWebhooks", "project", "savedRow", "settings", "smsStatus", "template", "templateImport", "tracking", "trigger", "unsubscribe", "upload", "user", "webhook", "workflow"],
     );
     expect(services.trigger).toBeInstanceOf(TriggerService);
     expect(services.automation).toBeInstanceOf(AutomationService);
+  });
+
+  it("gives the sender policy to every service that sends or checks senders", () => {
+    const senders = { verifiedDomains: async () => ["acme.com"] };
+    const services = createServices({ repositories, queues, settings, senders });
+    for (const service of [services.trigger, services.template, services.campaign, services.workflow]) {
+      expect((service as any).senders).toBe(senders);
+    }
   });
 
   it("gives automation and audience the same trigger and automation instances", () => {

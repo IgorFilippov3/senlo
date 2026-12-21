@@ -1,6 +1,6 @@
 ---
 title: Quickstart
-description: Send your first email through Senlo Cloud in about five minutes.
+description: Send your first test email in about five minutes, then go live from your own domain.
 ---
 
 ```bash
@@ -10,34 +10,42 @@ curl -X POST https://senlo.io/api/triggered \
   -d '{ "id": 1, "to": "you@example.com", "data": { "name": "Ada" } }'
 ```
 
-By the end of this page that request delivers a real email. You need an account with [Resend](../providers/resend.mdx), [Postmark](../providers/postmark.mdx), [SendGrid](../providers/sendgrid.mdx), [Mailjet](../providers/mailjet.mdx), [Amazon SES](../providers/ses.mdx), [Cloudflare Email](../providers/cloudflare.mdx), [Groundmail](../providers/groundmail.mdx), [Mailtrap](../providers/mailtrap.mdx), [Teneo](../providers/teneo.mdx) or an [SMTP](../providers/smtp.mdx) server, with a verified sending domain.
+By the end of this page that request delivers a real email from your own domain. On Senlo Cloud you need a domain whose DNS you can edit, and no email provider: Senlo sends for you.
 
 <Callout type="info" title="Self-hosted?">
-  Every step is the same on your own instance. Replace `https://senlo.io` with your `APP_URL`. Setting up the instance is covered in [Self-hosting](./self-hosting.mdx).
+  Replace `https://senlo.io` with your `APP_URL`. Your instance sends through your own provider and has no sandbox, so connect the provider first (step 3), then send the test. Setting up the instance is covered in [Self-hosting](./self-hosting.mdx).
 </Callout>
 
 ## 1. Create an account and a workspace
 
-Sign up at [senlo.io/register](https://senlo.io/register). Templates, triggers, automations, contacts and API keys live in a **workspace**. Open one from **Workspaces**, or create a new one. See [Workspaces](../concepts/projects.mdx).
+Sign up at [senlo.io/register](https://senlo.io/register) and confirm your email address: test emails go only to confirmed addresses. Templates, triggers, automations, contacts and API keys live in a **workspace**. Open one from **Workspaces**, or create a new one. See [Workspaces](../concepts/projects.mdx).
 
-## 2. Connect your provider
+## 2. Create a template and send a test
 
-1. Open **Providers** in the sidebar and click **Add Provider**.
-2. Pick the type (Resend, Postmark, SendGrid, Mailjet, Amazon SES, Cloudflare Email, Groundmail, Mailtrap, Teneo or SMTP server) and paste the credentials.
-3. Open your workspace's **Settings** and select the provider as its email provider.
+1. Open **Templates**, click **New Template** and design it in the editor.
+2. Add a merge tag to the text, for example `Hi {{name}},`. Merge tags are replaced with the data you send. See [Merge tags](../concepts/merge-tags.mdx).
+3. Click **Send Test Email** in the editor's header and send it to your own address.
 
-A workspace sends through exactly one provider. Until it has one, sends fail with `No email provider is selected for this workspace`.
+Until sending is on, tests go through Senlo's sandbox: from Senlo's address, only to members of your organization, 30 per organization.
 
-## 3. Create a template
+## 3. Turn on sending
 
-Open **Templates**, click **New Template** and design it in the editor. Add a merge tag to the text, for example `Hi {{name}},`. Merge tags are replaced with the data you send. See [Merge tags](../concepts/merge-tags.mdx).
+1. Open **Domains** in the sidebar and add your domain, for example `send.acme.com`.
+2. Add the DNS records it shows at your DNS provider. Senlo checks for them every few minutes; **Check DNS** checks at once.
+3. Once the domain is verified, we review your organization, usually within a day, and email you when sending is on.
+
+You can do steps 4 and 5 while you wait. Until sending is on, a call to `/api/triggered` answers `400` and says so.
+
+<Callout type="info" title="Self-hosted only">
+  Open **Providers**, click **Add Provider** and paste the credentials of [Resend](../providers/resend.mdx), [Postmark](../providers/postmark.mdx), [SendGrid](../providers/sendgrid.mdx), [Mailjet](../providers/mailjet.mdx), [Amazon SES](../providers/ses.mdx), [Cloudflare Email](../providers/cloudflare.mdx), [Groundmail](../providers/groundmail.mdx), [Mailtrap](../providers/mailtrap.mdx), [Teneo](../providers/teneo.mdx) or an [SMTP](../providers/smtp.mdx) server. Then open the workspace's **Settings** and select it as the email provider. A workspace sends through exactly one; until it has one, sends fail with `No email provider is selected for this workspace`.
+</Callout>
 
 ## 4. Create a trigger
 
 A trigger connects a template to the API.
 
 1. Open **Triggers** and click **New Trigger**.
-2. **Setup**: name it, set the From name and From email. The From email must be on a domain verified with your provider.
+2. **Setup**: name it, set the From name and From email. The From email must be on your verified domain (self-hosted: one verified with your provider).
 3. **Content**: select the template.
 4. **Review**: click **Create Trigger**.
 
@@ -76,7 +84,7 @@ Replace `1` with your trigger's id. A successful call answers:
 
 ## 7. Check the delivery log
 
-Open the trigger again. Its delivery log shows the send as `SENT` once the provider accepted it, or `FAILED` with the reason. With [provider webhooks](../api/webhooks.mdx) connected you also see `DELIVERED`, `BOUNCE` and `SPAM_REPORT`; opens and clicks show up as `OPEN` and `CLICK`.
+Open the trigger again. Its delivery log shows the send as `SENT` once it is accepted for delivery, or `FAILED` with the reason. Later statuses are `DELIVERED`, `BOUNCE` and `SPAM_REPORT`; opens and clicks show up as `OPEN` and `CLICK`. On a self-hosted instance, delivery, bounce and spam statuses need your provider's [webhook](../api/webhooks.mdx).
 
 If the call failed, the response body says why. See [Errors](../api/errors.mdx).
 

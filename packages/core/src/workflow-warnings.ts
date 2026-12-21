@@ -8,10 +8,11 @@
  * errors. Pure; `WorkflowService` reads the event log and the email steps'
  * templates and passes them in.
  *
- * - An event (trigger, wait, goal, history rule) the workspace never got.
+ * - An event (trigger, wait, goal, history rule) the workspace never got,
+ *   or one it described but has not got yet.
  * - A field of an event (`{{event.reason}}`, a rule on `event` `reason`,
  *   a delay until a date in the event) that recent events of that name
- *   never carried.
+ *   never carried, or, before the first one, that its description lacks.
  * - A wait or history check on the goal's own event: the goal already ends
  *   the run at any step.
  * - What `templateDesignWarnings` finds in the templates the emails send.
@@ -46,6 +47,8 @@ export interface AutomationWarningInput {
    * its recent events carried. A custom name missing here never came.
    */
   seenEvents: ReadonlyMap<string, readonly string[]>;
+  /** Events the workspace described: their fields, and when the last one came, however long ago. */
+  describedEvents?: ReadonlyMap<string, { fields: readonly string[]; lastSeenAt: Date | null }>;
   /** Email steps by node id. */
   emails: ReadonlyMap<string, AutomationEmail>;
   /**
@@ -103,6 +106,26 @@ export function automationEventNames(graph: WorkflowGraphSnapshot, settings: Wor
     field: () => {},
   });
   return [...names].filter((n) => !isSystemEvent(n)).sort();
+}
+
+/** The top-level payload fields the automation reads from each event (rules, delays, texts and the emails it sends), sorted. */
+export function automationEventFields(
+  graph: WorkflowGraphSnapshot,
+  settings: WorkflowSettings,
+  emails?: ReadonlyMap<string, AutomationEmail>,
+): Map<string, string[]> {
+  const fields = new Map<string, Set<string>>();
+  collect(
+    graph,
+    settings,
+    (id) => id,
+    {
+      event: () => {},
+      field: ({ event, field }) => fields.set(event, (fields.get(event) ?? new Set()).add(field)),
+    },
+    emails,
+  );
+  return new Map([...fields].map(([event, names]) => [event, [...names].sort()]));
 }
 
 interface Collector {
@@ -241,9 +264,19 @@ export function automationWarnings(input: AutomationWarningInput): string[] {
 
   for (const [name, where] of places) {
     if (isSystemEvent(name) || input.seenEvents.has(name)) continue;
+    const described = input.describedEvents?.get(name);
+    if (described) {
+      // One that came before the log begins is fine as it is.
+      if (!described.lastSeenAt) {
+        warnings.push(
+          `The event "${name}" (${list(where)}) is described in this workspace, but none has come yet: the user's code must send it (get_send_snippet with event gives the code).`,
+        );
+      }
+      continue;
+    }
     const read = [...(fields.get(name)?.keys() ?? [])].sort();
     warnings.push(
-      `The event "${name}" (${list(where)}) has never come to this workspace: the event log has none. Check the name with the user (list_events, GET /api/v1/events, shows the events that do come); if the code does not send it yet, it must (get_send_snippet with event gives the code).${
+      `The event "${name}" (${list(where)}) has never come to this workspace: the event log has none. Check the name with the user (list_events, GET /api/v1/events, shows the events it has); if the code does not send it yet, it must (get_send_snippet with event gives the code), and create_event, POST /api/v1/events, describes it.${
         read.length ? ` The fields read from it (${read.join(", ")}) cannot be checked until it comes.` : ""
       }`,
     );
@@ -252,7 +285,18 @@ export function automationWarnings(input: AutomationWarningInput): string[] {
   for (const [event, byField] of fields) {
     if (isSystemEvent(event)) continue;
     const carried = input.seenEvents.get(event);
-    if (!carried) continue; // never came: the warning above names its fields
+    if (!carried) {
+      // Never came, and not described: the warning above names its fields.
+      const described = input.describedEvents?.get(event)?.fields ?? [];
+      if (described.length === 0) continue;
+      for (const [field, where] of byField) {
+        if (described.includes(field)) continue;
+        warnings.push(
+          `"${field}" is read from the event "${event}" (${list(where)}), but the event's description does not have it (it lists: ${[...described].sort().join(", ")}). Check the field name with the user.`,
+        );
+      }
+      continue;
+    }
     const known = new Set(carried);
     for (const [field, where] of byField) {
       if (known.has(field)) continue;

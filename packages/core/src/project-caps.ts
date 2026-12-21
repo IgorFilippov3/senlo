@@ -15,6 +15,7 @@ export const PROJECT_CAPS = {
   templates: 500,
   triggers: 300,
   automations: 100,
+  events: 500,
 } as const;
 
 export type ProjectCapKind = keyof typeof PROJECT_CAPS;

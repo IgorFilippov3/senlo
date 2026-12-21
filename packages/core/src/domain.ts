@@ -95,6 +95,20 @@ export interface Campaign {
   updatedAt: Date;
 }
 
+/** What a new email's form starts with (`CampaignService.emailDefaults`). */
+export interface EmailDefaults {
+  fromName: string;
+  /** Empty when there is nothing sure to suggest. */
+  fromEmail: string;
+  /** The only domains a sender may be on; null where any goes (self-hosted). */
+  domains: string[] | null;
+  /**
+   * What an email without a sender goes out from, where the host decides
+   * it (`domains` is not null); null otherwise, and while no domain is verified.
+   */
+  defaultSender: string | null;
+}
+
 export type CampaignEventType =
   | "SENT"
   | "DELIVERED"
@@ -132,6 +146,92 @@ export interface ContactEvent {
   payload: Record<string, unknown>;
   idempotencyKey: string | null;
   createdAt: Date;
+}
+
+/**
+ * Where a described event comes from: the user's server (`POST /api/events`),
+ * their website, or a connected service (Stripe, ...). Senlo's system events
+ * are not described in the registry, so they have no source here.
+ */
+export const EVENT_SOURCES = ["server", "browser", "integration"] as const;
+export type EventSource = (typeof EVENT_SOURCES)[number];
+
+export const EVENT_FIELD_TYPES = ["string", "number", "boolean", "date", "array", "object"] as const;
+export type EventFieldType = (typeof EVENT_FIELD_TYPES)[number];
+
+/** A payload field as the user described it. A hint for people and the builder: payloads are not checked against it. */
+export interface EventField {
+  name: string;
+  type: EventFieldType;
+  description?: string;
+}
+
+/** An event the project described (`event_definitions`). Its name does not change: automations and the user's code refer to it. */
+export interface EventDefinition {
+  id: number;
+  projectId: number;
+  name: string;
+  source: EventSource;
+  description: string | null;
+  fields: EventField[];
+  /** When the event last came, give or take an hour. Outlives the event log, which the retention job trims. */
+  lastSeenAt: Date | null;
+  createdAt: Date;
+}
+
+/** Services whose webhooks a workspace can connect. */
+export const INTEGRATION_PROVIDERS = ["stripe", "paddle"] as const;
+export type IntegrationProvider = (typeof INTEGRATION_PROVIDERS)[number];
+
+/**
+ * `pending`: created, its webhook secret is not known yet (the webhook URL
+ * carries the id, so the row comes first); `active`: connected; `error`: the
+ * last webhook could not be processed, `lastError` says why.
+ */
+export const INTEGRATION_STATUSES = ["pending", "active", "error"] as const;
+export type IntegrationStatus = (typeof INTEGRATION_STATUSES)[number];
+
+/** A service connected to a workspace (`integrations`), at most one per provider. Server-side only: `config` holds its secrets. */
+export interface Integration {
+  id: number;
+  projectId: number;
+  provider: IntegrationProvider;
+  /** The API key, the webhook secret. Sealed in the database, plain here. */
+  config: Record<string, unknown>;
+  /** The stored config was sealed with another `SECRETS_KEY`; `config` is empty. */
+  configUnreadable?: boolean;
+  status: IntegrationStatus;
+  /** When the service's last webhook was accepted. */
+  lastEventAt: Date | null;
+  lastError: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/** `ignored`: a type Senlo has no event for. */
+export const INTEGRATION_WEBHOOK_OUTCOMES = ["processed", "ignored", "failed"] as const;
+export type IntegrationWebhookOutcome = (typeof INTEGRATION_WEBHOOK_OUTCOMES)[number];
+
+/** How many webhooks the log keeps per integration. */
+export const INTEGRATION_WEBHOOKS_KEPT = 100;
+
+/**
+ * A webhook accepted from a connected service. The log is trimmed by count
+ * and not by the plan's retention, so it holds no body and no customer data.
+ */
+export interface IntegrationWebhook {
+  id: number;
+  integrationId: number;
+  /** The service's id of its event (`evt_...`). */
+  externalId: string;
+  /** The service's name of it, such as `invoice.paid`. */
+  type: string;
+  outcome: IntegrationWebhookOutcome;
+  /** The Senlo event it became; null when it became none. */
+  event: string | null;
+  /** Why it failed, or what did not happen (a plan limit stopped the automations). */
+  detail: string | null;
+  receivedAt: Date;
 }
 
 export interface Workflow {
@@ -464,7 +564,15 @@ export type EmailProviderType =
   | "GROUNDMAIL"
   | "MAILTRAP"
   | "TENEO"
-  | "SMTP";
+  | "SMTP"
+  /**
+   * Sending the host runs on its own account (Senlo Cloud: "Senlo sending"
+   * through the platform's Amazon SES, IHO-77). No credentials in `config`;
+   * the host's `HostedSending` builds the mailer. Not in
+   * `EMAIL_PROVIDER_TYPES`: a user cannot create one through the provider
+   * form or the API, only the host can.
+   */
+  | "SENLO";
 
 /** Providers that send SMS. */
 export type SmsProviderType = "TWILIO";

@@ -5,11 +5,6 @@ import {
   Button,
   Input,
   Label,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   FormField,
   Textarea,
 } from "@senlo/ui";
@@ -26,6 +21,7 @@ import { SendTeamsConfig } from "./SendTeamsConfig";
 import { SendTelegramConfig } from "./SendTelegramConfig";
 import { SendSmsConfig } from "./SendSmsConfig";
 import { AbTestConfig } from "./AbTestConfig";
+import { EmailSelect } from "./EmailSelect";
 import { useBuilderContext } from "./BuilderContext";
 import { abTestToEmail, emailToAbTest } from "../store/graphOps";
 
@@ -43,7 +39,7 @@ interface Props {
 export const SidePanel = ({ triggers = [], onDelete }: Props) => {
   const { selectedNodeId, nodes, updateNodeData, setSelectedNodeId, convertNode } =
     useAutomationStore();
-  const { abWinners } = useBuilderContext();
+  const { abWinners, renderEmail } = useBuilderContext();
 
   const node = nodes.find((n) => n.id === selectedNodeId);
 
@@ -71,38 +67,23 @@ export const SidePanel = ({ triggers = [], onDelete }: Props) => {
         return (
           <div className="space-y-4">
             <FormField>
-              <Label>Select Trigger (Campaign)</Label>
-              <Select
-                value={String(
-                  node.data.triggerId || "",
-                )}
-                onValueChange={(val) =>
-                  updateNodeData(node.id, { triggerId: val })
+              <Label>Email</Label>
+              <EmailSelect
+                value={node.data.triggerId || undefined}
+                triggers={triggers}
+                suggestedName={node.data.label as string | undefined}
+                onChange={(triggerId, created) =>
+                  // A step nobody named takes the new email's name.
+                  updateNodeData(node.id, { triggerId, ...(created && !node.data.label ? { label: created } : {}) })
                 }
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select trigger" />
-                </SelectTrigger>
-                <SelectContent>
-                  {triggers.length > 0 ? (
-                    triggers.map((t) => (
-                      <SelectItem key={t.id} value={String(t.id)}>
-                        {t.name}
-                      </SelectItem>
-                    ))
-                  ) : (
-                    <SelectItem value="none" disabled>
-                      No triggers found
-                    </SelectItem>
-                  )}
-                </SelectContent>
-              </Select>
+              />
               <p className="text-[10px] text-zinc-500 mt-1">
-                Triggers contain both the email design and sender settings.
+                The workspace's triggers: each has a template and a sender.
               </p>
             </FormField>
+            {Number(node.data.triggerId) > 0 && renderEmail?.(Number(node.data.triggerId))}
             <FormField>
-              <Label>Node Label</Label>
+              <Label>Step name</Label>
               <Input
                 value={(node.data.label as string) || ""}
                 onChange={(e) =>
@@ -180,7 +161,7 @@ export const SidePanel = ({ triggers = [], onDelete }: Props) => {
               </p>
             </FormField>
             <FormField>
-              <Label>Node Label</Label>
+              <Label>Step name</Label>
               <Input
                 value={(node.data.label as string) || ""}
                 onChange={(e) =>

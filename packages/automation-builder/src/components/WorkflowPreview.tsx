@@ -42,7 +42,7 @@ export function WorkflowPreview({ nodes, edges, triggers = [], nodeStats, classN
 
   return (
     <BuilderProvider
-      value={{ triggers, eventNames: [], fieldSuggestions: { contact: [], event: [] }, readOnly: true, nodeStats }}
+      value={{ triggers, events: [], fieldSuggestions: { contact: [], event: [] }, readOnly: true, nodeStats }}
     >
       <div className={cn("relative h-[420px] w-full overflow-hidden rounded-lg bg-zinc-50", className)}>
         <ReactFlowProvider key={key}>
