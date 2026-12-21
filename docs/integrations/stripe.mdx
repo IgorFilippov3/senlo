@@ -1,0 +1,89 @@
+---
+title: Stripe
+description: Trials, payments, failed payments and cancellations in Stripe start your automations, with no code in your app.
+---
+
+```text
+Where:        Workspace → Integrations → Connect Stripe
+Key:          a restricted key (rk_live_... or rk_test_...)
+Permissions:  Customers Read, Products Read, Subscriptions Read, Webhook Endpoints Write
+Webhook:      created in your Stripe by Senlo
+```
+
+Connect Stripe to a workspace, and what happens to your customers' subscriptions becomes [events](../concepts/events.mdx): a trial ends, a card is declined, a subscription is canceled. [Automations](../concepts/triggers-and-automations.mdx) start on them as on any event your app sends, so a dunning or a win-back flow needs no code on your side.
+
+## Connect
+
+1. In Stripe, open **Developers → API keys** and create a restricted key. If Stripe offers **Create secret key** instead, create one and choose custom permissions: that is a restricted key too.
+2. Give it **Read** on Customers, Products and Subscriptions, and **Write** on Webhook Endpoints. Leave everything else at **None**.
+3. In Senlo, open your workspace's **Integrations**, click **Connect Stripe** and paste the key.
+
+Senlo checks the key, names any permission it lacks, and creates its own webhook in your Stripe (**Developers → Webhooks**: an endpoint at `.../api/integrations/stripe/<id>`). The key is stored encrypted. A key from a Stripe sandbox works too, to try everything without real payments; the page then marks the connection **Test mode**.
+
+When connected, the eight billing events below appear on the **Events** page, so you can build an automation on them before the first one comes.
+
+<Callout type="info" title="Self-hosted">
+  Stripe sends webhooks only to a public `https` address. Senlo gives Stripe your `APP_URL`, so it must be reachable from the internet; `localhost` will not work. For a local try, put a tunnel such as ngrok or cloudflared in front and set `APP_URL` to its address.
+</Callout>
+
+## Events
+
+| Event | When | On top of the common fields |
+| --- | --- | --- |
+| `trial_started` | A subscription with a trial is created. | `trial_ends_at` |
+| `trial_ending` | Three days before a trial ends (Stripe's `trial_will_end`). Not sent when a trial is ended early. | `trial_ends_at` |
+| `subscription_started` | A subscription becomes active: bought at once, or after its trial. | |
+| `subscription_updated` | The plan, the price or the quantity changes. Renewals are not updates. | `previous_plan`, `previous_amount` |
+| `subscription_canceled` | A subscription ends. | `reason`: what the customer chose (`too_expensive`), otherwise Stripe's reason (`payment_failed`) |
+| `payment_succeeded` | An invoice is paid. A trial's invoice of 0 is not a payment. | |
+| `payment_failed` | A renewal is declined. A card declined at checkout is left out: the customer sees it there. | `update_url`: the invoice page where the customer pays or changes the card |
+| `refund_issued` | A payment is refunded, all of it or a part. | |
+
+Every event carries the same fields, so an automation built on Stripe works on any billing service Senlo connects later:
+
+| Field | Example | |
+| --- | --- | --- |
+| `amount` | `29.5` | A number in the currency's main unit, for filters. Which amount depends on the event: the price, what was paid, what is due, what was refunded. |
+| `amount_formatted` | `$29.50` | The same, for emails: `{{event.amount_formatted}}`. |
+| `currency` | `USD` | |
+| `plan` | `Pro` | The product's name in Stripe. Empty for a refund and for a one-off invoice. |
+| `interval`, `interval_count` | `month`, `1` | The billing period: `month` and `3` is quarterly. |
+| `provider` | `stripe` | |
+
+A field Stripe does not say is `null`, never left out. Prices are before discounts and tax; the amount of a payment is what was paid.
+
+## Contacts
+
+Customers are matched to contacts by email, whatever its case. A customer without one is skipped and shown in the webhook log. A customer whose email in Stripe differs from the one your app sends is two contacts.
+
+A contact created by Stripe does not start `contact_added` automations, so a customer of many years gets no welcome email. Each contact gets these attributes, from all of the customer's subscriptions:
+
+| Attribute | |
+| --- | --- |
+| `billing_plan` | The plan of their main subscription |
+| `billing_mrr` | Revenue per month, all subscriptions together; `0` during a trial and after cancellation |
+| `billing_currency` | `USD` |
+| `billing_status` | `trialing`, `active`, `past_due`, `paused` or `canceled` |
+| `billing_customer_since` | When they became a Stripe customer |
+
+Your app's own attributes, such as `plan`, are left alone.
+
+### Import
+
+When Stripe is connected, Senlo also imports everyone who has or had a subscription as contacts with these attributes. Nobody gets an email and no automation starts. The **Customers** block on the Integrations page shows how far it got; **Import again** refreshes the attributes later.
+
+## Build on it
+
+- **Failed payment (dunning).** The automation template of that name starts on `payment_failed` and stops at `payment_succeeded`. Put `{{event.update_url}}` behind the button of each email.
+- **Trial ending.** Start on `trial_started` and wait until `trial_ends_at` minus a few days, or start on `trial_ending`. Set the goal to `subscription_started`.
+- **Win-back after cancel.** Start on `subscription_canceled`; a condition on `reason` picks the email.
+
+## Check what came
+
+**Recent webhooks** on the Integrations page lists the last 20 webhooks from Stripe, the event each became and what went wrong. When a key stops working (deleted, or a permission removed), the connection shows **Needs attention** with the reason; Stripe sends the failed webhooks again for three days, so **Replace key** in time loses nothing.
+
+A plan limit on automation runs does not lose events either: the event is stored, and the log says that the automations did not start.
+
+## Disconnect
+
+**Disconnect** deletes the key and the webhook in Stripe. Contacts, their attributes and your automations stay. If the key no longer works, Senlo cannot delete the webhook: remove it in Stripe under **Developers → Webhooks**.

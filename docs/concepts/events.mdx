@@ -10,7 +10,7 @@ curl -X POST https://senlo.io/api/events \
   -d '{ "event": "trial_extended", "email": "ada@example.com", "payload": { "days": 7 } }'
 ```
 
-An **event** is something a person did or that happened to them: a trial started, a payment failed, an order shipped. Your app sends it with [`POST /api/events`](../api/events.mdx), and [automations](./triggers-and-automations.mdx) start, continue or end on it.
+An **event** is something a person did or that happened to them: a trial started, a payment failed, an order shipped. Your app sends it with [`POST /api/events`](../api/events.mdx), or a connected service such as [Stripe](../integrations/stripe.mdx) sends it by itself, and [automations](./triggers-and-automations.mdx) start, continue or end on it.
 
 The **Events** page of a workspace lists all of them: what each means, where it comes from, when the last one came, how many came in the last 7 and 30 days, and which automations use it. Filter the list by source, or search by name and description.
 
@@ -21,6 +21,7 @@ The **Events** page of a workspace lists all of them: what each means, where it 
 | **Described** | Somebody wrote down what it means. It stays in the list whether or not it comes. |
 | **Came without a description** | Your app sent it. **Describe** opens a form with its name and the fields of its recent payloads filled in. |
 | **Expected by an automation** | An automation names it, but none has come. Either your app does not send it yet, or the name has a typo. |
+| **From a connected service** | Described by Senlo when the service is connected, marked *Integration*. Its description can be edited, its source cannot. |
 | **Senlo's own** | `contact_added`, `contact_updated` and `tag_added`, marked *Senlo*. |
 
 Describing an event changes nothing about how it is accepted: an event with any valid name goes through, described or not.
