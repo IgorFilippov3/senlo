@@ -4,6 +4,7 @@
 
 export * from "./types";
 export * from "./stripe";
+export * from "./paddle";
 export * from "./adapters";
 export * from "./customerContact";
 export * from "./integrationService";

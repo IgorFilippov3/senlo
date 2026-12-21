@@ -50,6 +50,8 @@ function setup(rows: Integration[] = []) {
     }),
     delete: vi.fn(async (id: number) => stored.delete(id)),
     recordWebhook: vi.fn(),
+    findSubscription: vi.fn(async () => null),
+    saveSubscription: vi.fn(async () => {}),
     listWebhooks: vi.fn(async () => []),
   };
   const adapter = {

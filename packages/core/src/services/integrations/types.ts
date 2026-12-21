@@ -3,7 +3,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { BillingAttributes, BillingEvent } from "../../billing-events";
-import type { IntegrationProvider, PublicIntegration } from "../../domain";
+import type { IntegrationProvider, IntegrationSubscription, PublicIntegration } from "../../domain";
+
+/** `fetch` as the adapters use it; tests pass their own. */
+export type IntegrationFetch = (url: string, init: RequestInit) => Promise<Response>;
 
 /** What a webhook of a billing service means for Senlo, the same whichever service sent it. */
 export interface BillingUpdate {
@@ -16,7 +19,17 @@ export interface BillingUpdate {
    * made: services deliver webhooks out of order. What is left out stays as it is.
    */
   attributes?: Partial<BillingAttributes>;
+  /** To remember for the webhooks that come after this one. */
+  subscription?: IntegrationSubscription;
+  /**
+   * Identifies the event in place of the webhook's id, when several webhooks
+   * may tell of the same change.
+   */
+  eventKey?: string;
 }
+
+/** The integration's subscriptions as last remembered (`BillingUpdate.subscription`), by the service's id. */
+export type KnownSubscription = (externalId: string) => Promise<IntegrationSubscription | null>;
 
 /** A customer of the service with their billing as it is now, for the import. */
 export interface ImportedCustomer {
@@ -55,7 +68,7 @@ export interface IntegrationAdapter {
    * webhook that can never be read throws `UnusableWebhookError`; any other
    * error counts as temporary, and the service is made to send it again.
    */
-  read(body: unknown, config: Record<string, unknown>): Promise<BillingUpdate | null>;
+  read(body: unknown, config: Record<string, unknown>, known: KnownSubscription): Promise<BillingUpdate | null>;
 }
 
 /**

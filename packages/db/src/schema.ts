@@ -18,6 +18,7 @@ import {
   uniqueIndex,
   index,
   date,
+  doublePrecision,
 } from "drizzle-orm/pg-core";
 
 // --- Auth Tables (NextAuth) ---
@@ -922,6 +923,30 @@ export const integrationWebhooks = pgTable(
   },
   (t) => ({
     integrationIdx: index("integration_webhooks_integration_id_idx").on(t.integrationId, t.id.desc()),
+  }),
+);
+
+/**
+ * What each subscription of a connected service was when Senlo last heard of
+ * it: Paddle's webhooks do not say what a change was from. No customer data.
+ */
+export const integrationSubscriptions = pgTable(
+  "integration_subscriptions",
+  {
+    integrationId: integer("integration_id")
+      .notNull()
+      .references(() => integrations.id, { onDelete: "cascade" }),
+    externalId: text("external_id").notNull(),
+    /** Its prices and quantities, to compare. */
+    items: text("items").notNull(),
+    plan: text("plan"),
+    amountMinor: doublePrecision("amount_minor"),
+    currency: text("currency").notNull(),
+    /** The service's time of the change, not ours. */
+    changedAt: timestamp("changed_at", { withTimezone: true }).notNull(),
+  },
+  (t) => ({
+    pk: primaryKey({ columns: [t.integrationId, t.externalId] }),
   }),
 );
 

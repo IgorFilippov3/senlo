@@ -79,7 +79,7 @@ function setup({
   });
   const adapter = createStripeAdapter({ fetch, now: () => NOW });
   const read = (type: string, object: unknown, previous_attributes?: Record<string, unknown>) =>
-    adapter.read({ id: "evt_1", type, data: { object, previous_attributes } }, CONFIG);
+    adapter.read({ id: "evt_1", type, data: { object, previous_attributes } }, CONFIG, async () => null);
   return { adapter, fetch, read };
 }
 
@@ -325,8 +325,8 @@ describe("Stripe's API", () => {
     expect(await error({ products: 403 })).toEqual(new IntegrationApiError("The Stripe API key is not allowed to read products."));
     expect(await error({ subscriptions: 500 })).toBeInstanceOf(IntegrationApiError);
     const offline = createStripeAdapter({ fetch: async () => { throw new TypeError("fetch failed"); } });
-    await expect(offline.read({ id: "evt_1", type: "invoice.paid", data: { object: invoice() } }, CONFIG)).rejects.toThrow("Stripe did not answer.");
-    await expect(offline.read({ id: "evt_1", type: "invoice.paid", data: { object: invoice() } }, {})).rejects.toBeInstanceOf(IntegrationApiError);
+    await expect(offline.read({ id: "evt_1", type: "invoice.paid", data: { object: invoice() } }, CONFIG, async () => null)).rejects.toThrow("Stripe did not answer.");
+    await expect(offline.read({ id: "evt_1", type: "invoice.paid", data: { object: invoice() } }, {}, async () => null)).rejects.toBeInstanceOf(IntegrationApiError);
   });
 
   it("gives up on a record Stripe does not have; a deleted customer has no email", async () => {

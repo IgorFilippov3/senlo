@@ -7,6 +7,7 @@ import type {
   EventDefinition,
   EventFieldType,
   Integration,
+  IntegrationSubscription,
   IntegrationWebhook,
   Campaign,
   CampaignEvent,
@@ -492,6 +493,9 @@ export interface IIntegrationRepository {
   ): Promise<IntegrationWebhook>;
   /** Newest first. */
   listWebhooks(integrationId: number, limit: number): Promise<IntegrationWebhook[]>;
+  findSubscription(integrationId: number, externalId: string): Promise<IntegrationSubscription | null>;
+  /** Remembers the subscription as it is now, unless a later state of it is known already. */
+  saveSubscription(integrationId: number, subscription: IntegrationSubscription): Promise<void>;
 }
 
 export interface IApiKeyRepository {

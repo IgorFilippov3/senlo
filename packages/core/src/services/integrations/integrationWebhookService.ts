@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { BillingAttributes, BillingEventType } from "../../billing-events";
-import type { Integration, IntegrationWebhook } from "../../domain";
+import type { Integration, IntegrationSubscription, IntegrationWebhook } from "../../domain";
 import { QuotaExceededError } from "../../errors";
 import { consoleLogger, logError, type Logger } from "../../logger";
 import type { ContactRepository, IContactEventRepository, IIntegrationRepository } from "../../ports";
@@ -15,7 +15,7 @@ import { contactForCustomer } from "./customerContact";
 import { IntegrationApiError, UnusableWebhookError, type IntegrationAdapter, type IntegrationWebhookResult } from "./types";
 
 export interface IntegrationWebhookRepositories {
-  integrations: Pick<IIntegrationRepository, "findById" | "update" | "recordWebhook">;
+  integrations: Pick<IIntegrationRepository, "findById" | "update" | "recordWebhook" | "findSubscription" | "saveSubscription">;
   contacts: Pick<ContactRepository, "findByEmailAnyCase" | "update" | "mergeAttributes">;
   contactEvents: Pick<IContactEventRepository, "findByIdempotencyKey">;
 }
@@ -77,7 +77,7 @@ export class IntegrationWebhookService {
     if (await this.repos.contactEvents.findByIdempotencyKey(projectId, idempotencyKey)) return { status: "duplicate" };
 
     try {
-      const update = await adapter.read(body, integration.config);
+      const update = await adapter.read(body, integration.config, (id) => this.repos.integrations.findSubscription(integration.id, id));
       const attributes = definedOnly(update?.attributes);
       if (!update || (!update.event && !attributes)) {
         await this.note(integration, webhook, { outcome: "ignored" });
@@ -98,15 +98,20 @@ export class IntegrationWebhookService {
             contactId: contact.id,
             name: update.event.name,
             payload: { ...update.event.payload },
-            idempotencyKey,
+            idempotencyKey: update.eventKey ? `${integration.provider}:${update.eventKey}` : idempotencyKey,
           });
-          if (duplicate) return { status: "duplicate" };
+          if (duplicate) {
+            await this.remember(integration, update.subscription);
+            return { status: "duplicate" };
+          }
         } catch (error) {
           // The event is stored; sending it again would not raise the plan's limit.
           if (!(error instanceof QuotaExceededError)) throw error;
           detail = error.message;
         }
       }
+      // After the event: until it is stored, a repeated webhook has to find the state before the change.
+      await this.remember(integration, update.subscription);
       await this.note(integration, webhook, { outcome: "processed", event: update.event?.name ?? null, detail });
       return { status: "processed" };
     } catch (error) {
@@ -132,6 +137,16 @@ export class IntegrationWebhookService {
       await this.registry.describeIntegrationEvents(projectId, [name]);
     } catch (error) {
       logError(this.logger, "Could not describe an integration event", error, { projectId, event: name });
+    }
+  }
+
+  /** The event is out by now, so a failure here is only logged. */
+  private async remember({ id }: Integration, subscription: IntegrationSubscription | undefined): Promise<void> {
+    if (!subscription) return;
+    try {
+      await this.repos.integrations.saveSubscription(id, subscription);
+    } catch (error) {
+      logError(this.logger, "Could not remember an integration's subscription", error, { integrationId: id });
     }
   }
 

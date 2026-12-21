@@ -4,8 +4,8 @@
 
 import { billingMoney, type BillingEvent, type BillingPayload } from "../../../billing-events";
 import { constantTimeEqual, hmacHex } from "../../../signing";
-import { IntegrationApiError, type BillingUpdate, type IntegrationAdapter } from "../types";
-import { stripeGet, stripeRequest, type FetchLike, type StripeGet } from "./stripeApi";
+import { IntegrationApiError, type BillingUpdate, type IntegrationFetch, type IntegrationAdapter } from "../types";
+import { stripeGet, stripeRequest, type StripeGet } from "./stripeApi";
 import { billingOf, cachedProductName, canceledBilling, isoDate, mainItem, sameItems, subscriptionPrice, type ProductName } from "./stripeBilling";
 import { stripeCustomers } from "./stripeImport";
 import { connectStripe, disconnectStripe, type StripeConfig } from "./stripeConnection";
@@ -36,7 +36,7 @@ const isHandled = (type: string): type is StripeEventType => (STRIPE_WEBHOOK_EVE
 export function createStripeAdapter({
   fetch: fetchImpl,
   now = () => Date.now(),
-}: { fetch?: FetchLike; now?: () => number } = {}): IntegrationAdapter {
+}: { fetch?: IntegrationFetch; now?: () => number } = {}): IntegrationAdapter {
   const requestWith = (apiKey: string) => stripeRequest(apiKey, fetchImpl);
 
   return {

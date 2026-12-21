@@ -167,3 +167,33 @@ describe("the webhook log", () => {
     expect((await integrations.listWebhooks(paddle.id, 10)).map((w) => w.externalId)).toEqual(["ntf_1"]);
   });
 });
+
+describe("remembered subscriptions", () => {
+  const at = (iso: string) => new Date(iso);
+  const PRO = { externalId: "sub_1", items: "pri_pro:1", plan: "Pro", amountMinor: 2900, currency: "USD", changedAt: at("2026-12-20T12:00:00Z") };
+
+  it("keeps the latest state, each integration its own", async () => {
+    const projectId = await seedProject();
+    const paddle = await connect(projectId, "paddle");
+    const stripe = await connect(projectId);
+    expect(await integrations.findSubscription(paddle.id, "sub_1")).toBeNull();
+
+    await integrations.saveSubscription(paddle.id, PRO);
+    expect(await integrations.findSubscription(paddle.id, "sub_1")).toEqual(PRO);
+    expect(await integrations.findSubscription(stripe.id, "sub_1")).toBeNull();
+
+    const team = { ...PRO, items: "pri_team:1", plan: null, amountMinor: null, changedAt: at("2026-12-21T12:00:00Z") };
+    await integrations.saveSubscription(paddle.id, team);
+    expect(await integrations.findSubscription(paddle.id, "sub_1")).toEqual(team);
+    // It was sent earlier and came later.
+    await integrations.saveSubscription(paddle.id, PRO);
+    expect(await integrations.findSubscription(paddle.id, "sub_1")).toEqual(team);
+  });
+
+  it("go with their integration", async () => {
+    const { id } = await connect(await seedProject(), "paddle");
+    await integrations.saveSubscription(id, PRO);
+    await integrations.delete(id);
+    expect(await db.select().from(schema.integrationSubscriptions)).toEqual([]);
+  });
+});

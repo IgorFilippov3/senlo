@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it, vi } from "vitest";
-import type { Contact, Integration } from "../domain";
+import type { Contact, Integration, IntegrationSubscription } from "../domain";
 import { QuotaExceededError } from "../errors";
 import type { Logger } from "../logger";
 import {
@@ -44,6 +44,8 @@ function setup({
     findById: vi.fn(async (id: number) => (id === stored.id ? stored : null)),
     update: vi.fn(async (_id: number, _data: Record<string, unknown>) => stored),
     recordWebhook: vi.fn(async (_data: Record<string, unknown>) => ({}) as never),
+    findSubscription: vi.fn(async (_id: number, _externalId: string) => null as IntegrationSubscription | null),
+    saveSubscription: vi.fn(async (_id: number, _subscription: IntegrationSubscription) => void order.push("remembered")),
   };
   const contacts = {
     findByEmailAnyCase: vi.fn(async () => contact as Contact | null),
@@ -230,6 +232,56 @@ describe("IntegrationWebhookService", () => {
       42,
       expect.objectContaining({ status: "error", lastError: "The Stripe API key is not allowed to read products." }),
     );
+  });
+
+  describe("a subscription to remember", () => {
+    const subscription: IntegrationSubscription = {
+      externalId: "sub_1",
+      items: "pri_1:1",
+      plan: "Pro",
+      amountMinor: 2900,
+      currency: "USD",
+      changedAt: new Date("2026-12-20T12:00:00Z"),
+    };
+    const update: BillingUpdate = { ...PAID, subscription, eventKey: "sub_1:after:x" };
+
+    it("is saved after the event, whose own key replaces the webhook's id", async () => {
+      const s = setup({ read: async () => update });
+      expect(await s.send()).toEqual({ status: "processed" });
+      expect(s.order).toEqual(["contact", "attributes", "described", "event", "remembered"]);
+      expect(s.integrations.saveSubscription).toHaveBeenCalledWith(42, subscription);
+      expect(s.automation.handleEvent).toHaveBeenCalledWith(expect.objectContaining({ idempotencyKey: "stripe:sub_1:after:x" }));
+    });
+
+    it("is saved without an event and for a second webhook of one change", async () => {
+      const quiet = setup({ read: async () => ({ ...update, event: null }) });
+      await quiet.send();
+      expect(quiet.integrations.saveSubscription).toHaveBeenCalled();
+
+      const second = setup({ read: async () => update, handleEvent: async () => ({ event: null, duplicate: true }) });
+      expect(await second.send()).toEqual({ status: "duplicate" });
+      expect(second.integrations.saveSubscription).toHaveBeenCalled();
+    });
+
+    it("is not saved while the event could not be stored: the retry has to see the change", async () => {
+      const s = setup({ read: async () => update, handleEvent: async () => { throw new Error("redis is down"); } });
+      await expect(s.send()).rejects.toThrow();
+      expect(s.integrations.saveSubscription).not.toHaveBeenCalled();
+    });
+
+    it("does not undo the event when it cannot be saved", async () => {
+      const s = setup({ read: async () => update });
+      s.integrations.saveSubscription.mockRejectedValueOnce(new Error("db down"));
+      expect(await s.send()).toEqual({ status: "processed" });
+    });
+  });
+
+  it("gives the adapter what is remembered of this integration", async () => {
+    const s = setup();
+    await s.send();
+    const [, , known] = s.adapter.read.mock.calls[0] as unknown as [unknown, unknown, (id: string) => Promise<unknown>];
+    await known("sub_1");
+    expect(s.integrations.findSubscription).toHaveBeenCalledWith(42, "sub_1");
   });
 
   it("a webhook that was processed stays so when the log cannot be written", async () => {

@@ -258,6 +258,23 @@ export interface IntegrationWebhook {
   receivedAt: Date;
 }
 
+/**
+ * What a service's subscription was when Senlo last heard of it, for a
+ * service whose webhooks do not say what changed. No customer data.
+ */
+export interface IntegrationSubscription {
+  /** The service's id of it (`sub_...`). */
+  externalId: string;
+  /** Its prices and quantities in one string, to compare. */
+  items: string;
+  plan: string | null;
+  /** Per billing period, in the currency's smallest unit. */
+  amountMinor: number | null;
+  currency: string;
+  /** When the service last changed it. */
+  changedAt: Date;
+}
+
 export interface Workflow {
   id: number;
   projectId: number;

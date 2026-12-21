@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { and, asc, desc, eq, lte } from "drizzle-orm";
+import { and, asc, desc, eq, lte, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import {
   INTEGRATION_WEBHOOKS_KEPT,
@@ -11,11 +11,12 @@ import {
   type IIntegrationRepository,
   type Integration,
   type IntegrationImport,
+  type IntegrationSubscription,
   type IntegrationWebhook,
   type SecretCipher,
 } from "@senlo/core";
 import * as schema from "../schema";
-import { integrations, integrationWebhooks } from "../schema";
+import { integrations, integrationSubscriptions, integrationWebhooks } from "../schema";
 
 /** The services connected to a project (`integrations`) and the log of their webhooks. */
 export class IntegrationRepository implements IIntegrationRepository {
@@ -135,6 +136,29 @@ export class IntegrationRepository implements IIntegrationRepository {
       .orderBy(desc(integrationWebhooks.id))
       .limit(limit);
     return rows.map((row) => this.toWebhook(row));
+  }
+
+  async findSubscription(integrationId: number, externalId: string): Promise<IntegrationSubscription | null> {
+    const [row] = await this.db
+      .select()
+      .from(integrationSubscriptions)
+      .where(and(eq(integrationSubscriptions.integrationId, integrationId), eq(integrationSubscriptions.externalId, externalId)));
+    if (!row) return null;
+    const { integrationId: _, ...subscription } = row;
+    return subscription;
+  }
+
+  async saveSubscription(integrationId: number, subscription: IntegrationSubscription): Promise<void> {
+    const { externalId, ...state } = subscription;
+    await this.db
+      .insert(integrationSubscriptions)
+      .values({ integrationId, externalId, ...state })
+      .onConflictDoUpdate({
+        target: [integrationSubscriptions.integrationId, integrationSubscriptions.externalId],
+        set: state,
+        // Webhooks come out of order: an older one does not undo a later one.
+        setWhere: sql`${integrationSubscriptions.changedAt} <= excluded.changed_at`,
+      });
   }
 }
 

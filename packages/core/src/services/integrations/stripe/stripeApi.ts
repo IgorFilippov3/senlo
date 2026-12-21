@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { IntegrationApiError, UnusableWebhookError } from "../types";
+import { IntegrationApiError, UnusableWebhookError, type IntegrationFetch } from "../types";
 
 /**
  * The version of every request and of the webhook endpoint Senlo creates:
@@ -13,8 +13,6 @@ export const STRIPE_API_VERSION = "2025-08-27.basil";
 
 /** Stripe gives a webhook some ten seconds; reading one takes up to three requests in a row. */
 const STRIPE_TIMEOUT_MS = 5000;
-
-export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
 export interface StripeResponse {
   status: number;
@@ -29,7 +27,7 @@ export type StripeRequest = (
   params?: ReadonlyArray<readonly [string, string]>,
 ) => Promise<StripeResponse | null>;
 
-export function stripeRequest(apiKey: string, fetchImpl: FetchLike = fetch): StripeRequest {
+export function stripeRequest(apiKey: string, fetchImpl: IntegrationFetch = fetch): StripeRequest {
   return async (method, path, params = []) => {
     const encoded = new URLSearchParams(params.map(([key, value]) => [key, value])).toString();
     const inBody = method === "POST";
