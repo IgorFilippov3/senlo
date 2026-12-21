@@ -22,10 +22,10 @@ const StripeInputSchema = z.object({
     .trim()
     .min(1, "Enter the API key")
     .max(255, "This is not a Stripe API key")
-    .refine((key) => !key.startsWith("pk_"), "This is a publishable key. Senlo needs a restricted key, it starts with rk_")
+    .refine((key) => !key.startsWith("pk_"), "This is a publishable key. Senlo needs a restricted or secret key: it starts with rk_ or sk_")
     .refine(
       (key) => /^(pk_|[rs]k_(test|live)_[A-Za-z0-9_]+$)/.test(key),
-      "This is not a Stripe API key. A restricted key starts with rk_live_ or rk_test_",
+      "This is not a Stripe API key. It starts with rk_live_ or sk_live_, or the same with test",
     ),
 });
 

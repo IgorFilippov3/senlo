@@ -114,7 +114,7 @@ export function EventDetailsDialog({ projectId, event, retentionDays, endpoint, 
         </section>
 
         {event.source === "integration" ? (
-          <p className="text-zinc-600">It comes from a connected service. There is nothing to send from your app.</p>
+          <p className="text-zinc-600">It comes from {renderLink(paths.integrations(projectId), "a connected service", link)}. There is nothing to send from your app.</p>
         ) : (
           <section className="space-y-3">
             <h3 className="font-semibold text-zinc-900">How to send it</h3>

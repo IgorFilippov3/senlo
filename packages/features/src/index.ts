@@ -10,6 +10,7 @@ export * from "./auth";
 export * from "./providers";
 export * from "./automations";
 export * from "./events";
+export * from "./integrations";
 export * from "./shared";
 export * from "./unsubscribe";
 export * from "./data";

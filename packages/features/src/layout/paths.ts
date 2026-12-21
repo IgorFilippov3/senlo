@@ -29,6 +29,8 @@ export interface SenloPaths {
   newAutomation(workspaceId: number): string;
   /** The events the workspace gets and what they mean. */
   events(workspaceId: number): string;
+  /** The services that send events by themselves (Stripe). */
+  integrations(workspaceId: number): string;
   audience(workspaceId: number): string;
   /** Workspace settings (name, providers). */
   settings(workspaceId: number): string;
@@ -60,6 +62,7 @@ export const defaultSenloPaths: SenloPaths = {
   automation: (id, workflowId) => `${ws(id)}/automations/${workflowId}`,
   newAutomation: (id) => `${ws(id)}/automations/new`,
   events: (id) => `${ws(id)}/events`,
+  integrations: (id) => `${ws(id)}/integrations`,
   audience: (id) => `${ws(id)}/audience`,
   settings: (id) => `${ws(id)}/settings/general`,
   apiKeys: (id) => `${ws(id)}/settings/keys`,

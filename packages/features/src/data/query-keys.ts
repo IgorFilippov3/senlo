@@ -46,6 +46,11 @@ export const queryKeys = {
     all: ["events"] as const,
     byProject: (projectId: number) => [...queryKeys.events.all, "project", projectId] as const,
   },
+  integrations: {
+    all: ["integrations"] as const,
+    byProject: (projectId: number) => [...queryKeys.integrations.all, "project", projectId] as const,
+    webhooks: (projectId: number, provider: string) => [...queryKeys.integrations.byProject(projectId), "webhooks", provider] as const,
+  },
   workflows: {
     all: ["workflows"] as const,
     lists: () => [...queryKeys.workflows.all, "list"] as const,

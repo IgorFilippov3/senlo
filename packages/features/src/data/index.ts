@@ -12,4 +12,5 @@ export * from "./api-keys";
 export * from "./suppressions";
 export * from "./dashboard";
 export * from "./events";
+export * from "./integrations";
 export * from "./workflows";

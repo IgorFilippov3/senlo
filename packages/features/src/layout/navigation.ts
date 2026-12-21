@@ -8,6 +8,7 @@ import {
   Globe,
   Key,
   LayoutDashboard,
+  Plug,
   Settings,
   Users,
   Zap,
@@ -66,6 +67,7 @@ export function workspaceNavItems(workspaceId: number, paths: SenloPaths = defau
     { href: paths.triggers(workspaceId), label: "Triggers", icon: Zap },
     { href: paths.automations(workspaceId), label: "Automations", icon: GitBranch },
     { href: paths.events(workspaceId), label: "Events", icon: Activity },
+    { href: paths.integrations(workspaceId), label: "Integrations", icon: Plug },
     { href: paths.audience(workspaceId), label: "Audience", icon: Users },
     {
       href: settings,
