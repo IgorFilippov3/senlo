@@ -1,4 +1,4 @@
 {
   "title": "Integrations",
-  "pages": ["stripe"]
+  "pages": ["stripe", "paddle"]
 }

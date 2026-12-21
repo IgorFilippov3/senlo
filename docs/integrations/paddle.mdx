@@ -1,0 +1,99 @@
+---
+title: Paddle
+description: Trials, payments, failed renewals and cancellations in Paddle Billing start your automations, with no code in your app.
+---
+
+```text
+Where:        Workspace → Integrations → Connect Paddle
+Key:          an API key (pdl_live_apikey_... or pdl_sdbx_apikey_...)
+Permissions:  Customers Read, Subscriptions Read, Notification settings Write
+Webhook:      a notification destination, created in your Paddle by Senlo
+```
+
+Connect Paddle Billing to a workspace, and what happens to your customers' subscriptions becomes [events](../concepts/events.mdx): a trial starts, a renewal is declined, a subscription is canceled. [Automations](../concepts/triggers-and-automations.mdx) start on them as on any event your app sends. Paddle Classic is not supported.
+
+For ready-made emails, see the guide [Billing emails for Paddle](../guides/paddle-billing-emails.mdx).
+
+## Connect
+
+1. In Paddle, open the [API keys](https://vendors.paddle.com/authentication-v2) (or those of the [sandbox](https://sandbox-vendors.paddle.com/authentication-v2)) and create a new key.
+2. Give it **Read** on Customers and Subscriptions, and **Write** on Notification settings. It needs nothing else.
+3. Choose when the key expires. Paddle suggests 90 days and allows a year at most.
+4. In Senlo, open your workspace's **Integrations**, click **Connect Paddle** and paste the key.
+
+Senlo checks the key, names any permission it lacks, and creates its own notification destination in your Paddle: an address at `.../api/integrations/paddle/<id>`. Paddle allows 10 active destinations per account, so one has to be free. The key is stored encrypted. With a sandbox key, the page marks the connection **Sandbox**.
+
+Keys created before May 2025 do not start with `pdl_` and are not accepted: create a new one.
+
+<Callout type="warn" title="The key expires">
+  Senlo asks Paddle for the customer's email with this key, so without a working key no events come. Put the date in your calendar and use **Replace key** on the Integrations page before it.
+</Callout>
+
+<Callout type="info" title="Self-hosted">
+  Paddle sends webhooks only to a public `https` address. Senlo gives Paddle your `APP_URL`, so it must be reachable from the internet; `localhost` will not work. For a local try, put a tunnel such as ngrok or cloudflared in front and set `APP_URL` to its address.
+</Callout>
+
+## Events
+
+| Event | When | On top of the common fields |
+| --- | --- | --- |
+| `trial_started` | A subscription starts with a trial. | `trial_ends_at` |
+| `subscription_started` | A subscription becomes active for the first time: bought at once, or after its trial. Not sent when a late payment comes or a pause ends. | |
+| `subscription_updated` | The plan, the price or the quantity changes. Renewals are not updates. | `previous_plan`, `previous_amount` |
+| `subscription_canceled` | A subscription ends. | `reason`: always `null`, Paddle does not send one, so a condition on it always takes the **no** branch |
+| `payment_succeeded` | A transaction is completed. One of 0, such as the start of a free trial, is not a payment. | |
+| `payment_failed` | A payment for a subscription is declined. A card declined at checkout is left out: the customer sees it there. | `update_url`: your payment page with this transaction, where the customer pays |
+| `refund_issued` | A refund is approved by Paddle, all of a payment or a part. | |
+
+The fields are the same as [Stripe's](./stripe.mdx#events), so an automation built on one works on the other:
+
+| Field | Example | |
+| --- | --- | --- |
+| `amount` | `29.5` | A number in the currency's main unit, for filters. Which amount depends on the event: the price, what was paid, what is due, what was refunded. |
+| `amount_formatted` | `$29.50` | The same, for emails: `{{event.amount_formatted}}`. |
+| `currency` | `USD` | The currency the customer pays in. |
+| `plan` | `Pro` | The product's name in Paddle. Empty for a payment without a subscription. |
+| `interval`, `interval_count` | `month`, `1` | The billing period: `month` and `3` is quarterly. |
+| `provider` | `paddle` | |
+
+A field Paddle does not say is `null`, never left out. The amounts of payments and refunds include tax; discounts are not taken off a subscription's price.
+
+### No `trial_ending`
+
+Paddle does not tell that a trial is about to end, so this event of Stripe's does not come. Start on `trial_started` instead and wait until 3 days before `trial_ends_at`, as the **Trial ending** template does. The wait uses the date the trial had when it started: if you extend a trial, the reminder still goes out by the old date.
+
+### `update_url`
+
+It is your account's default payment link with the transaction added, so that page has to load Paddle.js. Without a default payment link in Paddle, `update_url` may be `null`, and [a tag without a value](../concepts/merge-tags.mdx#missing-values) stays in the email as written. In that case, link to a billing page of your own.
+
+## Contacts
+
+Customers are matched to contacts by email, whatever its case. A customer whose email in Paddle differs from the one your app sends is two contacts.
+
+A contact created by Paddle does not start `contact_added` automations, so a customer of many years gets no welcome email. Each contact gets these attributes, from all of the customer's subscriptions:
+
+| Attribute | |
+| --- | --- |
+| `billing_plan` | The plan of their main subscription |
+| `billing_mrr` | Revenue per month, all subscriptions in the same currency together; `0` during a trial and after cancellation |
+| `billing_currency` | `USD` |
+| `billing_status` | `trialing`, `active`, `past_due`, `paused` or `canceled` |
+| `billing_customer_since` | When they became a Paddle customer |
+
+Your app's own attributes, such as `plan`, are left alone.
+
+### Import
+
+When Paddle is connected, Senlo also imports everyone who has or had a subscription as contacts with these attributes. Nobody gets an email and no automation starts. The **Customers** block on the Integrations page shows how far it got; **Import again** refreshes the attributes later. Paddle limits how fast customers can be read, so an account with many customers takes a while.
+
+## Check what came
+
+**Recent webhooks** on the Integrations page lists the last 20 webhooks from Paddle, the event each became and what went wrong. **Not needed** means that Senlo has no event for it. One change in Paddle often sends several webhooks, so some of them only update the contact.
+
+When a key stops working (expired, revoked, or a permission removed), the connection shows **Needs attention** with the reason. A live account sends the failed webhooks again for about two days, a sandbox only for a few minutes, so **Replace key** in time loses nothing.
+
+A plan limit on automation runs does not lose events either: the event is stored, and the log says that the automations did not start.
+
+## Disconnect
+
+**Disconnect** deletes the key and the notification destination in Paddle. Contacts, their attributes and your automations stay. If the key no longer works, Senlo cannot delete the destination: deactivate it in Paddle's list of notification destinations.

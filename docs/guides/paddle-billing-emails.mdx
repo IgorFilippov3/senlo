@@ -1,0 +1,121 @@
+---
+title: Billing emails for Paddle
+description: Failed payment, trial and win-back emails for Paddle Billing, from your own domain and without a webhook handler.
+---
+
+```text
+Paddle                       Senlo                          Customer
+renewal declined      →      payment_failed          →      "Your payment didn't go through"
+                             wait 3 days             →      "Reminder: update your card"
+customer pays         →      payment_succeeded       →      no more reminders
+```
+
+You connect Paddle once, and its events start your automations. There is no endpoint to write, no signature to check and no job queue for the reminders.
+
+You need a Senlo workspace that can send email and a Paddle Billing account. Try it in Paddle's sandbox first.
+
+## 1. Decide who sends what
+
+Paddle emails your customers too, and nobody should get two reminders about one card.
+
+| Email | Who sends it |
+| --- | --- |
+| Receipts and refunds | Paddle, as the merchant of record. Do not send your own. |
+| Failed payment | Paddle by default. To send yours, turn off the **emails** in **Paddle → Retain → Payment Recovery** and leave the **retries** on. |
+| Trial, welcome, win-back | You, with Senlo. |
+
+## 2. Connect Paddle
+
+1. Create an [API key in Paddle's sandbox](https://sandbox-vendors.paddle.com/authentication-v2) with **Read** on Customers and Subscriptions, and **Write** on Notification settings.
+2. In Senlo, open the workspace's **Integrations**, click **Connect Paddle** and paste it.
+
+Your existing customers come in as contacts, without an email to any of them. What each event carries is in the [Paddle reference](../integrations/paddle.mdx#events).
+
+## 3. Failed payment
+
+On **Automations**, click **Create Automation**, choose **Failed payment (dunning)** and then **Use template**. The draft starts on `payment_failed`, sends three emails on days 0, 3 and 7, and stops at `payment_succeeded`, whichever email the customer is waiting for.
+
+In **Settings → Entry**, set a cooldown of 30 days. Paddle retries the card for weeks, and a retry that is declined after the third email would otherwise start the reminders over.
+
+Fill in the emails:
+
+```text title="Day 0"
+Subject: Your {{event.plan}} payment didn't go through
+
+Hi,
+
+We couldn't charge {{event.amount_formatted}} for your {{event.plan}} plan. This is usually an expired card or a bank that wanted a confirmation.
+
+Your account works as before. Please update your card so it stays that way.
+
+Button: Update payment details → {{event.update_url}}
+
+If something is wrong with the charge, just reply.
+```
+
+```text title="Day 3"
+Subject: Reminder: update your card
+
+Hi,
+
+The payment of {{event.amount_formatted}} for your {{event.plan}} plan is still open. It takes a minute to fix.
+
+Button: Update payment details → {{event.update_url}}
+```
+
+```text title="Day 7"
+Subject: Your {{event.plan}} plan is about to stop
+
+Hi,
+
+We still couldn't collect {{event.amount_formatted}}. If the payment does not go through, your subscription will end and you will lose access to {{event.plan}}.
+
+Button: Keep my plan → {{event.update_url}}
+
+If you meant to leave, you don't have to do anything.
+```
+
+`update_url` opens your default payment link with the open transaction, so set that link in Paddle to a page that loads Paddle.js. Without one, link the button to a billing page of your own.
+
+What happens at the end is set in Paddle, under Payment Recovery: the subscription is canceled, paused or left past due. Make the last email say the same.
+
+## 4. Trial
+
+Create an automation from the **Trial ending** template. It starts on `trial_started`, waits until 3 days and then 1 day before `trial_ends_at`, and stops at `subscription_started`.
+
+```text title="3 days before"
+Subject: Your {{event.plan}} trial ends in 3 days
+
+Hi,
+
+Your trial of {{event.plan}} ends in 3 days. After that it is {{event.amount_formatted}} per {{event.interval}}, and nothing changes in your account.
+
+Not for you? Cancel before then and you won't be charged.
+```
+
+`trial_ends_at` is a date for the wait step, not for the text: in an email it would read `2026-12-24T09:00:00.000Z`.
+
+This is a lifecycle automation, so put `{{unsubscribe_url}}` in the footer of its emails.
+
+## 5. Win-back
+
+The **Win-back after cancel** template starts on `subscription_canceled`, waits a week and then picks the email by the reason. Paddle does not say why a customer left, so `reason` is always empty: delete the **Left because of the price?** condition and keep one email that asks.
+
+```text
+Subject: What made you leave?
+
+Hi,
+
+Your {{event.plan}} subscription has ended. Was it the price, a missing feature or something else? One line is enough, I read every reply.
+```
+
+A subscription that ended because the card kept failing sends the same event. If your dunning emails end with a goodbye already, add a condition to the win-back: the contact did not do `payment_failed` in the last 30 days. On senlo.io this reads the event history, which is kept for 7 days on Free, 30 on Pro and 90 on Team.
+
+## 6. Try it
+
+1. Go live with the automation, or use **Test run** in the editor to get its emails at once.
+2. Subscribe in the sandbox with the card `4000 0027 6000 3184`: the first payment passes, the next ones are declined.
+3. Move the subscription's next billing date to a few minutes from now and wait for the renewal.
+4. On **Integrations**, **Recent webhooks** shows `payment_failed`. In the automation, **Runs** shows the customer waiting for the second email.
+
+Then create a key in your live account and click **Replace key**. A workspace has one Paddle account: to keep the sandbox too, connect it to a second workspace.

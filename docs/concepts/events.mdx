@@ -10,7 +10,7 @@ curl -X POST https://senlo.io/api/events \
   -d '{ "event": "trial_extended", "email": "ada@example.com", "payload": { "days": 7 } }'
 ```
 
-An **event** is something a person did or that happened to them: a trial started, a payment failed, an order shipped. Your app sends it with [`POST /api/events`](../api/events.mdx), or a connected service such as [Stripe](../integrations/stripe.mdx) sends it by itself, and [automations](./triggers-and-automations.mdx) start, continue or end on it.
+An **event** is something a person did or that happened to them: a trial started, a payment failed, an order shipped. Your app sends it with [`POST /api/events`](../api/events.mdx), or a connected service such as [Stripe](../integrations/stripe.mdx) or [Paddle](../integrations/paddle.mdx) sends it by itself, and [automations](./triggers-and-automations.mdx) start, continue or end on it.
 
 The **Events** page of a workspace lists all of them: what each means, where it comes from, when the last one came, how many came in the last 7 and 30 days, and which automations use it. Filter the list by source, or search by name and description.
 
