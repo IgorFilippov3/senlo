@@ -4,9 +4,8 @@
 
 import type { Queue } from "bullmq";
 import { AccessGuard } from "../../access";
-import { BILLING_EVENT_TYPES } from "../../billing-events";
 import { auditActor, type Caller } from "../../caller";
-import type { Integration, IntegrationImport, IntegrationWebhook, PublicIntegration } from "../../domain";
+import type { Integration, IntegrationImport, IntegrationSubscription, IntegrationWebhook, PublicIntegration } from "../../domain";
 import { NotFoundError, QuotaExceededError, ValidationError } from "../../errors";
 import { ServiceHooks } from "../../hooks";
 import { consoleLogger, logError, type Logger } from "../../logger";
@@ -112,7 +111,7 @@ export class IntegrationService {
     // The webhook of the key before, which may be of another account.
     if (!created) await this.undo(adapter, integration, integration.config);
 
-    await this.describeEvents(projectId);
+    await this.describeEvents(projectId, adapter);
     await this.audit(caller, created ? "connected" : "reconnected", saved);
     if (adapter.customers && !saved.customerImport) {
       try {
@@ -174,10 +173,11 @@ export class IntegrationService {
     };
 
     try {
-      for await (const { customer, attributes } of adapter.customers(integration.config)) {
+      for await (const { customer, attributes, subscriptions = [] } of adapter.customers(integration.config)) {
         try {
           const contact = await contactForCustomer(this.repos.contacts, this.deps.audience, integration.projectId, customer);
           await this.repos.contacts.mergeAttributes(contact.id, { ...attributes });
+          await this.rememberNew(integrationId, subscriptions);
           contacts++;
         } catch (error) {
           if (!(error instanceof UnusableWebhookError)) throw error;
@@ -195,6 +195,14 @@ export class IntegrationService {
       } catch (writeError) {
         logError(this.logger, "Could not note a failed integration import", writeError, { integrationId });
       }
+    }
+  }
+
+  /** One that is known stays as it is: a change since then is for its own webhook to tell. */
+  private async rememberNew(integrationId: number, subscriptions: readonly IntegrationSubscription[]): Promise<void> {
+    for (const subscription of subscriptions) {
+      if (await this.repos.integrations.findSubscription(integrationId, subscription.externalId)) continue;
+      await this.repos.integrations.saveSubscription(integrationId, subscription);
     }
   }
 
@@ -245,9 +253,9 @@ export class IntegrationService {
   }
 
   /** All at once, so that an automation can be built before the first one comes. They are also described as they come. */
-  private async describeEvents(projectId: number): Promise<void> {
+  private async describeEvents(projectId: number, { events }: IntegrationAdapter): Promise<void> {
     try {
-      await this.deps.registry.describeIntegrationEvents(projectId, BILLING_EVENT_TYPES);
+      await this.deps.registry.describeIntegrationEvents(projectId, events);
     } catch (error) {
       logError(this.logger, "Could not describe integration events", error, { projectId });
     }

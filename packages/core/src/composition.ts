@@ -135,7 +135,7 @@ export interface Services {
   unsubscribe: UnsubscribeService;
   user: UserService;
   webhook: WebhookService;
-  /** The services a workspace connected (Stripe): connecting, their state, their latest webhooks. */
+  /** The services a workspace connected (Stripe, Paddle): connecting, their state, their latest webhooks. */
   integrations: IntegrationService;
   /** Webhooks of connected services (Stripe, Paddle), turned into events. */
   integrationWebhooks: IntegrationWebhookService;

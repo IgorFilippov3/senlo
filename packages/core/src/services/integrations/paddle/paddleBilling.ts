@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { billingMoney, monthlyAmount, type BillingAttributes, type BillingStatus } from "../../../billing-events";
+import type { IntegrationSubscription } from "../../../domain";
 import type { PaddleGet } from "./paddleApi";
 import type { PaddleCustomer, PaddleItem, PaddleSubscription } from "./types";
 
@@ -106,6 +107,16 @@ export function canceledBilling(customer: PaddleCustomer, subscription: PaddleSu
     billing_customer_since: isoDate(customer.created_at),
   };
 }
+
+/** What Senlo keeps of a subscription, to tell later what a change was from. */
+export const rememberedOf = (subscription: PaddleSubscription, amountMinor: number | null): IntegrationSubscription => ({
+  externalId: subscription.id,
+  items: itemsKey(subscription.items),
+  plan: planName(subscription.items),
+  amountMinor,
+  currency: subscription.currency_code,
+  changedAt: new Date(subscription.updated_at),
+});
 
 export function isoDate(value: string | null | undefined): string | null {
   const time = Date.parse(value ?? "");

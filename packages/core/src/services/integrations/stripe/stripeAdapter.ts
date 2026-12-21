@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { billingMoney, type BillingEvent, type BillingPayload } from "../../../billing-events";
+import { BILLING_EVENT_TYPES, billingMoney, type BillingEvent, type BillingPayload } from "../../../billing-events";
 import { constantTimeEqual, hmacHex } from "../../../signing";
 import { IntegrationApiError, type BillingUpdate, type IntegrationFetch, type IntegrationAdapter } from "../types";
 import { stripeGet, stripeRequest, type StripeGet } from "./stripeApi";
@@ -41,6 +41,7 @@ export function createStripeAdapter({
 
   return {
     provider,
+    events: BILLING_EVENT_TYPES,
 
     connect: async (input, webhookUrl) => ({ ...(await connectStripe(input, webhookUrl, STRIPE_WEBHOOK_EVENTS, requestWith)) }),
     disconnect: (config) => disconnectStripe(config, requestWith),

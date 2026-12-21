@@ -2,11 +2,11 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { billingMoney, type BillingEvent, type BillingPayload } from "../../../billing-events";
+import { BILLING_EVENT_TYPES, billingMoney, type BillingEvent, type BillingPayload } from "../../../billing-events";
 import type { IntegrationSubscription } from "../../../domain";
 import { constantTimeEqual, hmacHex } from "../../../signing";
 import { IntegrationApiError, type BillingUpdate, type IntegrationFetch, type IntegrationAdapter, type KnownSubscription } from "../types";
-import { paddleGet, type PaddleGet } from "./paddleApi";
+import { createPacer, isSandboxKey, PADDLE_LONG_TIMEOUT_MS, paddleGet, paddleRequest, type PaddleGet } from "./paddleApi";
 import {
   billingOf,
   cachedSubscriptionMinor,
@@ -15,16 +15,13 @@ import {
   itemsKey,
   LIVE_STATUSES,
   planName,
+  rememberedOf,
   trialEnd,
   type SubscriptionMinor,
 } from "./paddleBilling";
+import { connectPaddle, disconnectPaddle, type PaddleConfig } from "./paddleConnection";
+import { paddleCustomers } from "./paddleImport";
 import type { PaddleAdjustment, PaddleCustomer, PaddleEvent, PaddleSubscription, PaddleTransaction } from "./types";
-
-/** An integration's `config` for Paddle. */
-export interface PaddleConfig {
-  apiKey?: string;
-  webhookSecret?: string;
-}
 
 /**
  * What the notification destination subscribes to. `subscription.updated`
@@ -51,13 +48,33 @@ const provider = "paddle" as const;
 
 const isHandled = (type: string): type is PaddleEventType => (PADDLE_WEBHOOK_EVENTS as readonly string[]).includes(type);
 
-/** Paddle's webhooks. It cannot be connected yet, so it is not among `INTEGRATION_ADAPTERS`. */
 export function createPaddleAdapter({
   fetch: fetchImpl,
   now = () => Date.now(),
-}: { fetch?: IntegrationFetch; now?: () => number } = {}): Pick<IntegrationAdapter, "provider" | "verify" | "identify" | "read"> {
+  paced = createPacer(),
+}: { fetch?: IntegrationFetch; now?: () => number; paced?: ReturnType<typeof createPacer> } = {}): IntegrationAdapter {
+  const requestWith = (apiKey: string) => paddleRequest(apiKey, fetchImpl, PADDLE_LONG_TIMEOUT_MS);
+
   return {
     provider,
+    // Paddle does not tell that a trial is about to end. An automation can
+    // wait for the date in `trial_started`; asking Paddle for the trials
+    // every hour would use up the limit of requests all workspaces share.
+    events: BILLING_EVENT_TYPES.filter((name) => name !== "trial_ending"),
+
+    connect: async (input, webhookUrl) => ({ ...(await connectPaddle(input, webhookUrl, PADDLE_WEBHOOK_EVENTS, requestWith)) }),
+    disconnect: (config) => disconnectPaddle(config, requestWith),
+
+    /** `pdl_live_…wXyZ`: enough to find the key in Paddle's list. */
+    describe(config) {
+      const { apiKey } = config as PaddleConfig;
+      return {
+        keyHint: apiKey ? `${apiKey.slice(0, 9)}…${apiKey.slice(-4)}` : null,
+        testMode: !!apiKey && isSandboxKey(apiKey),
+      };
+    },
+
+    customers: (config) => paddleCustomers(paced(requestWith(keyOf(config)))),
 
     /** `Paddle-Signature: ts=<unix seconds>;h1=<hex>[;h1=<hex>]`: HMAC-SHA256 of `<ts>:<body>`; several while a secret is being replaced. */
     async verify({ rawBody, headers }, config) {
@@ -81,11 +98,15 @@ export function createPaddleAdapter({
     async read(body, config, known) {
       const event = body as PaddleEvent;
       if (!isHandled(event.event_type)) return null;
-      const { apiKey } = config as PaddleConfig;
-      if (!apiKey) throw new IntegrationApiError("There is no Paddle API key. Connect Paddle again.");
-      return new PaddleReader(paddleGet(apiKey, fetchImpl), known).read(event.event_type, event.data);
+      return new PaddleReader(paddleGet(paddleRequest(keyOf(config), fetchImpl)), known).read(event.event_type, event.data);
     },
   };
+}
+
+function keyOf(config: Record<string, unknown>): string {
+  const { apiKey } = config as PaddleConfig;
+  if (!apiKey) throw new IntegrationApiError("There is no Paddle API key. Connect Paddle again.");
+  return apiKey;
 }
 
 /** Reads one webhook: each price is asked for once. */
@@ -119,17 +140,9 @@ class PaddleReader {
       this.known(subscription.id),
       this.minorOf(subscription),
     ]);
-    const items = itemsKey(subscription.items);
     // Paddle no longer tells the price of an ended one.
-    const amountMinor = ownMinor ?? (before?.items === items ? before.amountMinor : null);
-    const now: IntegrationSubscription = {
-      externalId: subscription.id,
-      items,
-      plan: planName(subscription.items),
-      amountMinor,
-      currency: subscription.currency_code,
-      changedAt: new Date(subscription.updated_at),
-    };
+    const amountMinor = ownMinor ?? (before?.items === itemsKey(subscription.items) ? before.amountMinor : null);
+    const now = rememberedOf(subscription, amountMinor);
     const payload: BillingPayload = { ...billingMoney(amountMinor, subscription.currency_code), ...planOf(subscription), provider };
     return {
       customer: contactOf(customer),
@@ -236,3 +249,5 @@ const contactOf = (customer: PaddleCustomer): BillingUpdate["customer"] => ({
   email: customer.email ?? null,
   name: customer.name ?? null,
 });
+
+export const paddleAdapter = createPaddleAdapter();

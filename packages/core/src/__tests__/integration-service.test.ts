@@ -3,8 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it, vi } from "vitest";
-import { BILLING_EVENT_TYPES } from "../billing-events";
-import type { Contact, Integration, Project } from "../domain";
+import type { IntegrationSubscription, Contact, Integration, Project } from "../domain";
 import { FormValidationError, NotFoundError, QuotaExceededError, ValidationError } from "../errors";
 import { ServiceHooks } from "../hooks";
 import type { Logger } from "../logger";
@@ -50,12 +49,13 @@ function setup(rows: Integration[] = []) {
     }),
     delete: vi.fn(async (id: number) => stored.delete(id)),
     recordWebhook: vi.fn(),
-    findSubscription: vi.fn(async () => null),
-    saveSubscription: vi.fn(async () => {}),
+    findSubscription: vi.fn(async (_id: number, _externalId: string) => null as IntegrationSubscription | null),
+    saveSubscription: vi.fn(async (_id: number, _subscription: IntegrationSubscription) => {}),
     listWebhooks: vi.fn(async () => []),
   };
   const adapter = {
     provider: "stripe",
+    events: ["trial_started", "payment_failed"],
     connect: vi.fn(async (_input: unknown, _url: string): Promise<Record<string, unknown>> => ({ apiKey: "new-secret", endpointId: "we_new" })),
     disconnect: vi.fn(async (_config: Record<string, unknown>) => {}),
     describe: (config: Record<string, unknown>) => ({ keyHint: config.apiKey ? "…cret" : null, testMode: true }),
@@ -118,7 +118,7 @@ describe("IntegrationService", () => {
       expect.objectContaining({ jobId: expect.stringMatching(/^import-42-\d+$/) }),
     );
     // Ready for an automation before the first event comes.
-    expect(s.registry.describeIntegrationEvents).toHaveBeenCalledWith(1, BILLING_EVENT_TYPES);
+    expect(s.registry.describeIntegrationEvents).toHaveBeenCalledWith(1, ["trial_started", "payment_failed"]);
     expect(s.record).toHaveBeenCalledWith(
       expect.objectContaining({ action: "integration.connected", target: { type: "integration", id: 42, projectId: 1 }, details: { provider: "stripe" } }),
     );
@@ -235,6 +235,17 @@ describe("importing customers", () => {
     expect(s.contacts.mergeAttributes).toHaveBeenCalledWith(50, expect.objectContaining({ billing_plan: "Basic" }));
     expect(s.stored.get(42)!.customerImport).toMatchObject({ status: "done", contacts: 2, skipped: 1, error: null, finishedAt: expect.any(Date) });
     expect(s.record).toHaveBeenCalledWith(expect.objectContaining({ action: "integration.import_started" }));
+  });
+
+  it("remembers their subscriptions, but not over what a webhook has told", async () => {
+    const s = setup([stripe()]);
+    const subscription = (externalId: string): IntegrationSubscription => ({ externalId, items: "pri_1:1", plan: "Pro", amountMinor: 2900, currency: "USD", changedAt: AT });
+    s.adapter.customers.mockImplementation(async function* () {
+      yield { ...customer("a@x.co"), subscriptions: [subscription("sub_known"), subscription("sub_new")] };
+    });
+    s.integrations.findSubscription.mockImplementation(async (_id, id) => (id === "sub_known" ? subscription(id) : null));
+    await s.service.runImport(await running(s));
+    expect(s.integrations.saveSubscription.mock.calls).toEqual([[42, subscription("sub_new")]]);
   });
 
   it("says why it stopped when the service or the plan refused", async () => {

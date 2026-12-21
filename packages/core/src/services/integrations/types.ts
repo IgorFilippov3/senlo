@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { BillingAttributes, BillingEvent } from "../../billing-events";
+import type { BillingAttributes, BillingEvent, BillingEventType } from "../../billing-events";
 import type { IntegrationProvider, IntegrationSubscription, PublicIntegration } from "../../domain";
 
 /** `fetch` as the adapters use it; tests pass their own. */
@@ -35,6 +35,8 @@ export type KnownSubscription = (externalId: string) => Promise<IntegrationSubsc
 export interface ImportedCustomer {
   customer: BillingUpdate["customer"];
   attributes: BillingAttributes;
+  /** Those they have now, for a service that needs them remembered (`BillingUpdate.subscription`). */
+  subscriptions?: IntegrationSubscription[];
 }
 
 /**
@@ -43,6 +45,8 @@ export interface ImportedCustomer {
  */
 export interface IntegrationAdapter {
   readonly provider: IntegrationProvider;
+  /** The billing events this service can send. */
+  readonly events: readonly BillingEventType[];
   /**
    * Checks what the user entered and has the service call `webhookUrl`.
    * Resolves to the `config` to store. What the user can fix is a

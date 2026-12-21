@@ -14,16 +14,16 @@ import { FormErrorBanner } from "../shared/FormErrorBanner";
 import { LoadingState } from "../shared/Loading";
 import { timeAgo } from "../shared/timeAgo";
 import { useCurrentWorkspace } from "../workspaces/WorkspaceScope";
-import { ConnectStripeDialog } from "./ConnectStripeDialog";
+import { ConnectServiceDialog } from "./ConnectServiceDialog";
 import { RecentWebhooks } from "./RecentWebhooks";
+import { INTEGRATION_SERVICES, type IntegrationServiceInfo } from "./services";
 
 const LINK = "font-medium text-zinc-900 underline underline-offset-4";
 
-/** The services that send events to the workspace by themselves. Stripe is the one so far. */
+/** The services that send events to the workspace by themselves, each on a card of its own. */
 export function IntegrationsScreen() {
   const workspace = useCurrentWorkspace();
   const { data, isLoading, error } = useIntegrations(workspace.id);
-  const stripe = data?.find((i) => i.provider === "stripe");
 
   return (
     <div className="max-w-7xl mx-auto py-10 px-8 space-y-8">
@@ -36,7 +36,14 @@ export function IntegrationsScreen() {
       ) : isLoading ? (
         <LoadingState label="Loading integrations..." />
       ) : (
-        <StripeCard projectId={workspace.id} integration={stripe} />
+        INTEGRATION_SERVICES.map((service) => (
+          <ServiceCard
+            key={service.provider}
+            service={service}
+            projectId={workspace.id}
+            integration={data?.find((i) => i.provider === service.provider)}
+          />
+        ))
       )}
     </div>
   );
@@ -47,24 +54,31 @@ function StatusBadge({ integration }: { integration: PublicIntegration }) {
   return integration.status === "error" ? <Badge variant="error">Needs attention</Badge> : <Badge variant="success">Connected</Badge>;
 }
 
-function StripeCard({ projectId, integration }: { projectId: number; integration: PublicIntegration | undefined }) {
+interface ServiceProps<T> {
+  service: IntegrationServiceInfo;
+  projectId: number;
+  integration: T;
+}
+
+function ServiceCard({ service, projectId, integration }: ServiceProps<PublicIntegration | undefined>) {
+  const { provider, name } = service;
   const { paths, renderLink } = useSenloNavigation();
-  const disconnect = useDisconnectIntegration(projectId, "stripe");
+  const disconnect = useDisconnectIntegration(projectId, provider);
   const [open, setOpen] = useState<"connect" | "disconnect" | null>(null);
   const closeDisconnect = () => {
     if (disconnect.isError) disconnect.reset();
     setOpen(null);
   };
-  const leftInStripe = !integration && disconnect.data?.webhookRemoved === false;
+  const leftAtService = !integration && disconnect.data?.webhookRemoved === false;
 
   return (
     <Card className="space-y-6 border-zinc-200 p-6 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="max-w-2xl space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-lg font-semibold text-zinc-900">Stripe</h2>
+            <h2 className="text-lg font-semibold text-zinc-900">{name}</h2>
             {integration && <StatusBadge integration={integration} />}
-            {integration?.testMode && <Badge variant="outline">Test mode</Badge>}
+            {integration?.testMode && <Badge variant="outline">{service.testBadge}</Badge>}
           </div>
           <p className="text-sm text-zinc-600">
             Trials, payments, failed payments and cancellations start your automations. Each customer&apos;s plan, monthly revenue and status
@@ -82,14 +96,14 @@ function StripeCard({ projectId, integration }: { projectId: number; integration
               </Button>
             </>
           ) : (
-            <Button onClick={() => setOpen("connect")}>Connect Stripe</Button>
+            <Button onClick={() => setOpen("connect")}>Connect {name}</Button>
           )}
         </div>
       </div>
 
-      {leftInStripe && (
+      {leftAtService && (
         <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-          Stripe is disconnected, but Senlo could not delete its webhook in Stripe. Delete it there: Developers, then Webhooks.
+          {name} is disconnected, but Senlo could not delete its webhook in {name}. {service.removeWebhook}
         </p>
       )}
 
@@ -122,20 +136,22 @@ function StripeCard({ projectId, integration }: { projectId: number; integration
             See what each event means on the {renderLink(paths.events(projectId), "Events", LINK)} page, or{" "}
             {renderLink(paths.newAutomation(projectId), "create an automation", LINK)} on one of them.
           </p>
-          <CustomerImport projectId={projectId} integration={integration} />
+          <CustomerImport service={service} projectId={projectId} integration={integration} />
           <section className="space-y-3">
             <h3 className="text-sm font-semibold text-zinc-900">Recent webhooks</h3>
-            <RecentWebhooks projectId={projectId} provider="stripe" serviceName="Stripe" />
+            <RecentWebhooks projectId={projectId} provider={provider} serviceName={name} />
           </section>
         </>
       )}
 
-      {open === "connect" && <ConnectStripeDialog projectId={projectId} isReconnect={!!integration} onClose={() => setOpen(null)} />}
+      {open === "connect" && (
+        <ConnectServiceDialog service={service} projectId={projectId} isReconnect={!!integration} onClose={() => setOpen(null)} />
+      )}
       <ConfirmDialog
         isOpen={open === "disconnect"}
         onClose={closeDisconnect}
-        title="Disconnect Stripe?"
-        description="Senlo deletes the key and its webhook in Stripe. Contacts and automations stay, but Stripe's events no longer start them."
+        title={`Disconnect ${name}?`}
+        description={`Senlo deletes the key and its webhook in ${name}. Contacts and automations stay, but ${name}'s events no longer start them.`}
         confirmLabel="Disconnect"
         pendingLabel="Disconnecting..."
         isPending={disconnect.isPending}
@@ -148,15 +164,15 @@ function StripeCard({ projectId, integration }: { projectId: number; integration
 
 const plural = (n: number, one: string) => `${n.toLocaleString("en-US")} ${one}${n === 1 ? "" : "s"}`;
 
-/** The customers already in Stripe, brought in as contacts once, without emails or automations. */
-function CustomerImport({ projectId, integration }: { projectId: number; integration: PublicIntegration }) {
-  const start = useImportCustomers(projectId, "stripe");
+/** The customers already at the service, brought in as contacts once, without emails or automations. */
+function CustomerImport({ service: { provider, name }, projectId, integration }: ServiceProps<PublicIntegration>) {
+  const start = useImportCustomers(projectId, provider);
   const state = integration.customerImport;
   const usable = !integration.configUnreadable && integration.status !== "pending";
 
   let text: string;
-  if (!state) text = "Your Stripe customers are not in Senlo yet.";
-  else if (state.status === "running") text = `Importing your Stripe customers: ${plural(state.contacts, "contact")} so far.`;
+  if (!state) text = `Your ${name} customers are not in Senlo yet.`;
+  else if (state.status === "running") text = `Importing your ${name} customers: ${plural(state.contacts, "contact")} so far.`;
   else if (state.status === "done")
     text = `${plural(state.contacts, "customer")} imported ${timeAgo(state.finishedAt ?? state.startedAt)}${
       state.skipped ? `, ${plural(state.skipped, "customer")} without an email left out` : ""

@@ -70,6 +70,7 @@ function setup({
   };
   const adapter = {
     provider: "stripe",
+    events: ["payment_succeeded"],
     verify: vi.fn(({ headers }: { headers: Record<string, string> }, config: Record<string, unknown>) => headers.signature === config.secret),
     identify: (body: any) => (body?.id ? { id: body.id, type: body.type } : null),
     read: vi.fn(read),
