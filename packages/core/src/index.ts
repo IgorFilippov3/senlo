@@ -56,6 +56,7 @@ export * from "./workflow-sms";
 export * from "./workflow-ab";
 export * from "./workflow-export";
 export * from "./workflow-templates";
+export * from "./lifecycle-plan";
 export * from "./workflow-steps";
 export * from "./workflow-warnings";
 export * from "./workflow-connect";

@@ -20,6 +20,11 @@ describe("template gallery", () => {
     expect(findWorkflowTemplate("digest")).toBeUndefined();
   });
 
+  it("dunning does not start over when a late retry of the card is declined", () => {
+    const { settings } = findWorkflowTemplate("dunning")!.workflow;
+    expect(settings.entry).toEqual({ mode: "after_exit", cooldown: { duration: 28, unit: "days" } });
+  });
+
   it("one of them shows the Slack step: a team alert next to the customer's email", () => {
     const t = findWorkflowTemplate("upgrade-team-alert")!;
     const slack = t.workflow.nodes.find((n) => n.type === "send_slack")!;

@@ -35,7 +35,7 @@ Your existing customers come in as contacts, without an email to any of them. Wh
 
 On **Automations**, click **Create Automation**, choose **Failed payment (dunning)** and then **Use template**. The draft starts on `payment_failed`, sends three emails on days 0, 3 and 7, and stops at `payment_succeeded`, whichever email the customer is waiting for.
 
-In **Settings → Entry**, set a cooldown of 30 days. Paddle retries the card for weeks, and a retry that is declined after the third email would otherwise start the reminders over.
+Paddle retries the card for weeks. A retry that is declined after the third email does not start the reminders over: the template lets a customer in again only after 28 days (**Settings → Entry**).
 
 Fill in the emails:
 
