@@ -273,10 +273,22 @@ export class TemplateService {
     return this.repos.templates.findByProject(projectId);
   }
 
-  /** How the saved template looks, for a place that shows it without its editor (an automation's email step). */
-  async preview(caller: Caller, templateId: number): Promise<TemplatePreview> {
+  /**
+   * How the saved template looks, for a place that shows it without its editor
+   * (an automation's email step). With `sample`, the values of a send, it is
+   * the email one recipient gets; without, every part of it with its tags left in.
+   */
+  async preview(caller: Caller, templateId: number, sample?: Record<string, unknown>): Promise<TemplatePreview> {
     const { template, project } = await this.requireTemplate(caller, templateId, "read");
     const { name, subject } = template;
+    if (sample) {
+      const data = { ...previewData(sample, project), unsubscribeUrl: "#" };
+      const isEmpty = template.designJson ? template.designJson.rows.length === 0 : template.html.trim() === "";
+      const html = template.designJson
+        ? renderEmailDesign(template.designJson, { baseUrl: await resolveProjectBaseUrl(this.resolveBaseUrl, project.id), title: subject, data })
+        : sanitizeUrlsInHtml(replaceMergeTags(template.html, data));
+      return { name, subject: replaceMergeTags(subject, data, undefined, { escape: false }), html, isEmpty, hasConditions: false };
+    }
     if (!template.designJson) {
       return { name, subject, html: sanitizeUrlsInHtml(template.html), isEmpty: template.html.trim() === "", hasConditions: false };
     }
@@ -597,6 +609,23 @@ export class TemplateService {
       messageId: messageId ?? null,
       ...(sandbox ? { sandbox: { remaining: sandbox.remaining, next: SANDBOX_NEXT_STEP } } : {}),
     };
+  }
+
+  /**
+   * The saved template to the signed-in user's own address, and to nobody
+   * else, filled in with `sample`: "Send it to me" beside an email. The rules
+   * are `sendTest`'s.
+   */
+  async sendToMe(userId: string, templateId: number, sample?: Record<string, unknown>): Promise<{ to: string; viaSandbox: boolean }> {
+    const { template } = await this.requireTemplate(userId, templateId, "write");
+    const to = await this.access.userEmail(userId);
+    if (!to) throw new ValidationError("Your account has no email address to send the test to.");
+    const { sandbox } = await this.sendTest(userId, templateId, {
+      to,
+      ...(isHtmlTemplate(template) ? { html: template.html } : { design: template.designJson ?? EMPTY_EMAIL_DESIGN }),
+      data: sample,
+    });
+    return { to, viaSandbox: sandbox !== undefined };
   }
 
   /**

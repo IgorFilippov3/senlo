@@ -11,7 +11,7 @@ export const queryKeys = {
     all: ["templates"] as const,
     lists: () => [...queryKeys.templates.all, "list"] as const,
     byProject: (projectId: number) => [...queryKeys.templates.lists(), projectId] as const,
-    preview: (id: number) => [...queryKeys.templates.all, "preview", id] as const,
+    preview: (id: number, sample?: Record<string, unknown>) => [...queryKeys.templates.all, "preview", id, sample ?? null] as const,
   },
   campaigns: {
     all: ["campaigns"] as const,
@@ -55,6 +55,8 @@ export const queryKeys = {
     all: ["workflows"] as const,
     lists: () => [...queryKeys.workflows.all, "list"] as const,
     byProject: (projectId: number) => [...queryKeys.workflows.lists(), projectId] as const,
+    /** Under the lists: whatever adds, deletes or turns on an automation changes the plan too. */
+    lifecyclePlan: (projectId: number) => [...queryKeys.workflows.lists(), "lifecyclePlan", projectId] as const,
     stats: (id: number) => [...queryKeys.workflows.all, "stats", id] as const,
     runStats: (id: number) => [...queryKeys.workflows.all, "runStats", id] as const,
     report: (id: number, days: number, interval: string, channel: string | null) =>

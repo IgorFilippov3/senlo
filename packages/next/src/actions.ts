@@ -120,6 +120,10 @@ const form = <P extends unknown[], T>(fn: Run<P, T>) => ({
     withFormErrors(async () => fn(host.getServices(), await host.requireUserId(), ...args)),
 });
 
+/** Sample values as an object; whatever else a client sends is no sample. */
+const sampleOf = (value: unknown): Record<string, unknown> | undefined =>
+  value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+
 /**
  * Every server action behind `SenloActions` and the editor, as today's
  * self-hosted Server Actions ran them. A member added to `SenloActions`
@@ -143,8 +147,12 @@ const handlers: HandlerTable<SenloServerActions> = {
   "templates.list": read((s, userId, projectId: number) =>
     s.template.listProjectTemplates(userId, validateId(projectId, "projectId")),
   ),
-  "templates.preview": read((s, userId, templateId: number) =>
-    s.template.preview(userId, validateId(templateId, "templateId")),
+  "templates.preview": read((s, userId, templateId: number, sample?: unknown) =>
+    s.template.preview(userId, validateId(templateId, "templateId"), sampleOf(sample)),
+  ),
+  "templates.sendToMe": write(
+    (s, userId, templateId: number, sample?: unknown) => s.template.sendToMe(userId, validateId(templateId, "templateId"), sampleOf(sample)),
+    false,
   ),
   "templates.create": write((s, userId, projectId: number, values) =>
     s.template.create(userId, validateId(projectId, "projectId"), values),

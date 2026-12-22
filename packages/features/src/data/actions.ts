@@ -101,8 +101,10 @@ export interface SenloActions {
   };
   templates: {
     list(projectId: number): Promise<ActionResult<EmailTemplate[]>>;
-    /** How a saved template looks, merge tags left in. */
-    preview(templateId: number): Promise<ActionResult<TemplatePreview>>;
+    /** How a saved template looks: merge tags left in, or filled in with `sample`, a send's values. */
+    preview(templateId: number, sample?: Record<string, unknown>): Promise<ActionResult<TemplatePreview>>;
+    /** Sends the saved template to the signed-in user's own address, filled in with `sample`. */
+    sendToMe(templateId: number, sample?: Record<string, unknown>): Promise<ActionResult<{ to: string; viaSandbox: boolean }>>;
     create(projectId: number, values: CreateTemplateValues): Promise<ActionResult<EmailTemplate>>;
     delete(projectId: number, templateId: number): Promise<ActionResult<void>>;
     /** A Mandrill account's templates, read with its API key (never stored). */

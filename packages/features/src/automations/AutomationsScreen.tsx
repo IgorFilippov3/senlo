@@ -12,6 +12,7 @@ import { useCreateFromTemplate, useDeleteWorkflow, useProjectWorkflows } from ".
 import { useSenloNavigation } from "../layout/navigation-context";
 import { useCurrentWorkspace } from "../workspaces/WorkspaceScope";
 import { DeleteWorkflowDialog } from "./WorkflowDialogs";
+import { LifecyclePlan } from "../lifecycle-plan/LifecyclePlan";
 import { WorkflowList } from "./WorkflowList";
 import { ImportWorkflowDialog } from "./ImportWorkflowDialog";
 import { TemplateGallery, TemplatePreviewDialog } from "./TemplateGallery";
@@ -34,11 +35,11 @@ export function AutomationsScreen() {
 
   const busyId = (remove.isPending && remove.variables) || null;
 
-  const newAutomationLink = (label: string, icon?: boolean) =>
+  const newAutomationLink = (label: string) =>
     renderLink(
       paths.newAutomation(workspace.id),
       <Button>
-        {icon && <Plus className="w-4 h-4 mr-2" />}
+        <Plus className="w-4 h-4 mr-2" />
         {label}
       </Button>,
       "",
@@ -55,26 +56,33 @@ export function AutomationsScreen() {
               <Upload className="w-4 h-4 mr-2" />
               Import
             </Button>
-            {newAutomationLink("Create Automation", true)}
+            {newAutomationLink("Create Automation")}
           </div>
         }
       />
 
-      <WorkflowList
-        workflows={workflows}
-        isLoading={isLoading}
-        busyId={busyId}
-        onDelete={setToDelete}
-        renderLink={(workflow, children, className) =>
-          renderLink(paths.automation(workspace.id, workflow.id), children, className ?? "")
-        }
-        emptyAction={newAutomationLink("Create Automation")}
-      />
+      <LifecyclePlan projectId={workspace.id} />
+
+      {/* With none yet, the plan and the templates below say what to do. */}
+      {(isLoading || workflows.length > 0) && (
+        <section className="space-y-4">
+          <h2 className="text-lg font-semibold text-gray-900">All automations</h2>
+          <WorkflowList
+            workflows={workflows}
+            isLoading={isLoading}
+            busyId={busyId}
+            onDelete={setToDelete}
+            renderLink={(workflow, children, className) =>
+              renderLink(paths.automation(workspace.id, workflow.id), children, className ?? "")
+            }
+          />
+        </section>
+      )}
 
       {!isLoading && workflows.length === 0 && (
         <section className="space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold text-gray-900">Start from a template</h2>
+            <h2 className="text-lg font-semibold text-gray-900">Or start from a template</h2>
             {renderLink(paths.newAutomation(workspace.id), <span className="text-sm font-medium text-zinc-900 underline underline-offset-4">See all templates</span>, "")}
           </div>
           <TemplateGallery

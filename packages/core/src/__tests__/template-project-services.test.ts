@@ -179,6 +179,45 @@ describe("TemplateService", () => {
     await expect(service.preview("alice", 20)).rejects.toBeInstanceOf(NotFoundError);
   });
 
+  it("previews a template as one recipient sees it when given sample values", async () => {
+    const { service, templates } = templateFakes();
+    const block = (id: string, text: string, operator: string) => ({ id, type: "paragraph", data: { text }, condition: { variable: "event.amount", operator } });
+    templates.set(10, tpl(10, 1, {
+      subject: "{{event.plan}} & you",
+      designJson: {
+        ...EMPTY_EMAIL_DESIGN,
+        rows: [{ id: "r", type: "row", settings: {}, columns: [{ id: "c", width: 100, blocks: [block("a", "We charge {{event.amount}}", "is_set"), block("b", "No amount", "is_not_set")] }] }],
+      } as never,
+    }));
+    const known = await service.preview("alice", 10, { event: { plan: "Pro", amount: "$29" } });
+    expect(known).toMatchObject({ subject: "Pro & you", hasConditions: false, isEmpty: false });
+    expect(known.html).toContain("We charge $29");
+    expect(known.html).not.toContain("No amount");
+    const unknown = await service.preview("alice", 10, { event: { plan: "Pro", amount: null } });
+    expect(unknown.html).toContain("No amount");
+
+    templates.set(11, tpl(11, 1, { designJson: null, html: '<a href="{{event.url}}">{{event.plan}}</a>' }));
+    const coded = await service.preview("alice", 11, { event: { plan: "Pro", url: "javascript:alert(1)" } });
+    expect(coded.html).toBe('<a href="#">Pro</a>');
+    await expect(service.preview("alice", 20, {})).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("sends a saved template to the signed-in user's own address, and only there", async () => {
+    const { repos, mailer, templates } = templateFakes();
+    const users = { findById: async (id: string) => (id === "alice" ? ({ id, email: "Alice@x.io" } as never) : null) };
+    const settings = { appUrl: "https://app.test", defaultFromEmail: "hello@app.test" };
+    const service = new TemplateService(repos, () => mailer, settings, new AccessGuard(repos.projects, ownerAccessPolicy, users));
+    templates.set(10, tpl(10, 1, { subject: "Your {{event.plan}} plan", designJson: EMPTY_EMAIL_DESIGN }));
+
+    expect(await service.sendToMe("alice", 10, { event: { plan: "Pro" } })).toEqual({ to: "alice@x.io", viaSandbox: false });
+    expect((mailer.send.mock.calls[0] as any)[0]).toMatchObject({ to: "alice@x.io", subject: "[TEST] Your Pro plan" });
+
+    await expect(service.sendToMe("alice", 20)).rejects.toBeInstanceOf(NotFoundError);
+    const noUsers = new TemplateService(repos, () => mailer, settings);
+    await expect(noUsers.sendToMe("alice", 10)).rejects.toThrow(/no email address/);
+    expect(mailer.send).toHaveBeenCalledTimes(1);
+  });
+
   it("loads editor data with the trigger's variables as merge tags", async () => {
     const { service } = templateFakes();
     const data = await service.loadEditorData("alice", 10);

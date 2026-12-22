@@ -114,6 +114,7 @@ const dunning = findWorkflowTemplate("dunning")!;
 const TRIAL_ONBOARDING = "Welcomes a new trial, then offers help three days later. Stops when they subscribe.";
 const TRIAL_ENDING = "Reminds a customer three days and one day before the trial ends. Stops when they subscribe.";
 const NEW_CUSTOMER = "Thanks a customer when their subscription starts, once.";
+const FAILED_PAYMENT = "Reminds a customer three times in a week that the card needs an update. Stops when they pay.";
 const WIN_BACK = "Asks why, a week after a subscription ends. Skips those who left because a payment failed.";
 
 /** In the order a customer meets them. */
@@ -187,14 +188,14 @@ export const LIFECYCLE_PLAN: readonly LifecyclePlanItem[] = [
   {
     id: "dunning",
     name: "Failed payment",
-    summary: dunning.summary,
+    summary: FAILED_PAYMENT,
     why: "Cards expire and get replaced, and customers don't notice. Three reminders in the first week bring many of those payments back.",
     proof: {
       text: "The median company recovered 29.4% of the failed payments it emailed about. 89% of the recoveries that followed an email came from the ones on days 0, 3 and 7.",
       source: "Baremetrics, Q3 2026",
       url: "https://baremetrics.com/blog/subscription-payment-recovery-benchmarks",
     },
-    workflow: { ...dunning.workflow, name: "Failed payment" },
+    workflow: { ...dunning.workflow, name: "Failed payment", description: FAILED_PAYMENT },
   },
   {
     id: "win-back",
@@ -237,6 +238,24 @@ export const LIFECYCLE_PLAN: readonly LifecyclePlanItem[] = [
     ),
   },
 ];
+
+/**
+ * What a preview or a test of the plan's emails is filled in with. No
+ * `update_url`: the button then leads to the user's own billing page, the
+ * link they should check.
+ */
+export const LIFECYCLE_PLAN_SAMPLE: Record<string, unknown> = {
+  event: {
+    plan: "Pro",
+    amount: 29,
+    amount_formatted: "$29.00",
+    currency: "USD",
+    interval: "month",
+    interval_count: 1,
+    update_url: null,
+    reason: null,
+  },
+};
 
 /** The event that starts the item. */
 export function lifecyclePlanEvent(item: LifecyclePlanItem): string {

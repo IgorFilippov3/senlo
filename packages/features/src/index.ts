@@ -9,6 +9,7 @@ export * from "./workspaces";
 export * from "./auth";
 export * from "./providers";
 export * from "./automations";
+export * from "./lifecycle-plan";
 export * from "./events";
 export * from "./integrations";
 export * from "./shared";

@@ -14,3 +14,4 @@ export * from "./dashboard";
 export * from "./events";
 export * from "./integrations";
 export * from "./workflows";
+export * from "./lifecycle-plan";

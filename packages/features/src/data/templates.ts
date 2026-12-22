@@ -15,14 +15,28 @@ export function useProjectTemplates(projectId: number) {
   });
 }
 
-/** How a template looks. Read again when the user comes back to the tab: it is edited in another one. */
-export function useTemplatePreview(templateId: number) {
+/**
+ * How a template looks, or with `sample` how one recipient sees it. Read
+ * again when the user comes back to the tab: it is edited in another one.
+ */
+export function useTemplatePreview(templateId: number, sample?: Record<string, unknown>) {
   const actions = useSenloActions();
   return useQuery({
-    queryKey: queryKeys.templates.preview(templateId),
-    queryFn: async () => unwrap(await actions.templates.preview(templateId)),
+    queryKey: queryKeys.templates.preview(templateId, sample),
+    queryFn: async () => unwrap(await actions.templates.preview(templateId, sample)),
     enabled: !!templateId,
     refetchOnWindowFocus: "always",
+  });
+}
+
+/** Sends the saved template to the signed-in user's own address. */
+export function useSendTemplateToMe() {
+  const actions = useSenloActions();
+  return useMutation({
+    mutationFn: async ({ templateId, sample }: { templateId: number; sample?: Record<string, unknown> }) =>
+      unwrap(await actions.templates.sendToMe(templateId, sample)),
+    // An answer that never came may still be an email that did.
+    retry: false,
   });
 }
 

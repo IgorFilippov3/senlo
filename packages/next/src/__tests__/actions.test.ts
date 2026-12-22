@@ -39,6 +39,21 @@ const allNames = Object.entries(SENLO_ACTION_METHODS).flatMap(([group, methods])
 );
 
 describe("dispatchSenloAction", () => {
+  it("takes sample values for a template only as an object", async () => {
+    const template = { preview: vi.fn(async () => ({})), sendToMe: vi.fn(async () => ({ to: "u@x.io", viaSandbox: false })) };
+    const { host, onMutated } = fakeHost({ template });
+    const sample = { event: { plan: "Pro" } };
+    await dispatchSenloAction(host, "templates.preview", ["7", sample]);
+    expect(template.preview).toHaveBeenLastCalledWith("u1", 7, sample);
+    for (const other of [undefined, null, "x", ["x"]]) {
+      await dispatchSenloAction(host, "templates.preview", [7, other]);
+      expect(template.preview).toHaveBeenLastCalledWith("u1", 7, undefined);
+    }
+    expect(await dispatchSenloAction(host, "templates.sendToMe", ["7", sample])).toMatchObject({ success: true, data: { to: "u@x.io" } });
+    expect(template.sendToMe).toHaveBeenCalledWith("u1", 7, sample);
+    expect(onMutated).not.toHaveBeenCalled();
+  });
+
   it("adds the lifecycle plan as a form: the fields' errors stay, a success refreshes", async () => {
     const lifecyclePlan = {
       get: vi.fn(async () => ({ items: [], productName: "" })),
