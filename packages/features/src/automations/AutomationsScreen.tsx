@@ -11,8 +11,8 @@ import { Button, PageHeader } from "@senlo/ui";
 import { useCreateFromTemplate, useDeleteWorkflow, useProjectWorkflows } from "../data/workflows";
 import { useSenloNavigation } from "../layout/navigation-context";
 import { useCurrentWorkspace } from "../workspaces/WorkspaceScope";
+import { StarterAutomations } from "../lifecycle-plan/StarterAutomations";
 import { DeleteWorkflowDialog } from "./WorkflowDialogs";
-import { LifecyclePlan } from "../lifecycle-plan/LifecyclePlan";
 import { WorkflowList } from "./WorkflowList";
 import { ImportWorkflowDialog } from "./ImportWorkflowDialog";
 import { TemplateGallery, TemplatePreviewDialog } from "./TemplateGallery";
@@ -61,9 +61,9 @@ export function AutomationsScreen() {
         }
       />
 
-      <LifecyclePlan projectId={workspace.id} />
+      <StarterAutomations projectId={workspace.id} />
 
-      {/* With none yet, the plan and the templates below say what to do. */}
+      {/* With none yet, the starter automations and the templates below say what to do. */}
       {(isLoading || workflows.length > 0) && (
         <section className="space-y-4">
           <h2 className="text-lg font-semibold text-gray-900">All automations</h2>

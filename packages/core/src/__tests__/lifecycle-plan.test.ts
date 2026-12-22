@@ -99,6 +99,22 @@ describe("lifecycle plan", () => {
         }
       });
 
+      it("tells when each of its emails goes out", () => {
+        expect(item.emails.map((e) => e.ref)).toEqual(exportEmailRefs(item.workflow));
+        // The days as its steps wait them: the label and the automation must not drift apart.
+        let day = 0;
+        const days = item.workflow.nodes.flatMap((n) => {
+          if (n.type === "delay" && n.data.unit === "days") day += Number(n.data.duration);
+          return n.type === "action" ? [day] : [];
+        });
+        if (item.id !== "trial-ending") expect(item.emails.map((e) => e.when)).toEqual(days.map((d) => (d === 0 ? "Right away" : `Day ${d}`)));
+      });
+
+      it("asks for the billing page exactly when an email links to it", () => {
+        const links = lifecyclePlanEmails(item.id, { ...BRAND, billingUrl: "https://pay.example.org/card" });
+        expect(links.some((e) => JSON.stringify(e.design).includes("https://pay.example.org/card"))).toBe(item.usesBillingPage);
+      });
+
       it("names the source of its number", () => {
         if (item.proof) expect(item.proof.url).toMatch(/^https:\/\//);
         expect(item.why).not.toBe("");

@@ -193,6 +193,8 @@ export interface SenloActions {
     get(projectId: number): Promise<ActionResult<LifecyclePlanState>>;
     /** Adds the chosen ones as drafts with their emails; one that is there already is left alone. */
     install(projectId: number, values: LifecyclePlanValues): Promise<FormActionResult<{ added: LifecyclePlanItemId[] }>>;
+    /** Stops offering them on the workspace's pages, for everyone in it. */
+    hide(projectId: number): Promise<ActionResult<void>>;
   };
   workflows: {
     list(projectId: number): Promise<ActionResult<Workflow[]>>;

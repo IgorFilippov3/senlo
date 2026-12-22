@@ -27,7 +27,7 @@ export interface Project {
   updatedAt: Date;
 }
 
-/** A project's automation limits (`projects.automation_settings`). */
+/** What a project set about its automations (`projects.automation_settings`). */
 export interface ProjectAutomationSettings {
   /**
    * At most `emails` automation messages per contact in `days` days, emails
@@ -36,6 +36,8 @@ export interface ProjectAutomationSettings {
    * run goes on.
    */
   frequencyCap?: { emails: number; days: number };
+  /** The starter automations are not offered by themselves any more: something of them was added, or the user hid them. */
+  planHidden?: boolean;
 }
 
 export interface Contact {

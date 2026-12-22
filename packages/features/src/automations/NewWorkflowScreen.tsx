@@ -10,6 +10,7 @@ import { Button, Card, Input, PageHeader } from "@senlo/ui";
 import { Plus } from "lucide-react";
 import { useCreateFromTemplate, useCreateWorkflow } from "../data/workflows";
 import { useSenloNavigation } from "../layout/navigation-context";
+import { StarterAutomations } from "../lifecycle-plan/StarterAutomations";
 import { FormErrorBanner } from "../shared";
 import { useCurrentWorkspace } from "../workspaces/WorkspaceScope";
 import { TemplateGallery, TemplatePreviewDialog } from "./TemplateGallery";
@@ -65,6 +66,8 @@ export function NewWorkflowScreen() {
           <FormErrorBanner error={create.error?.message} />
         </div>
       </Card>
+
+      <StarterAutomations projectId={workspace.id} mode="catalog" onAdded={() => push(paths.automations(workspace.id))} />
 
       <section className="space-y-4">
         <h2 className="text-lg font-semibold text-gray-900">Templates</h2>

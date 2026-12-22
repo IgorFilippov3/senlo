@@ -56,7 +56,8 @@ describe("dispatchSenloAction", () => {
 
   it("adds the lifecycle plan as a form: the fields' errors stay, a success refreshes", async () => {
     const lifecyclePlan = {
-      get: vi.fn(async () => ({ items: [], productName: "" })),
+      get: vi.fn(async () => ({ items: [], hidden: false, productName: "" })),
+      hide: vi.fn(async () => {}),
       install: vi.fn(async (_userId: string, _projectId: number, values: { items: string[] }) => {
         if (values.items.length === 0) throw FormValidationError.field("items", "Choose at least one automation");
         return { added: values.items };
@@ -73,6 +74,8 @@ describe("dispatchSenloAction", () => {
     });
     expect(lifecyclePlan.install).toHaveBeenLastCalledWith("u1", 7, { items: ["dunning"] });
     expect(onMutated).toHaveBeenCalledWith("lifecyclePlan.install");
+    expect(await dispatchSenloAction(host, "lifecyclePlan.hide", ["7"])).toMatchObject({ success: true });
+    expect(lifecyclePlan.hide).toHaveBeenCalledWith("u1", 7);
   });
 
   it("has a handler for every SenloActions method, and each checks the session", async () => {

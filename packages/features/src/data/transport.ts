@@ -24,7 +24,7 @@ export const SENLO_ACTION_METHODS = {
   dashboard: ["get"],
   events: ["list", "suggestFields", "create", "update", "delete"],
   integrations: ["list", "connect", "disconnect", "import", "recentWebhooks"],
-  lifecyclePlan: ["get", "install"],
+  lifecyclePlan: ["get", "install", "hide"],
   workflows: ["list", "create", "saveGraph", "setStatus", "delete", "stats", "updateSettings", "runStats", "connect", "fieldSuggestions", "runs", "run", "cancelRun", "testRun", "contactRuns", "export", "import", "createFromTemplate", "report", "sent", "abTests", "selectAbWinner"],
 } as const satisfies { [G in keyof SenloActions]: readonly (keyof SenloActions[G])[] };
 

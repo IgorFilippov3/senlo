@@ -6,12 +6,14 @@
 
 import React, { useState } from "react";
 import type { Campaign } from "@senlo/core";
-import { Dialog } from "@senlo/ui";
+import { Button, Dialog } from "@senlo/ui";
 import { ArrowUpRight, Maximize2 } from "lucide-react";
 import { useEmailDefaults } from "../data/campaigns";
-import { useTemplatePreview } from "../data/templates";
+import { useSendTemplateToMe, useTemplatePreview } from "../data/templates";
 import { useSenloSendingMode } from "../data/sending-mode";
 import { useSenloNavigation } from "../layout/navigation-context";
+import { EmailFrame } from "../shared/EmailFrame";
+import { FormErrorBanner } from "../shared/FormErrorBanner";
 
 /** The width emails are drawn at, and how much the thumbnail shrinks it to fit the step's panel. */
 const EMAIL_WIDTH = 640;
@@ -19,23 +21,26 @@ const THUMBNAIL_SCALE = 0.4;
 const THUMBNAIL_HEIGHT = 220;
 
 /**
- * Links of a previewed email open nowhere: in a frame without permissions a
- * new tab is refused, where a plain link would load the site in the frame.
- */
-function inertLinks(html: string): string {
-  return html.replace(/<head[^>]*>/i, (head) => `${head}<base target="_blank">`);
-}
-
-/**
  * What an email step sends, in its panel: the email as it looks, its subject
  * and sender. "Edit email" leads to the template, since that is what people
  * come for; the trigger, which only adds the sender, is the second link. Both
  * open a new browser tab: leaving the page would lose unsaved steps.
  */
-export function StepEmail({ trigger, subject }: { trigger: Campaign; /** The step's own subject (an A/B variant's); wins over the template's. */ subject?: string }) {
+export function StepEmail({
+  trigger,
+  subject,
+  sample,
+}: {
+  trigger: Campaign;
+  /** The step's own subject (an A/B variant's); wins over the template's. */
+  subject?: string;
+  /** Values to show and test the email with, when the automation's event is one whose fields are known. */
+  sample?: Record<string, unknown>;
+}) {
   const { paths } = useSenloNavigation();
   const { customProviders } = useSenloSendingMode();
-  const { data: email, error, isLoading } = useTemplatePreview(trigger.templateId);
+  const { data: email, error, isLoading } = useTemplatePreview(trigger.templateId, sample);
+  const send = useSendTemplateToMe();
   const [isOpen, setIsOpen] = useState(false);
 
   const shownSubject = subject?.trim() || email?.subject;
@@ -131,16 +136,35 @@ export function StepEmail({ trigger, subject }: { trigger: Campaign; /** The ste
       {email && (
         <Dialog
           isOpen={isOpen}
-          onClose={() => setIsOpen(false)}
+          onClose={() => {
+            setIsOpen(false);
+            send.reset();
+          }}
           size="lg"
           title={shownSubject || email.name}
           description={
-            email.hasConditions
-              ? "Conditional parts are all shown here, and repeated rows once; a recipient gets only what matches them."
-              : undefined
+            sample
+              ? "As a customer sees it, with a sample plan and amount."
+              : email.hasConditions
+                ? "Conditional parts are all shown here, and repeated rows once; a recipient gets only what matches them."
+                : undefined
+          }
+          footer={
+            <Button variant="outline" onClick={() => send.mutate({ templateId: trigger.templateId, sample })} disabled={send.isPending}>
+              {send.isPending ? "Sending..." : "Send it to me"}
+            </Button>
           }
         >
-          <iframe title={`Email ${email.name}`} sandbox="" srcDoc={inertLinks(email.html)} className="h-[65vh] w-full rounded-lg border border-zinc-200 bg-white" />
+          <div className="space-y-3">
+            <FormErrorBanner error={send.error?.message} />
+            {send.data && (
+              <p className="text-sm text-emerald-700" role="status">
+                Sent to {send.data.to}
+                {send.data.viaSandbox ? " through the sandbox" : ""}. Check your inbox.
+              </p>
+            )}
+            <EmailFrame title={email.name} html={email.html} className="h-[50vh]" />
+          </div>
         </Dialog>
       )}
     </div>

@@ -5,7 +5,7 @@
 import { z } from "zod";
 import { AccessGuard } from "../access";
 import { auditActor, type Caller } from "../caller";
-import type { Workflow } from "../domain";
+import type { Project, Workflow } from "../domain";
 import { ServiceHooks } from "../hooks";
 import {
   LIFECYCLE_PLAN,
@@ -20,11 +20,8 @@ import {
 import { plainProductName } from "../lifecycle-plan-email";
 import type {
   ICampaignRepository,
-  IContactEventRepository,
   IEmailTemplateRepository,
-  IEventDefinitionRepository,
   IProjectRepository,
-  IWorkflowExecutionRepository,
   IWorkflowRepository,
 } from "../ports";
 import { renderEmailDesign } from "../renderer/renderEmailDesign";
@@ -67,19 +64,16 @@ export const InstallLifecyclePlanSchema = z.object({
 });
 
 export interface LifecyclePlanRepositories {
-  projects: Pick<IProjectRepository, "findById">;
+  projects: Pick<IProjectRepository, "findById" | "update">;
   workflows: Pick<IWorkflowRepository, "createPlanItem" | "findByProject" | "findStepsByProject">;
-  campaigns: Pick<ICampaignRepository, "create" | "findByProject">;
+  campaigns: Pick<ICampaignRepository, "create">;
   templates: Pick<IEmailTemplateRepository, "create" | "delete">;
-  executions: Pick<IWorkflowExecutionRepository, "getRunStats">;
-  contactEvents: Pick<IContactEventRepository, "eventStats">;
-  eventDefinitions: Pick<IEventDefinitionRepository, "findByProject">;
 }
 
 /**
- * The lifecycle plan of a workspace: which of its automations are there and
- * how they do, and adding the ones the user picks, as drafts with their
- * emails written. The one way the plan is added, from the app or by an agent.
+ * The lifecycle plan of a workspace ("Starter automations" in the app):
+ * which of its automations are there, and adding the ones the user picks, as
+ * drafts with their emails written. The one way the plan is added, from the app or by an agent.
  */
 export class LifecyclePlanService {
   private readonly access: AccessGuard;
@@ -95,53 +89,58 @@ export class LifecyclePlanService {
 
   async get(caller: Caller, projectId: number): Promise<LifecyclePlanState> {
     const project = await this.access.requireProject(caller, projectId, "read");
-    const events = [...new Set(LIFECYCLE_PLAN.map(lifecyclePlanEvent))];
-    const [workflows, steps, triggers, stats, definitions] = await Promise.all([
+    const [workflows, steps] = await Promise.all([
       this.repos.workflows.findByProject(projectId),
       this.repos.workflows.findStepsByProject(projectId),
-      this.repos.campaigns.findByProject(projectId),
-      this.repos.contactEvents.eventStats(projectId, { names: events, limit: events.length }),
-      this.repos.eventDefinitions.findByProject(projectId),
     ]);
     const added = new Map(workflows.flatMap((w) => (w.planItem ? [[w.planItem, w] as const] : [])));
     const planned = new Set([...added.values()].map((w) => w.id));
-    const triggerById = new Map(triggers.map((t) => [t.id, t]));
-    const inLog = new Map(stats.map((s) => [s.name, s.lastSeenAt]));
-    // The description keeps the date after the log has dropped the event.
-    const described = new Map(definitions.map((d) => [d.name, d.lastSeenAt]));
 
-    const items = await Promise.all(
-      LIFECYCLE_PLAN.map(async (item) => {
-        const event = lifecyclePlanEvent(item);
-        const workflow = added.get(item.id) ?? null;
-        const nodes = steps.find((s) => s.id === workflow?.id)?.draft.nodes ?? [];
-        return {
-          id: item.id,
-          workflow: workflow && brief(workflow),
-          emails: nodes.flatMap((node) => {
-            const trigger = node.type === "action" ? triggerById.get(Number(node.data.triggerId)) : undefined;
-            return trigger ? [{ name: trigger.name, triggerId: trigger.id, templateId: trigger.templateId }] : [];
-            // Steps come in no order of their own; the emails were made in the order they are sent.
-          }).sort((a, b) => a.triggerId - b.triggerId),
-          runs: workflow && (await this.repos.executions.getRunStats(workflow.id)),
-          event: { name: event, lastSeenAt: inLog.get(event) ?? described.get(event) ?? null },
-          similar: steps
-            .filter((s) => !planned.has(s.id) && s.draft.nodes.some((n) => n.type === "trigger" && n.data.event === event))
-            .map(brief),
-        };
-      }),
-    );
-    return { items, productName: project.name === EXAMPLE_WORKSPACE ? "" : project.name };
+    const items = LIFECYCLE_PLAN.map((item) => {
+      const event = lifecyclePlanEvent(item);
+      const workflow = added.get(item.id);
+      return {
+        id: item.id,
+        workflow: workflow ? brief(workflow) : null,
+        similar: steps
+          .filter((s) => !planned.has(s.id) && s.draft.nodes.some((n) => n.type === "trigger" && n.data.event === event))
+          .map(brief),
+      };
+    });
+    return {
+      items,
+      hidden: project.automationSettings?.planHidden === true,
+      productName: project.name === EXAMPLE_WORKSPACE ? "" : project.name,
+    };
+  }
+
+  /** "Hide": the plan is not offered to the workspace by itself any more. It can still be added. */
+  async hide(caller: Caller, projectId: number): Promise<void> {
+    if (!(await this.markHidden(await this.access.requireProject(caller, projectId, "write")))) return;
+    await this.hooks.audit({
+      actor: auditActor(caller),
+      action: "project.automation_settings_updated",
+      target: { type: "project", id: projectId, projectId },
+      details: { planHidden: true },
+    });
+  }
+
+  /** False when it was hidden already. */
+  private async markHidden({ id, automationSettings }: Project): Promise<boolean> {
+    if (automationSettings?.planHidden) return false;
+    await this.repos.projects.update(id, { automationSettings: { ...automationSettings, planHidden: true } });
+    return true;
   }
 
   /**
    * Adds the chosen items as drafts, in the plan's order. One the workspace
    * has already is left as it is, whatever was changed in it; one that was
    * deleted comes anew, with new emails. Each item is added whole or not at
-   * all, so after a failure the same call adds the rest.
+   * all, so after a failure the same call adds the rest. Once it is done, the
+   * plan is not offered by itself any more.
    */
   async install(caller: Caller, projectId: number, rawInput: unknown): Promise<{ added: LifecyclePlanItemId[] }> {
-    await this.access.requireProject(caller, projectId, "write");
+    const project = await this.access.requireProject(caller, projectId, "write");
     const { items, productName, appUrl, billingUrl } = parseInput(InstallLifecyclePlanSchema, rawInput);
     const present = new Set((await this.repos.workflows.findByProject(projectId)).map((w) => w.planItem));
     // The workspace's own sender. None before a domain is verified: the email then takes the domain's when it goes out.
@@ -153,6 +152,7 @@ export class LifecyclePlanService {
       const workflow = await this.add(caller, projectId, item, { productName, appUrl, billingUrl }, fromEmail || null);
       if (workflow) added.push(item.id);
     }
+    await this.markHidden(project);
     return { added };
   }
 

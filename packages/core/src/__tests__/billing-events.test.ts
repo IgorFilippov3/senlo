@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from "vitest";
-import { BILLING_EVENT_INFO, BILLING_EVENT_TYPES, billingMoney, monthlyAmount, type BillingEventType } from "../billing-events";
+import { BILLING_EVENT_INFO, BILLING_EVENT_TYPES, billingMoney, monthlyAmount, type BillingEventType, billingSample } from "../billing-events";
 import { CreateEventDefinitionSchema } from "../event-definition-schema";
 import { WORKFLOW_TEMPLATES } from "../workflow-templates";
 
@@ -81,5 +81,20 @@ describe("monthlyAmount", () => {
   it("rounds to what the currency has", () => {
     expect(monthlyAmount(10000, "JPY", "year")).toBe(833);
     expect(monthlyAmount(100, "KWD", "year")).toBe(8.333);
+  });
+});
+
+describe("billingSample", () => {
+  it("has a value or a null for every field of every billing event", () => {
+    for (const name of BILLING_EVENT_TYPES) {
+      const { event } = billingSample(name) as { event: Record<string, unknown> };
+      for (const { name: field } of BILLING_EVENT_INFO[name].fields) expect(event, `${name}.${field}`).toHaveProperty(field);
+    }
+    expect(billingSample("payment_failed")).toMatchObject({ event: { amount: 29, amount_formatted: "$29.00" } });
+  });
+
+  it("knows nothing of other events", () => {
+    expect(billingSample("signed_up")).toBeUndefined();
+    expect(billingSample(null)).toBeUndefined();
   });
 });

@@ -3,36 +3,29 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /**
- * Small things this browser remembers about a workspace's plan: whether its
- * card is folded, and the product's name and links, so adding the rest later
- * does not ask for them again. Only a convenience: storage may be blocked.
+ * The product's name and links as this browser last sent them, so adding
+ * more automations later does not ask again. Only a convenience: storage may
+ * be blocked.
  */
 
 import type { LifecyclePlanValues } from "@senlo/core";
 
 export type RememberedBrand = Pick<LifecyclePlanValues, "productName" | "appUrl" | "billingUrl">;
 
-const key = (what: "brand" | "folded", projectId: number) => `senlo_plan_${what}_${projectId}`;
+const key = (projectId: number) => `senlo_plan_brand_${projectId}`;
 
-function read<T>(name: string): T | null {
+export function readBrand(projectId: number): Partial<RememberedBrand> {
   try {
-    return JSON.parse(localStorage.getItem(name) ?? "null") as T | null;
+    return (JSON.parse(localStorage.getItem(key(projectId)) ?? "null") as Partial<RememberedBrand> | null) ?? {};
   } catch {
-    return null;
+    return {};
   }
 }
 
-function write(name: string, value: unknown) {
+export function rememberBrand(projectId: number, brand: Partial<RememberedBrand>) {
   try {
-    localStorage.setItem(name, JSON.stringify(value));
+    localStorage.setItem(key(projectId), JSON.stringify({ ...readBrand(projectId), ...brand }));
   } catch {
     // Storage blocked (private mode, disabled site data): nothing to remember.
   }
 }
-
-export const readBrand = (projectId: number) => read<Partial<RememberedBrand>>(key("brand", projectId)) ?? {};
-export const rememberBrand = (projectId: number, brand: RememberedBrand) => write(key("brand", projectId), brand);
-
-/** Null: the user never folded or unfolded it. */
-export const readFolded = (projectId: number) => read<boolean>(key("folded", projectId));
-export const rememberFolded = (projectId: number, folded: boolean) => write(key("folded", projectId), folded);

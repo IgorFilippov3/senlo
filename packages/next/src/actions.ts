@@ -273,6 +273,7 @@ const handlers: HandlerTable<SenloServerActions> = {
   "lifecyclePlan.install": form((s, userId, projectId: number, values: unknown) =>
     s.lifecyclePlan.install(userId, validateId(projectId, "projectId"), values),
   ),
+  "lifecyclePlan.hide": write((s, userId, projectId: number) => s.lifecyclePlan.hide(userId, validateId(projectId, "projectId")), false),
 
   "workflows.list": read((s, userId, projectId: number) => s.workflow.listForProject(userId, projectId)),
   "workflows.create": write((s, userId, projectId: number, name: string) =>

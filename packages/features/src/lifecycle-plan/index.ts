@@ -1,3 +1,3 @@
 export * from "./planText";
-export * from "./LifecyclePlanList";
-export * from "./LifecyclePlan";
+export * from "./StarterAutomationsList";
+export * from "./StarterAutomations";

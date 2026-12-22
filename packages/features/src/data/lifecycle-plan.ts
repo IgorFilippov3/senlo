@@ -10,14 +10,13 @@ import { useSenloActions } from "./provider";
 import { queryKeys } from "./query-keys";
 import { unwrap, unwrapForm } from "./result";
 
-/** The lifecycle plan and what the workspace has of it. Read again on every visit: its events come outside this page. */
+/** The starter automations and which of them the workspace has. */
 export function useLifecyclePlan(projectId: number) {
   const actions = useSenloActions();
   return useQuery({
     queryKey: queryKeys.workflows.lifecyclePlan(projectId),
     queryFn: async () => unwrap(await actions.lifecyclePlan.get(projectId)),
     enabled: !!projectId,
-    staleTime: 0,
   });
 }
 
@@ -33,5 +32,15 @@ export function useInstallLifecyclePlan(projectId: number) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.campaigns.all });
       return queryClient.invalidateQueries({ queryKey: queryKeys.workflows.lists() });
     },
+  });
+}
+
+/** Stops offering the starter automations by themselves. */
+export function useHideLifecyclePlan(projectId: number) {
+  const actions = useSenloActions();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => unwrap(await actions.lifecyclePlan.hide(projectId)),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.workflows.lifecyclePlan(projectId) }),
   });
 }

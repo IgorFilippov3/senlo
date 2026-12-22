@@ -147,9 +147,10 @@ export class ProjectService {
     projectId: number,
     rawInput: unknown,
   ): Promise<ProjectAutomationSettings> {
-    await this.access.requireProject(userId, projectId, "write");
+    const project = await this.access.requireProject(userId, projectId, "write");
     const input = parseInput(AutomationSettingsSchema, rawInput);
-    const settings: ProjectAutomationSettings = input.frequencyCap ? { frequencyCap: input.frequencyCap } : {};
+    const { frequencyCap: _before, ...others } = project.automationSettings ?? {};
+    const settings: ProjectAutomationSettings = { ...others, ...(input.frequencyCap ? { frequencyCap: input.frequencyCap } : {}) };
     const updated = await this.repos.projects.update(projectId, { automationSettings: settings });
     if (!updated) throw new NotFoundError("Workspace");
     await this.hooks.audit({

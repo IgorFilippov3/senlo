@@ -21,7 +21,7 @@
 
 import { letterDesign, plainProductName, type LetterContent, type LifecyclePlanBrand } from "./lifecycle-plan-email";
 import type { EmailDesignDocument } from "./emailDesign";
-import type { Workflow, WorkflowRunStats, WorkflowSettings } from "./domain";
+import type { Workflow, WorkflowSettings } from "./domain";
 import {
   WORKFLOW_EXPORT_FORMAT,
   WORKFLOW_EXPORT_VERSION,
@@ -53,6 +53,12 @@ export interface LifecyclePlanItem {
   why: string;
   /** Left out where no number with a source was found. */
   proof?: LifecyclePlanProof;
+  /** When its emails go out, in a word: "over 7 days". Empty for a single email that goes at once. */
+  timing: string;
+  /** Its emails by `emailRef`, one after another, not a choice, and when each is sent. */
+  emails: ReadonlyArray<{ ref: string; when: string }>;
+  /** An email of it links to the page where customers change their card. */
+  usesBillingPage: boolean;
   /** Its email steps name their emails by `emailRef`, the keys of `lifecyclePlanEmails`. */
   workflow: WorkflowExport;
 }
@@ -81,18 +87,14 @@ export interface LifecyclePlanItemState {
   id: LifecyclePlanItemId;
   /** The automation it was added as; null when it is not added, or was deleted since. */
   workflow: Pick<Workflow, "id" | "name" | "status"> | null;
-  /** The emails its saved draft sends, the oldest first: as added, in the order they go out. */
-  emails: Array<{ name: string; triggerId: number; templateId: number }>;
-  /** Runs so far; null when it is not added. */
-  runs: WorkflowRunStats | null;
-  /** The event that starts it, and when the last one came; null: never. */
-  event: { name: string; lastSeenAt: Date | null };
   /** Automations of the user's own that start on the same event: with this one on, a customer hears from both. */
   similar: Array<Pick<Workflow, "id" | "name" | "status">>;
 }
 
 export interface LifecyclePlanState {
   items: LifecyclePlanItemState[];
+  /** The workspace added something of it, or said no: it is not offered by itself any more. */
+  hidden: boolean;
   /** The product's name to start the form with; empty when there is nothing sure to suggest. */
   productName: string;
 }
@@ -126,9 +128,15 @@ export const LIFECYCLE_PLAN: readonly LifecyclePlanItem[] = [
     why: "Most people who start a trial look around once. A short welcome and an offer of help from a person bring some of them back while they still remember why they signed up.",
     proof: {
       text: "PostHog's onboarding emails from a team member's own address were opened by 68% and clicked by 16%.",
-      source: "PostHog, opens and clicks only, no control group",
+      source: "PostHog",
       url: "https://posthog.com/blog/how-we-built-email-onboarding",
     },
+    timing: "over 3 days",
+    emails: [
+      { ref: "Trial welcome", when: "Right away" },
+      { ref: "Trial check-in", when: "Day 3" },
+    ],
+    usesBillingPage: false,
     workflow: workflow(
       "Trial onboarding",
       TRIAL_ONBOARDING,
@@ -144,9 +152,15 @@ export const LIFECYCLE_PLAN: readonly LifecyclePlanItem[] = [
     why: "A trial that ends without a word is a lost customer or a surprise charge. Two reminders give people time to decide.",
     proof: {
       text: "Wistia got about 3.5 times the paid conversions after its trial emails were rewritten.",
-      source: "Copyhackers, 2017, sample size not published",
+      source: "Copyhackers, 2017",
       url: "https://copyhackers.com/2017/08/saas-onboarding-email",
     },
+    timing: "before the trial ends",
+    emails: [
+      { ref: "Trial ends soon", when: "3 days before the end" },
+      { ref: "Trial is about to end", when: "1 day before the end" },
+    ],
+    usesBillingPage: true,
     workflow: workflow(
       "Trial ending",
       TRIAL_ENDING,
@@ -177,6 +191,11 @@ export const LIFECYCLE_PLAN: readonly LifecyclePlanItem[] = [
     name: "New customer",
     summary: NEW_CUSTOMER,
     why: "The receipt comes from Stripe or Paddle. This one comes from you: it says thanks and tells the customer where to write when something is wrong.",
+    timing: "",
+    emails: [
+      { ref: "Thanks for subscribing", when: "Right away" },
+    ],
+    usesBillingPage: false,
     workflow: workflow(
       "New customer",
       NEW_CUSTOMER,
@@ -195,6 +214,13 @@ export const LIFECYCLE_PLAN: readonly LifecyclePlanItem[] = [
       source: "Baremetrics, Q3 2026",
       url: "https://baremetrics.com/blog/subscription-payment-recovery-benchmarks",
     },
+    timing: "over 7 days",
+    emails: [
+      { ref: "Your payment failed", when: "Right away" },
+      { ref: "Reminder: update your card", when: "Day 3" },
+      { ref: "Final notice before your plan is paused", when: "Day 7" },
+    ],
+    usesBillingPage: true,
     workflow: { ...dunning.workflow, name: "Failed payment", description: FAILED_PAYMENT },
   },
   {
@@ -204,9 +230,14 @@ export const LIFECYCLE_PLAN: readonly LifecyclePlanItem[] = [
     why: "A customer who left knows what is missing. One question gets you the reason, and sometimes the customer.",
     proof: {
       text: "With no win-back effort at all, 6% of an app's cancelled subscribers were back by the second month. Count your own against that.",
-      source: "RevenueCat, one consumer app, 2017",
+      source: "RevenueCat, 2017",
       url: "https://www.revenuecat.com/blog/growth/win-back-customers-how-to-guide",
     },
+    timing: "a week later",
+    emails: [
+      { ref: "Why did you leave?", when: "Day 7" },
+    ],
+    usesBillingPage: false,
     workflow: workflow(
       "Win-back",
       WIN_BACK,
@@ -238,24 +269,6 @@ export const LIFECYCLE_PLAN: readonly LifecyclePlanItem[] = [
     ),
   },
 ];
-
-/**
- * What a preview or a test of the plan's emails is filled in with. No
- * `update_url`: the button then leads to the user's own billing page, the
- * link they should check.
- */
-export const LIFECYCLE_PLAN_SAMPLE: Record<string, unknown> = {
-  event: {
-    plan: "Pro",
-    amount: 29,
-    amount_formatted: "$29.00",
-    currency: "USD",
-    interval: "month",
-    interval_count: 1,
-    update_url: null,
-    reason: null,
-  },
-};
 
 /** The event that starts the item. */
 export function lifecyclePlanEvent(item: LifecyclePlanItem): string {

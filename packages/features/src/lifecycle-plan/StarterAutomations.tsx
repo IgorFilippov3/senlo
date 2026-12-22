@@ -1,0 +1,108 @@
+// SPDX-FileCopyrightText: 2026 Igor Filippov <https://github.com/IgorFilippov3>
+//
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+"use client";
+
+import React, { useState } from "react";
+import { LIFECYCLE_PLAN, type LifecyclePlanItem, type LifecyclePlanItemId } from "@senlo/core";
+import { Button, Card } from "@senlo/ui";
+import { useHideLifecyclePlan, useLifecyclePlan } from "../data/lifecycle-plan";
+import { FormErrorBanner } from "../shared/FormErrorBanner";
+import { AddPlanDialog } from "./AddPlanDialog";
+import { PlanEmailDialog } from "./PlanEmailDialog";
+import { StarterAutomationsList } from "./StarterAutomationsList";
+
+export interface StarterAutomationsProps {
+  projectId: number;
+  /**
+   * `offer` (default): shown by itself until something of it is added or
+   * the user hides it. `catalog`: on a page the user opened to add an
+   * automation, always there, with what is left to add.
+   */
+  mode?: "offer" | "catalog";
+  /** After the drafts were added. */
+  onAdded?: () => void;
+}
+
+/**
+ * The lifecycle plan, picked from: ready-made automations for Stripe and
+ * Paddle with their emails to read. The chosen ones become drafts in the
+ * list of automations, and go live from their own pages. Shows nothing until it is
+ * loaded, or when it cannot be: the page around it works without it.
+ */
+export function StarterAutomations({ projectId, mode = "offer", onAdded }: StarterAutomationsProps) {
+  const { data: plan } = useLifecyclePlan(projectId);
+  const hide = useHideLifecyclePlan(projectId);
+  /** What the user unticked: everything is chosen to start with. */
+  const [left, setLeft] = useState<ReadonlySet<LifecyclePlanItemId>>(new Set());
+  const [adding, setAdding] = useState(false);
+  const [email, setEmail] = useState<{ item: LifecyclePlanItem; ref: string } | null>(null);
+
+  if (!plan) return null;
+  const offered = LIFECYCLE_PLAN.flatMap((item) => {
+    const state = plan.items.find((i) => i.id === item.id);
+    return state && !state.workflow ? [{ item, similar: state.similar }] : [];
+  });
+  // An open dialog stays: it may be telling that a part of it failed.
+  if (!adding && (offered.length === 0 || (mode === "offer" && plan.hidden))) return null;
+
+  const chosen = offered.map((o) => o.item).filter((item) => !left.has(item.id));
+  const toggle = (id: LifecyclePlanItemId) =>
+    setLeft((ids) => {
+      const next = new Set(ids);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+
+  return (
+    <Card className="overflow-hidden border-zinc-200 shadow-sm">
+      <div className="flex flex-wrap items-start justify-between gap-4 px-6 py-5">
+        <div className="max-w-2xl space-y-1">
+          <h2 className="text-lg font-semibold text-zinc-900">Starter automations</h2>
+          <p className="text-sm text-zinc-600">
+            What a subscription product needs first, with the emails already written. They run by themselves when something happens in Stripe
+            or Paddle. Add them as drafts, then open each one and go live when you are ready.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {mode === "offer" && (
+            <Button variant="ghost" onClick={() => hide.mutate()} disabled={hide.isPending} title="You will find them under Create Automation">
+              Hide
+            </Button>
+          )}
+          <Button onClick={() => setAdding(true)} disabled={chosen.length === 0}>
+            {chosen.length === 0 ? "Add drafts" : `Add ${chosen.length} ${chosen.length === 1 ? "draft" : "drafts"}`}
+          </Button>
+        </div>
+      </div>
+      {hide.error && (
+        <div className="px-6 pb-4">
+          <FormErrorBanner error={hide.error.message} />
+        </div>
+      )}
+
+      <StarterAutomationsList
+        offered={offered}
+        chosen={new Set(chosen.map((item) => item.id))}
+        onToggle={toggle}
+        onToggleAll={() => setLeft(chosen.length === offered.length ? new Set(offered.map((o) => o.item.id)) : new Set())}
+        onOpenEmail={(item, ref) => setEmail({ item, ref })}
+      />
+
+      {adding && (
+        <AddPlanDialog
+          projectId={projectId}
+          items={chosen}
+          productName={plan.productName}
+          onClose={() => setAdding(false)}
+          onAdded={() => {
+            setAdding(false);
+            onAdded?.();
+          }}
+        />
+      )}
+      {email && <PlanEmailDialog item={email.item} emailRef={email.ref} productName={plan.productName} onClose={() => setEmail(null)} />}
+    </Card>
+  );
+}

@@ -32,6 +32,16 @@ describe("workspace automation settings", () => {
     expect(await service.updateAutomationSettings("alice", 1, { frequencyCap: null })).toEqual({});
   });
 
+  it("leaves the other settings alone", async () => {
+    const { service, rows } = setup();
+    rows.set(1, { ...rows.get(1)!, automationSettings: { planHidden: true, frequencyCap: { emails: 1, days: 1 } } });
+    expect(await service.updateAutomationSettings("alice", 1, { frequencyCap: { emails: 3, days: 7 } })).toEqual({
+      planHidden: true,
+      frequencyCap: { emails: 3, days: 7 },
+    });
+    expect(await service.updateAutomationSettings("alice", 1, { frequencyCap: null })).toEqual({ planHidden: true });
+  });
+
   it("refuses bad values and other users' workspaces", async () => {
     const { service, projects } = setup();
     await expect(service.updateAutomationSettings("alice", 1, { frequencyCap: { emails: 0, days: 7 } })).rejects.toBeInstanceOf(

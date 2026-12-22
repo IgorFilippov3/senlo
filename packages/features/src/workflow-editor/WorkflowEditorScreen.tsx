@@ -6,7 +6,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import type { Workflow, WorkflowEdge, WorkflowNode, WorkflowReportPeriod, WorkflowSettings } from "@senlo/core";
-import { MESSAGE_STEP_CHANNELS, automationEvents, validateWorkflowGraph } from "@senlo/core";
+import { MESSAGE_STEP_CHANNELS, automationEvents, billingSample, validateWorkflowGraph } from "@senlo/core";
 import { AutomationBuilder, WorkflowSettingsForm, abTestToEmail, useAutomationStore, type BuilderEvent } from "@senlo/automation-builder";
 import { Button, Dialog } from "@senlo/ui";
 import { WorkflowEditorShell } from "../automations/WorkflowEditorShell";
@@ -190,6 +190,7 @@ export function WorkflowEditorScreen({
   // Payload keys follow the event the trigger listens for, as it is on screen.
   const triggerEvent = (nodes.find((n) => n.type === "trigger")?.data as { event?: unknown } | undefined)?.event;
   const triggerEventName = typeof triggerEvent === "string" && triggerEvent !== "" ? triggerEvent : null;
+  const sample = useMemo(() => billingSample(triggerEventName), [triggerEventName]);
   const { data: triggerFields } = useFieldSuggestions(workflow.projectId, triggerEventName);
   const fieldSuggestions = useMemo(() => {
     const described = registry?.events.find((e) => e.name === triggerEventName)?.fields ?? [];
@@ -468,7 +469,7 @@ export function WorkflowEditorScreen({
           renderEmail={(triggerId, subject) => {
             const trigger = triggers.find((t) => t.id === triggerId);
             // Keyed: the open preview belongs to one email, not to the panel.
-            return trigger ? <StepEmail key={trigger.id} trigger={trigger} subject={subject} /> : null;
+            return trigger ? <StepEmail key={trigger.id} trigger={trigger} subject={subject} sample={sample} /> : null;
           }}
         />
       )}

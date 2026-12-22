@@ -153,6 +153,30 @@ export const BILLING_EVENT_INFO = Object.fromEntries(
 ) as Record<BillingEventType, { description: string; fields: EventField[] }>;
 
 /**
+ * Values to show an email with when a billing event sends it: a preview, a
+ * test. Undefined for any other event, whose fields only the user knows. No
+ * `update_url`, as Paddle may leave it out: what the email does then is what
+ * is worth seeing.
+ */
+export function billingSample(eventName: string | null | undefined): Record<string, unknown> | undefined {
+  if (!(BILLING_EVENT_TYPES as readonly string[]).includes(eventName ?? "")) return undefined;
+  return {
+    event: {
+      ...billingMoney(2900, "USD"),
+      plan: "Pro",
+      interval: "month",
+      interval_count: 1,
+      provider: "stripe",
+      trial_ends_at: "2027-01-15T09:00:00.000Z",
+      previous_plan: "Starter",
+      previous_amount: 19,
+      update_url: null,
+      reason: null,
+    },
+  };
+}
+
+/**
  * Currencies whose amounts have other than two decimals in the APIs of Stripe
  * and Paddle. Not ISO 4217: Stripe takes ISK and UGX with two decimals.
  */

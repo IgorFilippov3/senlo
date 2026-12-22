@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Campaign, Project, Workflow, WorkflowNode, WorkflowRunStats } from "../domain";
+import type { Campaign, Project, Workflow, WorkflowNode } from "../domain";
 import type { CreateEmailTemplateInput, EmailTemplate } from "../emailTemplate";
 import { FormValidationError, NotFoundError } from "../errors";
 import { ServiceHooks, type AuditEntry } from "../hooks";
@@ -7,10 +7,13 @@ import { LIFECYCLE_PLAN_ITEM_IDS, type LifecyclePlanItemId } from "../lifecycle-
 import { LifecyclePlanService, type LifecyclePlanRepositories } from "../services/lifecyclePlanService";
 
 const VALUES = { items: [...LIFECYCLE_PLAN_ITEM_IDS], productName: "Notes", appUrl: "app.notes.com", billingUrl: "" };
-const RUNS: WorkflowRunStats = { started: 4, running: 1, completed: 1, goal: 2, failed: 0, cancelled: 0 };
 
 /** In-memory repositories; deleting a template takes its triggers along, as the database does. */
 function setup(projectName = "Workspace") {
+  const projects = new Map<number, Project>([
+    [1, { id: 1, userId: "alice", name: projectName, automationSettings: { frequencyCap: { emails: 3, days: 7 } } } as Project],
+    [2, { id: 2, userId: "bob", name: "Bob's" } as Project],
+  ]);
   const templates = new Map<number, EmailTemplate>();
   const triggers = new Map<number, Campaign>();
   const workflows = new Map<number, Workflow>();
@@ -28,7 +31,12 @@ function setup(projectName = "Workspace") {
   });
   const repos: LifecyclePlanRepositories = {
     projects: {
-      findById: async (projectId) => (projectId === 1 ? ({ id: 1, userId: "alice", name: projectName } as Project) : projectId === 2 ? ({ id: 2, userId: "bob" } as Project) : null),
+      findById: async (projectId) => projects.get(projectId) ?? null,
+      update: async (projectId, data) => {
+        const updated = { ...projects.get(projectId)!, ...data } as Project;
+        projects.set(projectId, updated);
+        return updated;
+      },
     },
     workflows: {
       createPlanItem,
@@ -44,7 +52,6 @@ function setup(projectName = "Workspace") {
         triggers.set(trigger.id, trigger);
         return trigger;
       },
-      findByProject: async (projectId) => [...triggers.values()].filter((t) => t.projectId === projectId),
     },
     templates: {
       create: async (data: CreateEmailTemplateInput) => {
@@ -57,16 +64,6 @@ function setup(projectName = "Workspace") {
         for (const t of triggers.values()) if (t.templateId === templateId) triggers.delete(t.id);
       },
     },
-    executions: { getRunStats: async () => RUNS },
-    contactEvents: {
-      eventStats: async (_projectId, { names }) =>
-        names?.includes("payment_failed") ? [{ name: "payment_failed", count: 1, lastSeenAt: new Date("2026-12-20T00:00:00Z") }] : [],
-    },
-    eventDefinitions: {
-      findByProject: async () => [
-        { id: 1, projectId: 1, name: "trial_started", source: "integration", description: null, fields: [], lastSeenAt: new Date("2026-12-01T00:00:00Z"), createdAt: new Date() },
-      ],
-    },
   };
   const emailDefaults = vi.fn(async () => ({ fromName: "", fromEmail: "hello@notes.com", domains: ["notes.com"], defaultSender: "hello@notes.com" }));
   const service = new LifecyclePlanService(repos, { emailDefaults }, undefined, new ServiceHooks({ audit: { record: async (e) => void audit.push(e) } }));
@@ -78,7 +75,7 @@ function setup(projectName = "Workspace") {
     return workflow;
   };
   const planItems = () => [...workflows.values()].map((w) => w.planItem);
-  return { service, templates, triggers, workflows, nodes, audit, createPlanItem, emailDefaults, own, planItems };
+  return { service, projects, templates, triggers, workflows, nodes, audit, createPlanItem, emailDefaults, own, planItems };
 }
 
 const fieldsOf = async (promise: Promise<unknown>) => {
@@ -191,30 +188,45 @@ describe("LifecyclePlanService.get", () => {
   const itemOf = async (service: LifecyclePlanService, id: LifecyclePlanItemId) =>
     (await service.get("alice", 1)).items.find((i) => i.id === id)!;
 
-  it("lists all items, those not added too, with when their event last came", async () => {
+  it("lists all items, those not added too", async () => {
     const { service } = setup();
-    const { items, productName } = await service.get("alice", 1);
-    expect(items.map((i) => i.id)).toEqual([...LIFECYCLE_PLAN_ITEM_IDS]);
-    expect(items.every((i) => i.workflow === null && i.runs === null && i.emails.length === 0)).toBe(true);
-    expect(productName).toBe("Workspace");
-    const event = Object.fromEntries(items.map((i) => [i.id, i.event]));
-    // From the log; from the description after the log dropped it; never.
-    expect(event["dunning"]).toEqual({ name: "payment_failed", lastSeenAt: new Date("2026-12-20T00:00:00Z") });
-    expect(event["trial-ending"]).toEqual({ name: "trial_started", lastSeenAt: new Date("2026-12-01T00:00:00Z") });
-    expect(event["win-back"]).toEqual({ name: "subscription_canceled", lastSeenAt: null });
+    expect(await service.get("alice", 1)).toEqual({
+      items: LIFECYCLE_PLAN_ITEM_IDS.map((id) => ({ id, workflow: null, similar: [] })),
+      hidden: false,
+      productName: "Workspace",
+    });
+    await service.install("alice", 1, { ...VALUES, items: ["dunning"] });
+    expect((await itemOf(service, "dunning")).workflow).toMatchObject({ name: "Failed payment", status: "DRAFT" });
+    expect((await itemOf(service, "win-back")).workflow).toBeNull();
   });
 
-  it("shows an added item with its emails in the order they go out, and its runs", async () => {
-    const { service } = setup();
+  it("is hidden once something was added, even when that is deleted later", async () => {
+    const { service, workflows, projects } = setup();
     await service.install("alice", 1, { ...VALUES, items: ["dunning"] });
-    const item = await itemOf(service, "dunning");
-    expect(item.workflow).toMatchObject({ name: "Failed payment", status: "DRAFT" });
-    expect(item.emails.map((e) => e.name)).toEqual([
-      "Failed payment: Your payment failed",
-      "Failed payment: Reminder: update your card",
-      "Failed payment: Final notice before your plan is paused",
-    ]);
-    expect(item.runs).toEqual(RUNS);
+    workflows.clear();
+    expect((await service.get("alice", 1)).hidden).toBe(true);
+    // The other settings stay.
+    expect(projects.get(1)!.automationSettings).toEqual({ frequencyCap: { emails: 3, days: 7 }, planHidden: true });
+  });
+
+  it("stays offered when adding it failed", async () => {
+    const { service, createPlanItem } = setup();
+    createPlanItem.mockRejectedValueOnce(new Error("database down"));
+    await expect(service.install("alice", 1, VALUES)).rejects.toThrow();
+    expect((await service.get("alice", 1)).hidden).toBe(false);
+  });
+
+  it("is hidden for the workspace on request, and can still be added", async () => {
+    const { service, audit, projects } = setup();
+    await service.hide("alice", 1);
+    await service.hide("alice", 1);
+    expect((await service.get("alice", 1)).hidden).toBe(true);
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({ action: "project.automation_settings_updated", details: { planHidden: true } });
+    expect(await service.install("alice", 1, { ...VALUES, items: ["dunning"] })).toEqual({ added: ["dunning"] });
+
+    await expect(service.hide("alice", 2)).rejects.toBeInstanceOf(NotFoundError);
+    expect(projects.get(2)!.automationSettings).toBeUndefined();
   });
 
   it("names the user's own automations on the same event, not the plan's", async () => {
