@@ -36,6 +36,7 @@ export * from "./outbound-public";
 export * from "./services/webhook";
 export * from "./services/integrations";
 export * from "./services/workflowService";
+export * from "./services/lifecyclePlanService";
 export { generateApiKey, hashApiKey, apiKeyPrefix, API_KEY_PREFIX_LENGTH } from "./api-key";
 export * from "./composition";
 export * from "./openapi";

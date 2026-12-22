@@ -61,6 +61,7 @@ import { UserService, type UserServiceOptions } from "./services/userService";
 import { WebhookService } from "./services/webhook";
 import { IntegrationService, IntegrationWebhookService } from "./services/integrations";
 import { WorkflowService } from "./services/workflowService";
+import { LifecyclePlanService } from "./services/lifecyclePlanService";
 import { providerChannelOf } from "./provider-channels";
 import { SmsSenderFactory, SmsStatusService, twilioStatusCallbackUrl } from "./services/sms";
 
@@ -142,6 +143,8 @@ export interface Services {
   /** Status reports of SMS providers (Twilio's status callbacks). */
   smsStatus: SmsStatusService;
   workflow: WorkflowService;
+  /** The ready-made automations for Stripe and Paddle: which the workspace has, adding them. */
+  lifecyclePlan: LifecyclePlanService;
   /** `Idempotency-Key` handling for API v1. */
   idempotency: ApiIdempotency;
 }
@@ -313,6 +316,7 @@ export function createServices({
       logger,
     ),
     workflow,
+    lifecyclePlan: new LifecyclePlanService(r, campaign, guard, hooks),
     idempotency: new ApiIdempotency(r.idempotencyKeys),
   };
 }

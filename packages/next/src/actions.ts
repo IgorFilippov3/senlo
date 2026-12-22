@@ -261,6 +261,11 @@ const handlers: HandlerTable<SenloServerActions> = {
     s.integrations.recentWebhooks(userId, validateId(projectId, "projectId"), provider),
   ),
 
+  "lifecyclePlan.get": read((s, userId, projectId: number) => s.lifecyclePlan.get(userId, validateId(projectId, "projectId"))),
+  "lifecyclePlan.install": form((s, userId, projectId: number, values: unknown) =>
+    s.lifecyclePlan.install(userId, validateId(projectId, "projectId"), values),
+  ),
+
   "workflows.list": read((s, userId, projectId: number) => s.workflow.listForProject(userId, projectId)),
   "workflows.create": write((s, userId, projectId: number, name: string) =>
     s.workflow.create(userId, projectId, { name }),

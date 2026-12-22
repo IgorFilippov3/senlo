@@ -1037,7 +1037,7 @@ interface PreparedImport {
 }
 
 /** A node or edge id for an imported graph (ids are unique per instance). */
-function newNodeId(): string {
+export function newNodeId(): string {
   return globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 21);
 }
 

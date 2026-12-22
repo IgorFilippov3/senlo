@@ -287,6 +287,8 @@ export interface Workflow {
   triggerEvent?: string | null;
   /** The draft's settings (goal, entry rules, kind); published with the graph. */
   settings?: WorkflowSettings;
+  /** Added as this item of the lifecycle plan (`LifecyclePlanItemId`); null for every other automation. */
+  planItem?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }

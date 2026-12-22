@@ -966,6 +966,8 @@ export const workflows = pgTable(
     triggerEvent: text("trigger_event"),
     /** `WorkflowSettings` of the draft (goal, entry rules, kind); published with the graph. */
     settings: jsonb("settings").notNull().default({}),
+    /** `LifecyclePlanItemId`: the item of the lifecycle plan it was added as; null for every other automation. */
+    planItem: text("plan_item"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -977,6 +979,8 @@ export const workflows = pgTable(
     activeTriggerIdx: index("workflows_project_trigger_event_active_idx")
       .on(t.projectId, t.triggerEvent)
       .where(sql`${t.status} = 'ACTIVE'`),
+    // Each item once per project, whoever adds it at the same moment. An index, not a constraint: `db:push` adds it without asking.
+    planItemUnq: uniqueIndex("workflows_project_plan_item_unq").on(t.projectId, t.planItem),
   }),
 );
 

@@ -42,6 +42,7 @@ function fakes(graph: { nodes?: any[]; edges?: any[] } = {}, domains?: string[])
       rows.set(30, w);
       return w;
     }),
+    createPlanItem: async () => null,
     update: vi.fn(async (id: number, d: Partial<Workflow>) => {
       if (!rows.has(id)) return null;
       const w = { ...rows.get(id)!, ...d };

@@ -21,6 +21,9 @@ import type {
   IntegrationWebhook,
   PublicIntegration,
   ApiPermission,
+  LifecyclePlanItemId,
+  LifecyclePlanState,
+  LifecyclePlanValues,
   LinkStat,
   Project,
   PublicEmailProvider,
@@ -182,6 +185,12 @@ export interface SenloActions {
     import(projectId: number, provider: IntegrationProvider): Promise<ActionResult<PublicIntegration>>;
     /** The latest webhooks of a service, newest first. */
     recentWebhooks(projectId: number, provider: IntegrationProvider): Promise<ActionResult<IntegrationWebhook[]>>;
+  };
+  lifecyclePlan: {
+    /** The ready-made automations for Stripe and Paddle, and what the workspace has of them. */
+    get(projectId: number): Promise<ActionResult<LifecyclePlanState>>;
+    /** Adds the chosen ones as drafts with their emails; one that is there already is left alone. */
+    install(projectId: number, values: LifecyclePlanValues): Promise<FormActionResult<{ added: LifecyclePlanItemId[] }>>;
   };
   workflows: {
     list(projectId: number): Promise<ActionResult<Workflow[]>>;

@@ -39,6 +39,27 @@ const allNames = Object.entries(SENLO_ACTION_METHODS).flatMap(([group, methods])
 );
 
 describe("dispatchSenloAction", () => {
+  it("adds the lifecycle plan as a form: the fields' errors stay, a success refreshes", async () => {
+    const lifecyclePlan = {
+      get: vi.fn(async () => ({ items: [], productName: "" })),
+      install: vi.fn(async (_userId: string, _projectId: number, values: { items: string[] }) => {
+        if (values.items.length === 0) throw FormValidationError.field("items", "Choose at least one automation");
+        return { added: values.items };
+      }),
+    };
+    const { host, onMutated } = fakeHost({ lifecyclePlan });
+    expect(await dispatchSenloAction(host, "lifecyclePlan.get", ["7"])).toMatchObject({ success: true });
+    expect(await dispatchSenloAction(host, "lifecyclePlan.install", [7, { items: [] }])).toEqual({
+      error: { formErrors: [], fieldErrors: { items: ["Choose at least one automation"] } },
+    });
+    expect(onMutated).not.toHaveBeenCalled();
+    expect(await dispatchSenloAction(host, "lifecyclePlan.install", ["7", { items: ["dunning"] }])).toMatchObject({
+      data: { added: ["dunning"] },
+    });
+    expect(lifecyclePlan.install).toHaveBeenLastCalledWith("u1", 7, { items: ["dunning"] });
+    expect(onMutated).toHaveBeenCalledWith("lifecyclePlan.install");
+  });
+
   it("has a handler for every SenloActions method, and each checks the session", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { host } = fakeHost({}, signedOut);

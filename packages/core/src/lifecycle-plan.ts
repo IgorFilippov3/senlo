@@ -21,7 +21,7 @@
 
 import { letterDesign, plainProductName, type LetterContent, type LifecyclePlanBrand } from "./lifecycle-plan-email";
 import type { EmailDesignDocument } from "./emailDesign";
-import type { WorkflowSettings } from "./domain";
+import type { Workflow, WorkflowRunStats, WorkflowSettings } from "./domain";
 import {
   WORKFLOW_EXPORT_FORMAT,
   WORKFLOW_EXPORT_VERSION,
@@ -64,6 +64,37 @@ export interface LifecyclePlanEmail {
   subject: string;
   preheader: string;
   design: EmailDesignDocument;
+}
+
+/** What the user fills in to add items of the plan. */
+export interface LifecyclePlanValues {
+  items: LifecyclePlanItemId[];
+  productName: string;
+  /** With or without `https://`. */
+  appUrl: string;
+  /** Where customers change their card; empty: the app. */
+  billingUrl?: string;
+}
+
+/** An item as the project has it, or does not yet. What it is for is in `LIFECYCLE_PLAN`. */
+export interface LifecyclePlanItemState {
+  id: LifecyclePlanItemId;
+  /** The automation it was added as; null when it is not added, or was deleted since. */
+  workflow: Pick<Workflow, "id" | "name" | "status"> | null;
+  /** The emails its saved draft sends, the oldest first: as added, in the order they go out. */
+  emails: Array<{ name: string; triggerId: number; templateId: number }>;
+  /** Runs so far; null when it is not added. */
+  runs: WorkflowRunStats | null;
+  /** The event that starts it, and when the last one came; null: never. */
+  event: { name: string; lastSeenAt: Date | null };
+  /** Automations of the user's own that start on the same event: with this one on, a customer hears from both. */
+  similar: Array<Pick<Workflow, "id" | "name" | "status">>;
+}
+
+export interface LifecyclePlanState {
+  items: LifecyclePlanItemState[];
+  /** The product's name to start the form with; empty when there is nothing sure to suggest. */
+  productName: string;
 }
 
 const workflow = (
@@ -206,6 +237,11 @@ export const LIFECYCLE_PLAN: readonly LifecyclePlanItem[] = [
     ),
   },
 ];
+
+/** The event that starts the item. */
+export function lifecyclePlanEvent(item: LifecyclePlanItem): string {
+  return String(item.workflow.nodes.find((n) => n.type === "trigger")!.data.event);
+}
 
 export function findLifecyclePlanItem(id: string): LifecyclePlanItem | undefined {
   return LIFECYCLE_PLAN.find((item) => item.id === id);

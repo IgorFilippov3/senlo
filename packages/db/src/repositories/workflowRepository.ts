@@ -41,6 +41,32 @@ function mapVersion(row: typeof schema.workflowVersions.$inferSelect): WorkflowV
   };
 }
 
+/** The steps and edges of a workflow that has none, inside the caller's transaction. */
+async function insertGraph(
+  tx: Pick<Database, "insert">,
+  workflowId: number,
+  nodes: Omit<WorkflowNode, "workflowId">[],
+  edges: Omit<WorkflowEdge, "workflowId">[],
+): Promise<void> {
+  if (nodes.length > 0) {
+    await tx.insert(schema.workflowNodes).values(
+      nodes.map((n) => ({
+        ...n,
+        workflowId,
+      })),
+    );
+  }
+
+  if (edges.length > 0) {
+    await tx.insert(schema.workflowEdges).values(
+      edges.map((e) => ({
+        ...e,
+        workflowId,
+      })),
+    );
+  }
+}
+
 export class WorkflowRepository
   extends BaseRepositoryWithTimestamps<
     typeof schema.workflows,
@@ -85,6 +111,24 @@ export class WorkflowRepository
   ): Promise<Workflow> {
     const [row] = await this.db.insert(this.table).values(data).returning();
     return this.mapToEntity(row);
+  }
+
+  async createPlanItem(
+    data: Pick<Workflow, "projectId" | "name" | "description" | "settings"> & { planItem: string },
+    nodes: Omit<WorkflowNode, "workflowId">[],
+    edges: Omit<WorkflowEdge, "workflowId">[],
+  ): Promise<Workflow | null> {
+    return this.db.transaction(async (tx) => {
+      // The unique (project_id, plan_item) decides a race: only the insert that wins returns a row.
+      const [row] = await tx
+        .insert(this.table)
+        .values({ ...data, status: "DRAFT" })
+        .onConflictDoNothing({ target: [this.table.projectId, this.table.planItem] })
+        .returning();
+      if (!row) return null;
+      await insertGraph(tx, row.id, nodes, edges);
+      return this.mapToEntity(row);
+    });
   }
 
   async findByProject(projectId: number): Promise<Workflow[]> {
@@ -164,7 +208,7 @@ export class WorkflowRepository
     edges: Omit<WorkflowEdge, "workflowId">[],
   ): Promise<void> {
     await this.db.transaction(async (tx) => {
-      // 1. Delete existing nodes and edges
+      // Delete existing nodes and edges
       await tx
         .delete(schema.workflowEdges)
         .where(eq(schema.workflowEdges.workflowId, workflowId));
@@ -172,27 +216,9 @@ export class WorkflowRepository
         .delete(schema.workflowNodes)
         .where(eq(schema.workflowNodes.workflowId, workflowId));
 
-      // 2. Insert new nodes
-      if (nodes.length > 0) {
-        await tx.insert(schema.workflowNodes).values(
-          nodes.map((n) => ({
-            ...n,
-            workflowId,
-          })),
-        );
-      }
+      await insertGraph(tx, workflowId, nodes, edges);
 
-      // 3. Insert new edges
-      if (edges.length > 0) {
-        await tx.insert(schema.workflowEdges).values(
-          edges.map((e) => ({
-            ...e,
-            workflowId,
-          })),
-        );
-      }
-
-      // 4. Update workflow updatedAt
+      // Update workflow updatedAt
       await tx
         .update(schema.workflows)
         .set({ updatedAt: new Date() })

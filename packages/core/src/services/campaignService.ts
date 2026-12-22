@@ -261,8 +261,8 @@ export class CampaignService {
    * The sender a new email most likely has: the one of the workspace's latest
    * email that may still send, else `hello@` the first verified domain.
    */
-  async emailDefaults(userId: string, projectId: number): Promise<EmailDefaults> {
-    const project = await this.access.requireProject(userId, projectId, "read");
+  async emailDefaults(caller: Caller, projectId: number): Promise<EmailDefaults> {
+    const project = await this.access.requireProject(caller, projectId, "read");
     const domains = await this.senderDomains(projectId);
     const defaultSender = domains && domainSender(domains);
     const allowed = (email: string) => !domains || domains.includes(senderDomainOf(email) ?? "");

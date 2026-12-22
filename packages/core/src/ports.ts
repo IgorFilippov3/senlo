@@ -621,6 +621,15 @@ export interface IWorkflowRepository {
   create(
     data: Omit<Workflow, "id" | "createdAt" | "updatedAt">,
   ): Promise<Workflow>;
+  /**
+   * A draft with its graph, all or nothing, as an item of the project's
+   * lifecycle plan. Null when the project has that item already.
+   */
+  createPlanItem(
+    data: Pick<Workflow, "projectId" | "name" | "description" | "settings"> & { planItem: string },
+    nodes: Omit<WorkflowNode, "workflowId">[],
+    edges: Omit<WorkflowEdge, "workflowId">[],
+  ): Promise<Workflow | null>;
   findById(id: number): Promise<Workflow | null>;
   findByProject(projectId: number): Promise<Workflow[]>;
   /** Newest first: at most `limit` workflows with an id below `beforeId` (all when null). */
