@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from "vitest";
-import { BILLING_EVENT_INFO, BILLING_EVENT_TYPES, billingMoney, monthlyAmount, type BillingEventType, billingSample } from "../billing-events";
+import { BILLING_EVENT_INFO, BILLING_EVENT_TYPES, billingMoney, monthlyAmount, type BillingEventType, billingSample, billingProvidersOf } from "../billing-events";
+import { INTEGRATION_ADAPTERS } from "../services/integrations/adapters";
 import { CreateEventDefinitionSchema } from "../event-definition-schema";
 import { WORKFLOW_TEMPLATES } from "../workflow-templates";
 
@@ -96,5 +97,15 @@ describe("billingSample", () => {
   it("knows nothing of other events", () => {
     expect(billingSample("signed_up")).toBeUndefined();
     expect(billingSample(null)).toBeUndefined();
+  });
+});
+
+describe("billingProvidersOf", () => {
+  it("names the services whose adapters send the event", () => {
+    for (const name of BILLING_EVENT_TYPES) {
+      expect(billingProvidersOf(name), name).toEqual(INTEGRATION_ADAPTERS.filter((a) => a.events.includes(name)).map((a) => a.provider));
+    }
+    expect(billingProvidersOf("trial_ending")).toEqual(["stripe"]);
+    expect(billingProvidersOf("signed_up")).toEqual([]);
   });
 });

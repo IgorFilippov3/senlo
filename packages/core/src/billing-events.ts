@@ -23,6 +23,19 @@ export const BILLING_EVENT_TYPES = [
 ] as const;
 export type BillingEventType = (typeof BILLING_EVENT_TYPES)[number];
 
+/** What each service sends. Paddle does not tell that a trial is about to end. */
+export const BILLING_EVENTS_OF: Readonly<Record<IntegrationProvider, readonly BillingEventType[]>> = {
+  stripe: BILLING_EVENT_TYPES,
+  paddle: BILLING_EVENT_TYPES.filter((name) => name !== "trial_ending"),
+};
+
+/** The services that send the event by themselves once connected; none for any other event. */
+export function billingProvidersOf(eventName: string): IntegrationProvider[] {
+  return (Object.keys(BILLING_EVENTS_OF) as IntegrationProvider[]).filter((provider) =>
+    (BILLING_EVENTS_OF[provider] as readonly string[]).includes(eventName),
+  );
+}
+
 export type BillingInterval = "day" | "week" | "month" | "year";
 
 /**

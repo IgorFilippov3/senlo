@@ -6,14 +6,17 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import type { Workflow, WorkflowEdge, WorkflowNode, WorkflowReportPeriod, WorkflowSettings } from "@senlo/core";
-import { MESSAGE_STEP_CHANNELS, automationEvents, billingSample, validateWorkflowGraph } from "@senlo/core";
+import { MESSAGE_STEP_CHANNELS, automationEvents, billingProvidersOf, billingSample, validateWorkflowGraph } from "@senlo/core";
 import { AutomationBuilder, WorkflowSettingsForm, abTestToEmail, useAutomationStore, type BuilderEvent } from "@senlo/automation-builder";
 import { Button, Dialog } from "@senlo/ui";
 import { WorkflowEditorShell } from "../automations/WorkflowEditorShell";
 import { TestRunDialog } from "../automations/RunsPanel";
 import { MessagesTab, OverviewTab, RunsTab, SentTab } from "../automations/WorkflowReportTabs";
 import { AbTestsTab } from "../automations/AbTestsTab";
-import { ConnectTab, WentLiveDialog, isWaitingForFirstEvent } from "../automations/ConnectTab";
+import { ConnectTab, WentLiveDialog, isWaitingForFirstEvent, type ServiceOfEvent } from "../automations/ConnectTab";
+import { ConnectServiceButtons } from "../integrations/ConnectServiceButtons";
+import { eventServices } from "../integrations/billingConnection";
+import { useIntegrations } from "../data/integrations";
 import { NewEmailDialog } from "../automations/NewEmailDialog";
 import { StepEmail } from "../automations/StepEmail";
 import { EventFormDialog } from "../events/EventFormDialog";
@@ -218,6 +221,13 @@ export function WorkflowEditorScreen({
   useEffect(() => setWaiting(nowWaiting), [nowWaiting]);
   const { data: apiKeys } = useApiKeys(tab === "connect" ? workflow.projectId : 0);
   const [wentLive, setWentLive] = useState(false);
+  // Asked only for an automation that Stripe or Paddle could start or end.
+  const usesBilling = (connect.data ?? []).some((e) => billingProvidersOf(e.name).length > 0);
+  const { data: integrations } = useIntegrations(usesBilling ? workflow.projectId : 0);
+  const serviceOf: ServiceOfEvent = (eventName) => {
+    const services = eventServices(eventName, integrations);
+    return services && { ...services, connect: <ConnectServiceButtons projectId={workflow.projectId} services={services.available} /> };
+  };
   /** The step that asked for a new email: its name to start with, and what to tell it. */
   const [newEmail, setNewEmail] = useState<{ name?: string; onCreated: (email: { id: number; name: string }) => void } | null>(null);
 
@@ -335,7 +345,7 @@ export function WorkflowEditorScreen({
       if (error instanceof WorkflowNotReadyError) showReasons(error.reasons);
       return;
     }
-    // "And now?": the code to send the event, unless the app already does.
+    // "And now?": how its event comes, unless it already does.
     const { data } = await connect.refetch();
     if (tab !== "connect" && isWaitingForFirstEvent("ACTIVE", data, runStats?.started)) setWentLive(true);
   };
@@ -548,6 +558,7 @@ export function WorkflowEditorScreen({
           isLoading={connect.isLoading}
           error={connect.error}
           endpoint={eventsEndpoint}
+          serviceOf={serviceOf}
           runsStarted={runStats?.started}
           retentionDays={retention?.days}
           hasUnsavedEvents={hasUnsavedEvents}
@@ -597,6 +608,7 @@ export function WorkflowEditorScreen({
         automationName={workflow.name}
         endpoint={eventsEndpoint}
         events={connect.data}
+        serviceOf={serviceOf}
       />
       <TestRunDialog
         isOpen={testOpen}

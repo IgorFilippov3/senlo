@@ -8,12 +8,14 @@ import React, { useState } from "react";
 import type { PublicIntegration } from "@senlo/core";
 import { Badge, Button, Card, PageHeader } from "@senlo/ui";
 import { useDisconnectIntegration, useImportCustomers, useIntegrations } from "../data/integrations";
+import { useLifecyclePlan } from "../data/lifecycle-plan";
 import { useSenloNavigation } from "../layout/navigation-context";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { FormErrorBanner } from "../shared/FormErrorBanner";
 import { LoadingState } from "../shared/Loading";
 import { timeAgo } from "../shared/timeAgo";
 import { useCurrentWorkspace } from "../workspaces/WorkspaceScope";
+import { isConnected } from "./billingConnection";
 import { ConnectServiceDialog } from "./ConnectServiceDialog";
 import { RecentWebhooks } from "./RecentWebhooks";
 import { INTEGRATION_SERVICES, type IntegrationServiceInfo } from "./services";
@@ -31,6 +33,7 @@ export function IntegrationsScreen() {
         title="Integrations"
         description="Services that send events to Senlo by themselves, so automations start without code in your app."
       />
+      <StarterAutomationsHint projectId={workspace.id} integrations={data} />
       {error ? (
         <p className="text-sm text-red-600">{error.message}</p>
       ) : isLoading ? (
@@ -46,6 +49,29 @@ export function IntegrationsScreen() {
         ))
       )}
     </div>
+  );
+}
+
+/** What to do once a service is connected, until something was picked or turned down. */
+function StarterAutomationsHint({ projectId, integrations }: { projectId: number; integrations: PublicIntegration[] | undefined }) {
+  const { paths, renderLink } = useSenloNavigation();
+  const { data: plan } = useLifecyclePlan(projectId);
+  const connected = INTEGRATION_SERVICES.filter((s) => integrations?.some((i) => i.provider === s.provider && isConnected(i)));
+  if (connected.length === 0 || !plan || plan.hidden || plan.items.every((i) => i.workflow)) return null;
+  return (
+    <Card className="border-zinc-200 p-6 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="max-w-2xl space-y-1">
+          <h2 className="text-lg font-semibold text-zinc-900">
+            {connected.map((s) => s.name).join(" and ")} {connected.length === 1 ? "is" : "are"} connected. What should your customers get?
+          </h2>
+          <p className="text-sm text-zinc-600">
+            Pick from ready-made automations for trials, new customers, failed payments and cancellations. Their emails are written already.
+          </p>
+        </div>
+        {renderLink(paths.automations(projectId), <Button>Choose automations</Button>, "")}
+      </div>
+    </Card>
   );
 }
 

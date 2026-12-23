@@ -88,7 +88,7 @@ A run that is no longer wanted (the invoice got paid, the user left) is ended wi
 
 ### Runs and test runs
 
-**Connect**, the automation's last tab, lists every event your app has to send for it: the one that starts it, those its steps wait for and the goal, each with when it last came. It has the request in curl and Node with the event's described fields and those the automation reads, and a prompt that gives the whole job to a coding agent.
+**Connect**, the automation's last tab, lists every event your app has to send for it: the one that starts it, those its steps wait for and the goal, each with when it last came. It has the request in curl and Node with the event's described fields and those the automation reads, and a prompt that gives the whole job to a coding agent. An event that [Stripe](../integrations/stripe.mdx) or [Paddle](../integrations/paddle.mdx) sends needs no code: connect the service, from here or on **Integrations**, and the tab says that it comes by itself.
 
 **Runs** in the editor's header lists the automation's runs, newest first, filtered by status or contact. A run opens as a timeline: each step, the branch it took, why it was skipped (an unsubscribed contact, the frequency cap), its error, and the run's context (the trigger event and step outputs). **Contact history** shows one contact's runs across all automations of the workspace.
 

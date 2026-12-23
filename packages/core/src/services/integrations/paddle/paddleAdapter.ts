@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { BILLING_EVENT_TYPES, billingMoney, type BillingEvent, type BillingPayload } from "../../../billing-events";
+import { BILLING_EVENTS_OF, billingMoney, type BillingEvent, type BillingPayload } from "../../../billing-events";
 import type { IntegrationSubscription } from "../../../domain";
 import { constantTimeEqual, hmacHex } from "../../../signing";
 import { IntegrationApiError, type BillingUpdate, type IntegrationFetch, type IntegrationAdapter, type KnownSubscription } from "../types";
@@ -60,7 +60,7 @@ export function createPaddleAdapter({
     // Paddle does not tell that a trial is about to end. An automation can
     // wait for the date in `trial_started`; asking Paddle for the trials
     // every hour would use up the limit of requests all workspaces share.
-    events: BILLING_EVENT_TYPES.filter((name) => name !== "trial_ending"),
+    events: BILLING_EVENTS_OF.paddle,
 
     connect: async (input, webhookUrl) => ({ ...(await connectPaddle(input, webhookUrl, PADDLE_WEBHOOK_EVENTS, requestWith)) }),
     disconnect: (config) => disconnectPaddle(config, requestWith),

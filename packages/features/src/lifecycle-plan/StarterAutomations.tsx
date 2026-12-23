@@ -8,6 +8,9 @@ import React, { useState } from "react";
 import { LIFECYCLE_PLAN, type LifecyclePlanItem, type LifecyclePlanItemId } from "@senlo/core";
 import { Button, Card } from "@senlo/ui";
 import { useHideLifecyclePlan, useLifecyclePlan } from "../data/lifecycle-plan";
+import { useIntegrations } from "../data/integrations";
+import { ConnectServiceButtons } from "../integrations/ConnectServiceButtons";
+import { isConnected } from "../integrations/billingConnection";
 import { FormErrorBanner } from "../shared/FormErrorBanner";
 import { AddPlanDialog } from "./AddPlanDialog";
 import { PlanEmailDialog } from "./PlanEmailDialog";
@@ -33,6 +36,7 @@ export interface StarterAutomationsProps {
  */
 export function StarterAutomations({ projectId, mode = "offer", onAdded }: StarterAutomationsProps) {
   const { data: plan } = useLifecyclePlan(projectId);
+  const { data: integrations } = useIntegrations(projectId);
   const hide = useHideLifecyclePlan(projectId);
   /** What the user unticked: everything is chosen to start with. */
   const [left, setLeft] = useState<ReadonlySet<LifecyclePlanItemId>>(new Set());
@@ -79,6 +83,13 @@ export function StarterAutomations({ projectId, mode = "offer", onAdded }: Start
       {hide.error && (
         <div className="px-6 pb-4">
           <FormErrorBanner error={hide.error.message} />
+        </div>
+      )}
+
+      {integrations && !integrations.some(isConnected) && (
+        <div className="mx-6 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
+          <p className="text-sm text-zinc-700">Nothing starts them yet: connect the service your customers pay through.</p>
+          <ConnectServiceButtons projectId={projectId} />
         </div>
       )}
 

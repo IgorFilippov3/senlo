@@ -14,6 +14,7 @@ import {
 } from "@senlo/core";
 import { Button, Card, Dialog } from "@senlo/ui";
 import { CodeTabs } from "../shared/CodeTabs";
+import { serviceNames, type EventServices } from "../integrations/billingConnection";
 import { timeAgo } from "../shared/timeAgo";
 
 const ROLE_TEXT: Record<AutomationEventRole, string> = {
@@ -60,6 +61,13 @@ function ConnectCode({
   );
 }
 
+/** How an event comes without code: the service that sends it, or the buttons to connect one. Null: only the app can send it. */
+export interface EventServiceView extends EventServices {
+  connect: React.ReactNode;
+}
+export type ServiceOfEvent = (eventName: string) => EventServiceView | null;
+const noService: ServiceOfEvent = () => null;
+
 export interface ConnectTabProps {
   automationName: string;
   status: WorkflowStatus;
@@ -78,6 +86,7 @@ export interface ConnectTabProps {
   /** Where to create an API key, shown while the workspace has none that may send events. */
   apiKeyLink: React.ReactNode | null;
   onOpenRuns: () => void;
+  serviceOf?: ServiceOfEvent;
 }
 
 /** What the app sends for this automation to run: each event, whether it has come, and the code that sends it. */
@@ -93,6 +102,7 @@ export function ConnectTab({
   hasUnsavedEvents,
   apiKeyLink,
   onOpenRuns,
+  serviceOf = noService,
 }: ConnectTabProps) {
   const [selected, setSelected] = useState<string | null>(null);
   if (error) return <p className="text-sm text-red-600">{error.message}</p>;
@@ -108,6 +118,9 @@ export function ConnectTab({
     );
   }
 
+  const service = serviceOf(event.name);
+  const trigger = triggerEventOf(events);
+
   const seen = (e: AutomationEventInfo) => {
     if (e.lastSeenAt) return `Received ${timeAgo(e.lastSeenAt)}`;
     // Once runs exist, an empty log may only mean the event is older than the log.
@@ -118,7 +131,8 @@ export function ConnectTab({
     <div className="mx-auto max-w-5xl space-y-5">
       <ConnectStatus
         status={status}
-        trigger={triggerEventOf(events)}
+        trigger={trigger}
+        service={trigger ? serviceOf(trigger.name) : null}
         waiting={isWaitingForFirstEvent(status, events, runsStarted)}
         runsStarted={runsStarted}
         onOpenRuns={onOpenRuns}
@@ -129,8 +143,8 @@ export function ConnectTab({
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
         <Card className="p-5 border-zinc-200 space-y-3">
           <div>
-            <h3 className="text-sm font-semibold text-zinc-900">Events your app sends</h3>
-            <p className="mt-1 text-xs text-zinc-500">Taken from this automation&apos;s steps. Pick one to see its code.</p>
+            <h3 className="text-sm font-semibold text-zinc-900">Events it runs on</h3>
+            <p className="mt-1 text-xs text-zinc-500">Taken from this automation&apos;s steps. Pick one to see how it comes.</p>
           </div>
           {events.map((e) => (
             <button
@@ -149,23 +163,46 @@ export function ConnectTab({
           ))}
         </Card>
         <Card className="p-5 border-zinc-200 space-y-4 lg:col-span-2 min-w-0">
-          <ConnectCode automationName={automationName} endpoint={endpoint} event={event} events={events} />
-          <p className="text-xs leading-relaxed text-zinc-600">
-            {event.name === "contact_added" && "Senlo also fires this event by itself when a contact is created. "}
-            {event.fields.length > 0 && "Replace the sample payload values with your own. "}
-            Put the person&apos;s address in <code>email</code>, and send from your server, so the key stays secret.
-          </p>
-          {apiKeyLink && (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 pt-4">
-              <div>
-                <p className="text-sm font-semibold text-zinc-900">This workspace has no API key that can send events</p>
-                <p className="text-xs text-zinc-500">Your app needs one. It is shown once, when you create it.</p>
-              </div>
-              {apiKeyLink}
+          {service?.connected ? (
+            <div className="space-y-1">
+              <p className="text-sm font-semibold text-zinc-900">{service.connected.name} sends this event by itself</p>
+              <p className="text-sm text-zinc-600">It is connected, so there is nothing to add to your app.</p>
             </div>
+          ) : (
+            <>
+              {service && <ConnectFirst service={service} />}
+              <ConnectCode automationName={automationName} endpoint={endpoint} event={event} events={events} />
+              <p className="text-xs leading-relaxed text-zinc-600">
+                {event.name === "contact_added" && "Senlo also fires this event by itself when a contact is created. "}
+                {event.fields.length > 0 && "Replace the sample payload values with your own. "}
+                Put the person&apos;s address in <code>email</code>, and send from your server, so the key stays secret.
+              </p>
+              {apiKeyLink && (
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 pt-4">
+                  <div>
+                    <p className="text-sm font-semibold text-zinc-900">This workspace has no API key that can send events</p>
+                    <p className="text-xs text-zinc-500">Your app needs one. It is shown once, when you create it.</p>
+                  </div>
+                  {apiKeyLink}
+                </div>
+              )}
+            </>
           )}
         </Card>
       </div>
+    </div>
+  );
+}
+
+/** The way without code, above the code. */
+function ConnectFirst({ service }: { service: EventServiceView }) {
+  return (
+    <div className="space-y-4">
+      <div className="space-y-3 rounded-lg border border-zinc-200 bg-zinc-50 p-4">
+        <p className="text-sm text-zinc-700">Connect {serviceNames(service.available)}, and this event comes by itself, without code.</p>
+        {service.connect}
+      </div>
+      <p className="text-sm font-semibold text-zinc-900">Or send it from your own app</p>
     </div>
   );
 }
@@ -174,12 +211,14 @@ export function ConnectTab({
 function ConnectStatus({
   status,
   trigger,
+  service,
   waiting,
   runsStarted,
   onOpenRuns,
 }: {
   status: WorkflowStatus;
   trigger: AutomationEventInfo | undefined;
+  service: EventServiceView | null;
   waiting: boolean;
   runsStarted: number | undefined;
   onOpenRuns: () => void;
@@ -189,14 +228,24 @@ function ConnectStatus({
   if (status !== "ACTIVE") {
     return (
       <Banner tone="plain" title={status === "PAUSED" ? "This automation is paused" : "This automation is a draft"}>
-        You can connect your app now. {name} starts runs once the automation is live.
+        {service?.connected
+          ? `${service.connected.name} is connected.`
+          : service
+            ? `You can connect ${serviceNames(service.available)} now.`
+            : "You can connect your app now."}{" "}
+        {name} starts runs once the automation is live.
       </Banner>
     );
   }
   if (waiting) {
     return (
       <Banner tone="waiting" title={<>Waiting for the first {name}</>}>
-        The automation is live and starts when your app sends this event. This page updates by itself.
+        {service?.connected
+          ? `${service.connected.name} is connected and sends it by itself, so there is nothing left to do.`
+          : service
+            ? "The automation is live and starts when this event comes."
+            : "The automation is live and starts when your app sends this event."}{" "}
+        This page updates by itself.
       </Banner>
     );
   }
@@ -219,7 +268,7 @@ function ConnectStatus({
     >
       {runsStarted === 0
         ? "No run has started yet: an event sent before the automation went live, or one the trigger's filter leaves out, starts nothing."
-        : "Your app is connected."}
+        : `${service?.connected?.name ?? "Your app"} is connected.`}
     </Banner>
   );
 }
@@ -242,7 +291,7 @@ function Banner({ tone, title, action, children }: { tone: keyof typeof TONES; t
   );
 }
 
-/** Right after Go Live, while the event that starts the automation has never come: the code to send it. */
+/** Right after Go Live, while the event that starts the automation has never come: how to make it come. */
 export function WentLiveDialog({
   isOpen,
   onClose,
@@ -250,6 +299,7 @@ export function WentLiveDialog({
   automationName,
   endpoint,
   events,
+  serviceOf = noService,
 }: {
   isOpen: boolean;
   onClose: () => void;
@@ -257,9 +307,24 @@ export function WentLiveDialog({
   automationName: string;
   endpoint: string;
   events: AutomationEventInfo[] | undefined;
+  serviceOf?: ServiceOfEvent;
 }) {
   const trigger = triggerEventOf(events);
   if (!isOpen || !events || !trigger) return null;
+  const service = serviceOf(trigger.name);
+  if (service?.connected) {
+    return (
+      <Dialog
+        isOpen
+        onClose={onClose}
+        title={`${automationName} is live`}
+        description={`${service.connected.name} is connected and starts it by itself. There is nothing left to do.`}
+        footer={<Button onClick={onClose}>Got it</Button>}
+      >
+        <p className="text-sm text-zinc-600">It starts with the next event. Customers from before now get nothing.</p>
+      </Dialog>
+    );
+  }
   const others = events.length - 1;
   return (
     <Dialog
@@ -267,7 +332,11 @@ export function WentLiveDialog({
       onClose={onClose}
       size="lg"
       title={`${automationName} is live`}
-      description={`It starts when your app sends ${trigger.name}. Add this call where that happens.`}
+      description={
+        service
+          ? `Nothing starts it yet: it waits for ${trigger.name}.`
+          : `It starts when your app sends ${trigger.name}. Add this call where that happens.`
+      }
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
@@ -279,7 +348,10 @@ export function WentLiveDialog({
         </>
       }
     >
-      <ConnectCode automationName={automationName} endpoint={endpoint} event={trigger} events={events} />
+      {service && <ConnectFirst service={service} />}
+      <div className={service ? "mt-3" : ""}>
+        <ConnectCode automationName={automationName} endpoint={endpoint} event={trigger} events={events} />
+      </div>
       {others > 0 && (
         <p className="mt-3 text-xs text-zinc-500">
           {others} more {others === 1 ? "event is" : "events are"} in the Connect tab.
