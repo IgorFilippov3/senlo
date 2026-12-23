@@ -74,6 +74,8 @@ When Stripe is connected, Senlo also imports everyone who has or had a subscript
 
 ## Build on it
 
+The quickest start is [Starter automations](../guides/starter-automations.mdx): trial, new customer, failed payment and win-back flows with their emails written. To build your own:
+
 - **Failed payment (dunning).** The automation template of that name starts on `payment_failed` and stops at `payment_succeeded`. Put `{{event.update_url}}` behind the button of each email.
 - **Trial ending.** Start on `trial_started` and wait until `trial_ends_at` minus a few days, or start on `trial_ending`. Set the goal to `subscription_started`.
 - **Win-back after cancel.** Start on `subscription_canceled`; a condition on `reason` picks the email.
