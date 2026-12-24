@@ -7,9 +7,11 @@
 //   pnpm db:upgrade-automations --before-push   before `db:push`: fixes rows the
 //                                               new unique indexes would refuse
 //   pnpm db:upgrade-automations                 after `db:push`: versions, steps,
-//                                               old runs (`upgradeAutomations`)
+//                                               old runs (`upgradeAutomations`), and
+//                                               what contacts did (`contact_event_stats`)
 import { prepareAutomationsForPush, upgradeAutomations } from "./automations-upgrade";
 import { createDb } from "./client";
+import { backfillContactEventStats } from "./contact-event-stats";
 import { loadLocalEnv } from "./cli-env";
 
 loadLocalEnv();
@@ -30,7 +32,9 @@ async function main() {
     if (fixed.variantColumnsAdded) console.log(`automations: added the A/B variant column to ${fixed.variantColumnsAdded} counter table(s)`);
     process.exit(0);
   }
-  const result = await upgradeAutomations(db, { log: (message) => console.log(message) });
+  const log = (message: string) => console.log(message);
+  const result = await upgradeAutomations(db, { log });
+  await backfillContactEventStats(db, { log });
   if (result.cancelledRuns + result.nodesRewritten + result.versionsCreated === 0) {
     console.log("automations: up to date, nothing to do");
   }

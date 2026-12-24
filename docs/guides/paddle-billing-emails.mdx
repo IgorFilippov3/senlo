@@ -46,7 +46,7 @@ How each one works, and what to know about short trials, is in [Starter automati
 
 **Trial ending** waits for `trial_ends_at` from `trial_started`, because Paddle sends no event before a trial ends. To name the price, add `{{event.amount_formatted}}` and `{{event.interval}}` to the text. Do not put `trial_ends_at` in it: that would read `2026-12-24T09:00:00.000Z`.
 
-**Win-back** asks one question, "What made you leave?", because Paddle does not say why a customer left. A subscription that ended because the card kept failing sends the same event, so the automation skips customers with a `payment_failed` in the last 30 days. On senlo.io this reads the event history, which is kept for 7 days on Free, 30 on Pro and 90 on Team.
+**Win-back** asks one question, "What made you leave?", because Paddle does not say why a customer left. A subscription that ended because the card kept failing sends the same event, so the automation skips customers with a `payment_failed` in the last 30 days.
 
 ## 5. Try it
 

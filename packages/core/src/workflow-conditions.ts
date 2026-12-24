@@ -40,7 +40,7 @@ export type ConditionRule =
   | { source: "event"; path: string; operator: RuleOperator; value?: unknown }
   /** A step's output (HTTP body, a waited event's payload). */
   | { source: "step"; nodeId: string; path: string; operator: RuleOperator; value?: unknown }
-  /** Whether the contact did `event` (ever, or in the last `withinDays` days; within the event log's retention). */
+  /** Whether the contact did `event` (ever, or in the last `withinDays` days). Not limited by the event log's retention. */
   | { source: "history"; event: string; did: boolean; withinDays?: number }
   /** Whether the email of an email step was opened / clicked. */
   | { source: "email"; nodeId: string; state: "opened" | "not_opened" | "clicked" | "not_clicked" };

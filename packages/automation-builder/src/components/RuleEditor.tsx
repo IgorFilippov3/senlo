@@ -34,7 +34,6 @@ import {
   withSource,
   type RulePath,
 } from "../conditions/rules";
-import { useBuilderContext } from "./BuilderContext";
 import { EventSelect } from "./EventSelect";
 import { FieldSelect } from "./FieldSelect";
 
@@ -164,8 +163,6 @@ function RuleRow({
   onChange: (rule: ConditionRule) => void;
   onRemove: () => void;
 }) {
-  const { historyRetentionDays } = useBuilderContext();
-
   return (
     <div className="rounded-md border border-gray-200 bg-gray-50 p-2 space-y-1.5">
       <div className="flex items-center gap-1">
@@ -256,12 +253,6 @@ function RuleRow({
             />
             <span>days</span>
           </div>
-          {historyRetentionDays !== undefined && historyRetentionDays !== null && (
-            <p className="text-[10px] text-gray-400">
-              Event history is kept {historyRetentionDays} {historyRetentionDays === 1 ? "day" : "days"} in this workspace;
-              older events do not count.
-            </p>
-          )}
         </>
       )}
 

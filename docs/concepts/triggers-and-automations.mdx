@@ -70,7 +70,7 @@ A trigger can also have **filters** ("Only when"): rules on the contact or the e
 
 Rules are combined with **all** or **any**, and can be grouped once ("all of: A, and any of B or C"). Numbers compare as numbers, ISO dates as dates, everything else as text without regard to case. A field that is missing only satisfies "is not set" and "is not".
 
-History rules read the contact's event history, which is kept as long as the workspace keeps its email details; an older event does not count. Email opens are counted from the tracking pixel, so a client that blocks images never reports an open.
+History rules know when a contact last did each event, also after the event itself was deleted from the log, so a window can be longer than the workspace keeps its email details. Email opens are counted from the tracking pixel, so a client that blocks images never reports an open.
 
 Only **active** automations start; a paused one ignores events, while runs already in progress go on.
 

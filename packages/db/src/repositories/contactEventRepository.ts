@@ -2,15 +2,15 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { and, count, desc, eq, gte, inArray, max, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, lte, max, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { ContactEvent, EventActivity, EventStat, IContactEventRepository, PayloadFieldType } from "@senlo/core";
 import * as schema from "../schema";
-import { contactEvents } from "../schema";
+import { contactEvents, contactEventStats } from "../schema";
 
 type Row = typeof contactEvents.$inferSelect;
 
-/** The automation event log (`contact_events`). */
+/** The automation event log (`contact_events`), and what outlives it: each contact's counts per event (`contact_event_stats`). */
 export class ContactEventRepository implements IContactEventRepository {
   constructor(private readonly db: NodePgDatabase<typeof schema>) {}
 
@@ -35,18 +35,33 @@ export class ContactEventRepository implements IContactEventRepository {
   }): Promise<ContactEvent | null> {
     // The unique (project_id, idempotency_key) decides a race between two
     // requests with one key: only the insert that wins returns a row.
-    const [row] = await this.db
-      .insert(contactEvents)
-      .values({
-        projectId: data.projectId,
-        contactId: data.contactId,
-        name: data.name,
-        payload: data.payload,
-        idempotencyKey: data.idempotencyKey ?? null,
-      })
-      .onConflictDoNothing({ target: [contactEvents.projectId, contactEvents.idempotencyKey] })
-      .returning();
-    return row ? this.map(row) : null;
+    return this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(contactEvents)
+        .values({
+          projectId: data.projectId,
+          contactId: data.contactId,
+          name: data.name,
+          payload: data.payload,
+          idempotencyKey: data.idempotencyKey ?? null,
+        })
+        .onConflictDoNothing({ target: [contactEvents.projectId, contactEvents.idempotencyKey] })
+        .returning();
+      if (!row) return null;
+      const { projectId, contactId, name, createdAt } = row;
+      await tx
+        .insert(contactEventStats)
+        .values({ projectId, contactId, name, count: 1, firstAt: createdAt, lastAt: createdAt })
+        .onConflictDoUpdate({
+          target: [contactEventStats.contactId, contactEventStats.name],
+          set: {
+            count: sql`${contactEventStats.count} + 1`,
+            // Of two events at once, the later one may be written first.
+            lastAt: sql`GREATEST(${contactEventStats.lastAt}, excluded.last_at)`,
+          },
+        });
+      return this.map(row);
+    });
   }
 
   async findByIdempotencyKey(projectId: number, idempotencyKey: string): Promise<ContactEvent | null> {
@@ -59,17 +74,27 @@ export class ContactEventRepository implements IContactEventRepository {
   }
 
   async forget(id: number): Promise<void> {
-    await this.db.delete(contactEvents).where(eq(contactEvents.id, id));
+    await this.db.transaction(async (tx) => {
+      const [row] = await tx.delete(contactEvents).where(eq(contactEvents.id, id)).returning();
+      if (!row) return;
+      const same = and(eq(contactEventStats.contactId, row.contactId), eq(contactEventStats.name, row.name));
+      // Sent again it is counted again. The times stay: the contact did do it.
+      await tx.update(contactEventStats).set({ count: sql`${contactEventStats.count} - 1` }).where(same);
+      await tx.delete(contactEventStats).where(and(same, lte(contactEventStats.count, 0)));
+    });
   }
 
   async existsSince(contactId: number, name: string, since: Date): Promise<boolean> {
     const [row] = await this.db
-      .select({ id: contactEvents.id })
-      .from(contactEvents)
+      .select({ name: contactEventStats.name })
+      .from(contactEventStats)
       .where(
-        and(eq(contactEvents.contactId, contactId), eq(contactEvents.name, name), gte(contactEvents.createdAt, since)),
-      )
-      .limit(1);
+        and(
+          eq(contactEventStats.contactId, contactId),
+          eq(contactEventStats.name, name),
+          gte(contactEventStats.lastAt, since),
+        ),
+      );
     return Boolean(row);
   }
 

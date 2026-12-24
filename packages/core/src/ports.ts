@@ -415,9 +415,9 @@ export interface IContactEventRepository {
   }): Promise<ContactEvent | null>;
   /** The event stored with this key in the project, if any. */
   findByIdempotencyKey(projectId: number, idempotencyKey: string): Promise<ContactEvent | null>;
-  /** Removes a stored event that started nothing, so that its idempotency key can be used again. */
+  /** Removes a stored event that started nothing, so that its idempotency key can be used again and it is not counted twice. */
   forget(id: number): Promise<void>;
-  /** Whether the contact did `name` at or after `since`. */
+  /** Whether the contact did `name` at or after `since`; also when retention has deleted the event since. */
   existsSince(contactId: number, name: string, since: Date): Promise<boolean>;
   /** The contact's `name` events at or after `since`, newest first, at most `limit`. */
   listSince(contactId: number, name: string, since: Date, limit: number): Promise<ContactEvent[]>;

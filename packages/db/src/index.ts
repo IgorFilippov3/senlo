@@ -11,6 +11,7 @@ export * from "./schema";
 
 // Daily campaign statistics: live counters and the one-off backfill
 export * from "./campaign-stats";
+export * from "./contact-event-stats";
 export * from "./workflow-stats";
 export * from "./automations-upgrade";
 

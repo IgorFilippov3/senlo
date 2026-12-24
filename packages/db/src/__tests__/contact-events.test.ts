@@ -8,6 +8,7 @@ import { fixedLogRetention, ServiceHooks, type Logger } from "@senlo/core";
 import { LogRetentionService } from "@senlo/core/server";
 import type { Database } from "../client";
 import * as schema from "../schema";
+import { CONTACT_EVENT_STATS_BACKFILL_KEY, backfillContactEventStats } from "../contact-event-stats";
 import { ContactEventRepository } from "../repositories/contactEventRepository";
 import { LogRetentionRepository } from "../repositories/logRetentionRepository";
 import { ContactRepository } from "../repositories/contactRepository";
@@ -78,8 +79,8 @@ describe("contact events", () => {
 
   it("answers whether a contact did an event since a time", async () => {
     const { projectId, contactId } = await seedContact();
-    const e = await events.record({ projectId, contactId, name: "project_created", payload: {} });
-    await age(e!.id, 5);
+    await events.record({ projectId, contactId, name: "project_created", payload: {} });
+    await db.update(schema.contactEventStats).set({ lastAt: daysAgo(5) });
 
     expect(await events.existsSince(contactId, "project_created", daysAgo(7))).toBe(true);
     expect(await events.existsSince(contactId, "project_created", daysAgo(3))).toBe(false);
@@ -201,5 +202,79 @@ describe("contact events", () => {
 
     expect((await events.listSince(contactId, "paid", daysAgo(1), 10)).map((e) => e.payload.n)).toEqual([3, 2]);
     expect((await events.listSince(contactId, "paid", daysAgo(10), 1)).map((e) => e.payload.n)).toEqual([3]);
+  });
+});
+
+describe("what a contact did, in short", () => {
+  const stats = () => db.select().from(schema.contactEventStats).orderBy(schema.contactEventStats.contactId, schema.contactEventStats.name);
+
+  it("counts each event of each contact, with the first and the last time", async () => {
+    const { projectId, contactId } = await seedContact();
+    const first = await events.record({ projectId, contactId, name: "paid", payload: {} });
+    await events.record({ projectId, contactId, name: "paid", payload: {} });
+    const last = await events.record({ projectId, contactId, name: "paid", payload: {} });
+    await events.record({ projectId, contactId, name: "logged_in", payload: {} });
+
+    const rows = await stats();
+    expect(rows.map((r) => [r.name, r.count])).toEqual([["logged_in", 1], ["paid", 3]]);
+    expect(rows[1]).toMatchObject({ projectId, contactId, firstAt: first!.createdAt, lastAt: last!.createdAt });
+  });
+
+  it("counts a repeated idempotency key once, and a forgotten event not at all", async () => {
+    const { projectId, contactId } = await seedContact();
+    const event = { projectId, contactId, name: "paid", payload: {}, idempotencyKey: "k1" };
+    const e = await events.record(event);
+    await events.record(event);
+    expect((await stats())[0].count).toBe(1);
+
+    await events.forget(e!.id);
+    await events.forget(e!.id);
+    expect(await stats()).toEqual([]);
+    expect(await events.existsSince(contactId, "paid", new Date(0))).toBe(false);
+
+    const again = await events.record(event);
+    await events.record({ ...event, idempotencyKey: "k2" });
+    await events.forget(again!.id);
+    expect((await stats())[0].count).toBe(1);
+  });
+
+  it("outlives the event log, and goes with the contact", async () => {
+    const { projectId, contactId } = await seedContact();
+    const e = await events.record({ projectId, contactId, name: "payment_failed", payload: {} });
+    await age(e!.id, 20);
+    await db.update(schema.contactEventStats).set({ firstAt: daysAgo(20), lastAt: daysAgo(20) });
+    await new LogRetentionService(
+      new LogRetentionRepository(db),
+      new ServiceHooks({ retention: fixedLogRetention(7) }, quiet),
+      quiet,
+      { now: () => NOW },
+    ).run();
+    expect(await events.listByContact(contactId)).toEqual([]);
+    expect(await events.existsSince(contactId, "payment_failed", daysAgo(30))).toBe(true);
+    expect(await events.existsSince(contactId, "payment_failed", daysAgo(10))).toBe(false);
+
+    await db.delete(schema.contacts).where(eq(schema.contacts.id, contactId));
+    expect(await stats()).toEqual([]);
+  });
+
+  it("is filled once from the events that came before it", async () => {
+    const a = await seedContact();
+    const b = await seedContact();
+    await db.insert(schema.contactEvents).values([
+      { ...a, name: "paid", createdAt: daysAgo(9) },
+      { ...a, name: "paid", createdAt: daysAgo(3) },
+      { ...b, name: "paid", createdAt: daysAgo(5) },
+    ]);
+    // Came after the update, before the fill: in the log and counted already.
+    const fresh = await events.record({ ...a, name: "paid", payload: {} });
+
+    expect(await backfillContactEventStats(db)).toEqual({ status: "done", rows: 2 });
+    expect(await stats()).toEqual([
+      { ...a, name: "paid", count: 3, firstAt: daysAgo(9), lastAt: fresh!.createdAt },
+      { ...b, name: "paid", count: 1, firstAt: daysAgo(5), lastAt: daysAgo(5) },
+    ]);
+    expect(await backfillContactEventStats(db)).toEqual({ status: "already_done" });
+    const [mark] = await db.select().from(schema.systemState).where(eq(schema.systemState.key, CONTACT_EVENT_STATS_BACKFILL_KEY));
+    expect(mark.value).toMatchObject({ rows: 2 });
   });
 });

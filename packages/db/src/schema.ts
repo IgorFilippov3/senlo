@@ -850,6 +850,33 @@ export const contactEvents = pgTable(
 );
 
 /**
+ * What each contact did, in short: per event name, the first time, the last
+ * time and how often. Retention deletes `contact_events` but not this, so
+ * "did not log in for 14 days" can be answered on a plan that keeps events
+ * for 7. No payloads. Written with the event, in its transaction.
+ */
+export const contactEventStats = pgTable(
+  "contact_event_stats",
+  {
+    contactId: integer("contact_id")
+      .notNull()
+      .references(() => contacts.id, { onDelete: "cascade" }),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    count: integer("count").notNull(),
+    firstAt: timestamp("first_at", { withTimezone: true }).notNull(),
+    lastAt: timestamp("last_at", { withTimezone: true }).notNull(),
+  },
+  (t) => ({
+    pk: primaryKey({ columns: [t.contactId, t.name] }),
+    // Whose last `name` was in some span of time.
+    projectNameLastIdx: index("contact_event_stats_project_name_last_idx").on(t.projectId, t.name, t.lastAt),
+  }),
+);
+
+/**
  * The events a project described: what they mean, where they come from, their
  * payload fields. An event may come without a row here; Senlo's system events
  * never have one.
