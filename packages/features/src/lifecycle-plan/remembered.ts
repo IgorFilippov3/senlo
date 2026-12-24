@@ -10,7 +10,7 @@
 
 import type { LifecyclePlanValues } from "@senlo/core";
 
-export type RememberedBrand = Pick<LifecyclePlanValues, "productName" | "appUrl" | "billingUrl">;
+export type RememberedBrand = Pick<LifecyclePlanValues, "productName" | "appUrl" | "billingUrl" | "activityEvent">;
 
 const key = (projectId: number) => `senlo_plan_brand_${projectId}`;
 

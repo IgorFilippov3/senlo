@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { BILLING_EVENT_INFO, type BillingEventType } from "../billing-events";
 import { emailDesignDocumentSchema } from "../emailDesign";
-import { LIFECYCLE_PLAN, LIFECYCLE_PLAN_ITEM_IDS, findLifecyclePlanItem, lifecyclePlanEmails } from "../lifecycle-plan";
+import { LIFECYCLE_PLAN, LIFECYCLE_PLAN_ITEM_IDS, findLifecyclePlanItem, lifecyclePlanEmails, lifecyclePlanWorkflow } from "../lifecycle-plan";
 import { htmlToPlainText } from "../renderer/htmlToText";
 import { renderEmailDesign } from "../renderer/renderEmailDesign";
 import { INTEGRATION_ADAPTERS } from "../services/integrations/adapters";
 import { templateDesignWarnings } from "../template-warnings";
-import { evaluateConditions, lookupKey, type ConditionGroup, type ConditionSnapshot } from "../workflow-conditions";
+import { stoppedEventOf } from "../workflow-events";
+import { evaluateConditions, lookupKey, triggerAccepts, type ConditionGroup, type ConditionSnapshot } from "../workflow-conditions";
 import { exportEmailRefs, instantiateWorkflowExport, parseWorkflowExport } from "../workflow-export";
 import { validateWorkflowGraph } from "../workflow-graph";
 import { validateWorkflowSettings } from "../workflow-settings";
@@ -33,7 +34,7 @@ const received = (design: Parameters<typeof renderEmailDesign>[0], event: Record
   });
 
 describe("lifecycle plan", () => {
-  it("has the five automations, each once, in order", () => {
+  it("has the six automations, each once, in order", () => {
     expect(LIFECYCLE_PLAN.map((i) => i.id)).toEqual([...LIFECYCLE_PLAN_ITEM_IDS]);
     expect(findLifecyclePlanItem("dunning")?.name).toBe("Failed payment");
     expect(findLifecyclePlanItem("welcome")).toBeUndefined();
@@ -57,8 +58,11 @@ describe("lifecycle plan", () => {
         expect(validateWorkflowGraph(graph.nodes, graph.edges)).toEqual({ valid: true });
       });
 
-      it("uses only events every billing service sends", () => {
-        for (const name of automationEventNames(snapshotOf(item), item.workflow.settings)) {
+      it("uses only events every billing service sends, and the one of the app it asks for", () => {
+        const names = automationEventNames(snapshotOf(item), item.workflow.settings);
+        if (item.usesActivityEvent) expect(names).toContain("logged_in");
+        for (const name of names) {
+          if (item.usesActivityEvent && name === "logged_in") continue;
           for (const adapter of INTEGRATION_ADAPTERS) expect(adapter.events, `${adapter.provider}: ${name}`).toContain(name);
         }
       });
@@ -84,7 +88,7 @@ describe("lifecycle plan", () => {
       });
 
       it("shows no raw merge tag when the service left every field null", () => {
-        const { fields } = BILLING_EVENT_INFO[triggerOf(item)];
+        const { fields } = item.usesActivityEvent ? { fields: [] } : BILLING_EVENT_INFO[triggerOf(item)];
         const payload = Object.fromEntries(fields.map((f) => [f.name, null]));
         for (const { ref, subject, preheader, design } of emails) {
           expect(`${subject} ${preheader}`, ref).not.toContain("{{");
@@ -107,7 +111,7 @@ describe("lifecycle plan", () => {
           if (n.type === "delay" && n.data.unit === "days") day += Number(n.data.duration);
           return n.type === "action" ? [day] : [];
         });
-        if (item.id !== "trial-ending") expect(item.emails.map((e) => e.when)).toEqual(days.map((d) => (d === 0 ? "Right away" : `Day ${d}`)));
+        if (item.id !== "trial-ending" && item.id !== "inactive") expect(item.emails.map((e) => e.when)).toEqual(days.map((d) => (d === 0 ? "Right away" : `Day ${d}`)));
       });
 
       it("asks for the billing page exactly when an email links to it", () => {
@@ -121,6 +125,29 @@ describe("lifecycle plan", () => {
       });
     });
   }
+});
+
+describe("inactive customers", () => {
+  const item = findLifecyclePlanItem("inactive")!;
+  const triggerData = (event?: string) => lifecyclePlanWorkflow(item, event).nodes.find((n) => n.type === "trigger")!.data;
+
+  it("watch the event the user named", () => {
+    expect(stoppedEventOf(triggerData("project_opened"))).toEqual({ event: "project_opened", days: 14 });
+    // The plan itself stays as it is.
+    expect(stoppedEventOf(triggerData())).toEqual({ event: "logged_in", days: 14 });
+  });
+
+  it("leave out those who cancelled, not those whose status is unknown", () => {
+    const starts = (meta: Record<string, unknown>) => triggerAccepts(triggerData(), { name: "event_stopped", payload: {} }, { email: "a@b.co", meta });
+    expect(starts({ billing_status: "active" })).toBe(true);
+    expect(starts({})).toBe(true);
+    expect(starts({ billing_status: "canceled" })).toBe(false);
+  });
+
+  it("change nothing in an item that watches no event of the app", () => {
+    const dunning = findLifecyclePlanItem("dunning")!;
+    expect(lifecyclePlanWorkflow(dunning, "project_opened")).toBe(dunning.workflow);
+  });
 });
 
 describe("lifecycle plan emails", () => {

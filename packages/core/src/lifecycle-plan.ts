@@ -11,7 +11,9 @@
  *
  * Every item starts, stops and branches only on events that both services
  * send (`BILLING_EVENT_TYPES`, without `trial_ending`, which Paddle lacks),
- * so nothing here waits for the user's developer.
+ * so nothing here waits for the user's developer. Except "Inactive
+ * customers": no billing service knows who stopped coming, so it needs one
+ * event from the product, which the user names.
  *
  * The emails: a merge tag without a value is left in the text as it is, and
  * the services may send any field as null. So a field of the event stands
@@ -34,7 +36,7 @@ import { findWorkflowTemplate } from "./workflow-templates";
 
 export type { LifecyclePlanBrand } from "./lifecycle-plan-email";
 
-export const LIFECYCLE_PLAN_ITEM_IDS = ["trial-onboarding", "trial-ending", "new-customer", "dunning", "win-back"] as const;
+export const LIFECYCLE_PLAN_ITEM_IDS = ["trial-onboarding", "trial-ending", "new-customer", "inactive", "dunning", "win-back"] as const;
 export type LifecyclePlanItemId = (typeof LIFECYCLE_PLAN_ITEM_IDS)[number];
 
 /** A published number about this kind of email, with where it is from and what it does not say. */
@@ -59,6 +61,8 @@ export interface LifecyclePlanItem {
   emails: ReadonlyArray<{ ref: string; when: string }>;
   /** An email of it links to the page where customers change their card. */
   usesBillingPage: boolean;
+  /** It watches for an event of the user's own app, named when it is added (`activityEvent`). */
+  usesActivityEvent?: boolean;
   /** Its email steps name their emails by `emailRef`, the keys of `lifecyclePlanEmails`. */
   workflow: WorkflowExport;
 }
@@ -80,6 +84,8 @@ export interface LifecyclePlanValues {
   appUrl: string;
   /** Where customers change their card; empty: the app. */
   billingUrl?: string;
+  /** What the app sends whenever someone uses the product; asked for by items with `usesActivityEvent`. */
+  activityEvent?: string;
 }
 
 /** An item as the project has it, or does not yet. What it is for is in `LIFECYCLE_PLAN`. */
@@ -116,6 +122,7 @@ const dunning = findWorkflowTemplate("dunning")!;
 const TRIAL_ONBOARDING = "Welcomes a new trial, then offers help three days later. Stops when they subscribe.";
 const TRIAL_ENDING = "Reminds a customer three days and one day before the trial ends. Stops when they subscribe.";
 const NEW_CUSTOMER = "Thanks a customer when their subscription starts, once.";
+const INACTIVE = "Writes to a customer who has not used your product for 14 days, at most once in 60 days.";
 const FAILED_PAYMENT = "Reminds a customer three times in a week that the card needs an update. Stops when they pay.";
 const WIN_BACK = "Asks why, a week after a subscription ends. Skips those who left because a payment failed.";
 
@@ -205,6 +212,33 @@ export const LIFECYCLE_PLAN: readonly LifecyclePlanItem[] = [
     ),
   },
   {
+    id: "inactive",
+    name: "Inactive customers",
+    summary: INACTIVE,
+    why: "Many customers stop coming before they cancel. A short question at that moment tells you what is in the way while you can still do something about it.",
+    timing: "",
+    emails: [
+      { ref: "Is something in the way?", when: "After 14 quiet days" },
+    ],
+    usesBillingPage: false,
+    usesActivityEvent: true,
+    workflow: workflow(
+      "Inactive customers",
+      INACTIVE,
+      { kind: "lifecycle", entry: { mode: "after_exit", cooldown: { duration: 60, unit: "days" } } },
+      [
+        trigger("event_stopped", {
+          stoppedEvent: "logged_in",
+          days: 14,
+          // Who left is asked by Win-back. A status nobody told passes.
+          filters: { op: "and", rules: [{ source: "contact", path: "billing_status", operator: "neq", value: "canceled" }] },
+        }),
+        email("m1", "Is something in the way?"),
+      ],
+      chain("t", "m1"),
+    ),
+  },
+  {
     id: "dunning",
     name: "Failed payment",
     summary: FAILED_PAYMENT,
@@ -269,6 +303,15 @@ export const LIFECYCLE_PLAN: readonly LifecyclePlanItem[] = [
     ),
   },
 ];
+
+/** The item's automation for this user: with the event of their app where it needs one. */
+export function lifecyclePlanWorkflow(item: LifecyclePlanItem, activityEvent?: string): WorkflowExport {
+  if (!item.usesActivityEvent || !activityEvent) return item.workflow;
+  return {
+    ...item.workflow,
+    nodes: item.workflow.nodes.map((n) => (n.type === "trigger" ? { ...n, data: { ...n.data, stoppedEvent: activityEvent } } : n)),
+  };
+}
 
 /** The event that starts the item. */
 export function lifecyclePlanEvent(item: LifecyclePlanItem): string {
@@ -338,6 +381,19 @@ const LETTERS: Record<LifecyclePlanItemId, (product: string, links: { app: strin
         { text: `Thank you for subscribing to ${product}. Your subscription is active.` },
         { text: "Your plan: {{event.plan}}.", when: { variable: "event.plan", operator: "is_set" } },
         { text: "If anything breaks, or you wish something worked differently, reply to this email. A person reads it." },
+        { button: `Open ${product}`, href: app },
+      ],
+    },
+  }),
+  inactive: (product, { app }) => ({
+    "Is something in the way?": {
+      subject: `Is something in the way with ${product}?`,
+      preheader: "We have not seen you for a while.",
+      parts: [
+        { text: "Hi," },
+        { text: `You haven't used ${product} for a while. Did something get in the way, or have you just not needed it?` },
+        { text: "If something was missing or hard to do, reply and tell us. A person reads it." },
+        { text: "If you were just busy, everything is where you left it:" },
         { button: `Open ${product}`, href: app },
       ],
     },
@@ -414,6 +470,7 @@ const REASONS: Record<LifecyclePlanItemId, (product: string) => string> = {
   "trial-onboarding": (product) => `You get this email because you started a trial of ${product}.`,
   "trial-ending": (product) => `You get this email because you started a trial of ${product}.`,
   "new-customer": (product) => `You get this email because you subscribed to ${product}.`,
+  inactive: (product) => `You get this email because you have a ${product} account.`,
   dunning: (product) => `You get this email because of your ${product} subscription.`,
   "win-back": (product) => `You get this email because you had a ${product} subscription.`,
 };

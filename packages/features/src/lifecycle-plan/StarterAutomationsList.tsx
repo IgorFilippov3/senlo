@@ -6,7 +6,7 @@
 
 import React, { useState } from "react";
 import type { LifecyclePlanItem, LifecyclePlanItemId, LifecyclePlanItemState } from "@senlo/core";
-import { Badge, Button } from "@senlo/ui";
+import { Button } from "@senlo/ui";
 import { ChevronDown, Mail } from "lucide-react";
 import { planEmailsLabel, similarWarning } from "./planText";
 
@@ -25,7 +25,7 @@ export interface StarterAutomationsListProps {
   onOpenEmail: (item: LifecyclePlanItem, ref: string) => void;
 }
 
-/** The automations to pick from, a row with a checkbox each, and the one that cannot be offered yet. */
+/** The automations to pick from, a row with a checkbox each. */
 export function StarterAutomationsList({ offered, chosen, onToggle, onToggleAll, onOpenEmail }: StarterAutomationsListProps) {
   const some = chosen.size > 0;
   const all = chosen.size === offered.length;
@@ -56,15 +56,6 @@ export function StarterAutomationsList({ offered, chosen, onToggle, onToggleAll,
             onOpenEmail={(ref) => onOpenEmail(item, ref)}
           />
         ))}
-        <li className="space-y-1 py-4 pl-[3.25rem] pr-6">
-          <div className="flex items-center gap-2">
-            <h3 className="font-semibold text-zinc-500">Inactive customers</h3>
-            <Badge variant="outline">Soon</Badge>
-          </div>
-          <p className="text-sm text-zinc-500">
-            Writes to people who stopped using your product. Stripe and Paddle do not know that, so it needs a signal from the product itself.
-          </p>
-        </li>
       </ul>
     </div>
   );
@@ -87,6 +78,11 @@ function Row({
           <span className="space-y-1">
             <span className="block font-semibold text-zinc-900">{item.name}</span>
             <span className="block text-sm text-zinc-600">{item.summary}</span>
+            {item.usesActivityEvent && (
+              <span className="block text-sm text-zinc-500">
+                Stripe and Paddle do not know who uses your product, so it needs one event from your app. You name it when you add this.
+              </span>
+            )}
             {warning && <span className="block text-sm text-amber-800">{warning}</span>}
           </span>
         </label>

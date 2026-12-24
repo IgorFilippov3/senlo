@@ -26,7 +26,7 @@ export function useInstallLifecyclePlan(projectId: number) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (values: LifecyclePlanValues) =>
-      unwrapForm(await actions.lifecyclePlan.install(projectId, values), ["items", "productName", "appUrl", "billingUrl"]),
+      unwrapForm(await actions.lifecyclePlan.install(projectId, values), ["items", "productName", "appUrl", "billingUrl", "activityEvent"]),
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.templates.lists() });
       void queryClient.invalidateQueries({ queryKey: queryKeys.campaigns.all });

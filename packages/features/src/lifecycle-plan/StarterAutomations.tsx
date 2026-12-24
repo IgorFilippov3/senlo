@@ -8,11 +8,13 @@ import React, { useState } from "react";
 import { LIFECYCLE_PLAN, type LifecyclePlanItem, type LifecyclePlanItemId } from "@senlo/core";
 import { Button, Card } from "@senlo/ui";
 import { useHideLifecyclePlan, useLifecyclePlan } from "../data/lifecycle-plan";
+import { useProjectEvents } from "../data/events";
 import { useIntegrations } from "../data/integrations";
 import { ConnectServiceButtons } from "../integrations/ConnectServiceButtons";
 import { isConnected } from "../integrations/billingConnection";
 import { FormErrorBanner } from "../shared/FormErrorBanner";
 import { AddPlanDialog } from "./AddPlanDialog";
+import { ownEvents } from "./planText";
 import { PlanEmailDialog } from "./PlanEmailDialog";
 import { StarterAutomationsList } from "./StarterAutomationsList";
 
@@ -38,12 +40,14 @@ export function StarterAutomations({ projectId, mode = "offer", onAdded }: Start
   const { data: plan } = useLifecyclePlan(projectId);
   const { data: integrations } = useIntegrations(projectId);
   const hide = useHideLifecyclePlan(projectId);
-  /** What the user unticked: everything is chosen to start with. */
-  const [left, setLeft] = useState<ReadonlySet<LifecyclePlanItemId>>(new Set());
+  const { data: registry, isLoading: eventsLoading } = useProjectEvents(projectId);
+  /** What the user ticked and unticked. */
+  const [choice, setChoice] = useState<ReadonlyMap<LifecyclePlanItemId, boolean>>(new Map());
   const [adding, setAdding] = useState(false);
   const [email, setEmail] = useState<{ item: LifecyclePlanItem; ref: string } | null>(null);
 
-  if (!plan) return null;
+  // The events decide what is ticked at first.
+  if (!plan || eventsLoading) return null;
   const offered = LIFECYCLE_PLAN.flatMap((item) => {
     const state = plan.items.find((i) => i.id === item.id);
     return state && !state.workflow ? [{ item, similar: state.similar }] : [];
@@ -51,13 +55,12 @@ export function StarterAutomations({ projectId, mode = "offer", onAdded }: Start
   // An open dialog stays: it may be telling that a part of it failed.
   if (!adding && (offered.length === 0 || (mode === "offer" && plan.hidden))) return null;
 
-  const chosen = offered.map((o) => o.item).filter((item) => !left.has(item.id));
-  const toggle = (id: LifecyclePlanItemId) =>
-    setLeft((ids) => {
-      const next = new Set(ids);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
+  const events = registry?.events ?? [];
+  // Everything is chosen to start with, but what needs an event of the app only once the app sends some.
+  const isChosen = (item: LifecyclePlanItem) => choice.get(item.id) ?? (!item.usesActivityEvent || ownEvents(events).some((e) => e.lastSeenAt));
+  const chosen = offered.map((o) => o.item).filter(isChosen);
+  const choose = (items: LifecyclePlanItem[], on: (item: LifecyclePlanItem) => boolean) =>
+    setChoice(new Map([...choice, ...items.map((item) => [item.id, on(item)] as const)]));
 
   return (
     <Card className="overflow-hidden border-zinc-200 shadow-sm">
@@ -65,8 +68,8 @@ export function StarterAutomations({ projectId, mode = "offer", onAdded }: Start
         <div className="max-w-2xl space-y-1">
           <h2 className="text-lg font-semibold text-zinc-900">Starter automations</h2>
           <p className="text-sm text-zinc-600">
-            What a subscription product needs first, with the emails already written. They run by themselves when something happens in Stripe
-            or Paddle. Add them as drafts, then open each one and go live when you are ready.
+            What a subscription product needs first, with the emails already written. They run by themselves, most of them on what happens in
+            Stripe or Paddle. Add them as drafts, then open each one and go live when you are ready.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -88,7 +91,7 @@ export function StarterAutomations({ projectId, mode = "offer", onAdded }: Start
 
       {integrations && !integrations.some(isConnected) && (
         <div className="mx-6 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
-          <p className="text-sm text-zinc-700">Nothing starts them yet: connect the service your customers pay through.</p>
+          <p className="text-sm text-zinc-700">Most of them wait for Stripe or Paddle: connect the service your customers pay through.</p>
           <ConnectServiceButtons projectId={projectId} />
         </div>
       )}
@@ -96,8 +99,8 @@ export function StarterAutomations({ projectId, mode = "offer", onAdded }: Start
       <StarterAutomationsList
         offered={offered}
         chosen={new Set(chosen.map((item) => item.id))}
-        onToggle={toggle}
-        onToggleAll={() => setLeft(chosen.length === offered.length ? new Set(offered.map((o) => o.item.id)) : new Set())}
+        onToggle={(id) => choose(LIFECYCLE_PLAN.filter((item) => item.id === id), (item) => !isChosen(item))}
+        onToggleAll={() => choose(offered.map((o) => o.item), () => chosen.length < offered.length)}
         onOpenEmail={(item, ref) => setEmail({ item, ref })}
       />
 
@@ -105,6 +108,7 @@ export function StarterAutomations({ projectId, mode = "offer", onAdded }: Start
         <AddPlanDialog
           projectId={projectId}
           items={chosen}
+          events={ownEvents(events)}
           productName={plan.productName}
           onClose={() => setAdding(false)}
           onAdded={() => {

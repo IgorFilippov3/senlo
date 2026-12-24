@@ -5,17 +5,21 @@
 "use client";
 
 import React, { useState } from "react";
-import type { LifecyclePlanItem } from "@senlo/core";
+import { isValidEventName, type LifecyclePlanItem, type RegistryEvent } from "@senlo/core";
+import { SuggestInput, matchByName } from "@senlo/automation-builder/rules";
 import { Button, Dialog, FormField, Input } from "@senlo/ui";
 import { useInstallLifecyclePlan } from "../data/lifecycle-plan";
 import { FormErrorBanner } from "../shared/FormErrorBanner";
 import { readForm } from "../shared/readForm";
+import { activityEventGuess } from "./planText";
 import { readBrand, rememberBrand } from "./remembered";
 
 export interface AddPlanDialogProps {
   projectId: number;
   /** What was ticked. */
   items: LifecyclePlanItem[];
+  /** The events of the user's own app. */
+  events: RegistryEvent[];
   /** To start with, when this browser remembers none. */
   productName: string;
   onClose: () => void;
@@ -23,22 +27,24 @@ export interface AddPlanDialogProps {
 }
 
 /** Asks what the chosen automations' emails need, the product's name and links, and adds them as drafts. */
-export function AddPlanDialog({ projectId, items: ticked, productName, onClose, onAdded }: AddPlanDialogProps) {
+export function AddPlanDialog({ projectId, items: ticked, events, productName, onClose, onAdded }: AddPlanDialogProps) {
   const install = useInstallLifecyclePlan(projectId);
   // As they were when the dialog opened: after a failure half-way the list refetches under it.
   const [items] = useState(ticked);
   const [brand] = useState(() => readBrand(projectId));
   const asksBilling = items.some((i) => i.usesBillingPage);
+  const asksEvent = items.some((i) => i.usesActivityEvent);
+  const [activityEvent, setActivityEvent] = useState(() => brand.activityEvent || activityEventGuess(events));
   const label = `Add ${items.length} ${items.length === 1 ? "draft" : "drafts"}`;
 
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const { productName = "", appUrl = "", billingUrl = "" } = readForm(e.currentTarget);
     install.mutate(
-      { items: items.map((i) => i.id), productName, appUrl, billingUrl },
+      { items: items.map((i) => i.id), productName, appUrl, billingUrl, ...(asksEvent ? { activityEvent } : {}) },
       {
         onSuccess: () => {
-          rememberBrand(projectId, { productName, appUrl, ...(asksBilling ? { billingUrl } : {}) });
+          rememberBrand(projectId, { productName, appUrl, ...(asksBilling ? { billingUrl } : {}), ...(asksEvent ? { activityEvent } : {}) });
           onAdded();
         },
       },
@@ -57,6 +63,27 @@ export function AddPlanDialog({ projectId, items: ticked, productName, onClose, 
         {asksBilling && (
           <FormField label="Page where customers change their card" hint="Leave empty to use the link to your app.">
             <Input name="billingUrl" defaultValue={brand.billingUrl} placeholder="app.acme.com/billing" maxLength={500} />
+          </FormField>
+        )}
+        {asksEvent && (
+          <FormField
+            label="Event that shows someone uses your product"
+            required
+            hint={
+              events.some((e) => e.lastSeenAt)
+                ? "For Inactive customers. Your app sends it every time, for example when someone logs in."
+                : "For Inactive customers. Your app sends none yet: name one, such as logged_in, and the automation's Connect tab gives you the code."
+            }
+          >
+            <SuggestInput
+              aria-label="Event that shows someone uses your product"
+              className="text-sm"
+              placeholder="logged_in"
+              value={activityEvent}
+              onChange={(name) => setActivityEvent(name.toLowerCase())}
+              invalid={activityEvent !== "" && !isValidEventName(activityEvent)}
+              match={(typed) => matchByName(events, typed).map((e) => ({ value: e.name, detail: e.description }))}
+            />
           </FormField>
         )}
         <FormErrorBanner error={install.error?.message} />

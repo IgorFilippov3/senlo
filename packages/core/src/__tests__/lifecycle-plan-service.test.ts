@@ -6,7 +6,7 @@ import { ServiceHooks, type AuditEntry } from "../hooks";
 import { LIFECYCLE_PLAN_ITEM_IDS, type LifecyclePlanItemId } from "../lifecycle-plan";
 import { LifecyclePlanService, type LifecyclePlanRepositories } from "../services/lifecyclePlanService";
 
-const VALUES = { items: [...LIFECYCLE_PLAN_ITEM_IDS], productName: "Notes", appUrl: "app.notes.com", billingUrl: "" };
+const VALUES = { items: [...LIFECYCLE_PLAN_ITEM_IDS], productName: "Notes", appUrl: "app.notes.com", billingUrl: "", activityEvent: "logged_in" };
 
 /** In-memory repositories; deleting a template takes its triggers along, as the database does. */
 function setup(projectName = "Workspace") {
@@ -113,8 +113,8 @@ describe("LifecyclePlanService.install", () => {
     const { service, planItems, templates } = setup();
     expect(await service.install("alice", 1, { ...VALUES, items: ["win-back", "dunning", "dunning"] })).toEqual({ added: ["dunning", "win-back"] });
     const before = [...templates.values()];
-    expect(await service.install("alice", 1, { ...VALUES, productName: "Other" })).toEqual({ added: ["trial-onboarding", "trial-ending", "new-customer"] });
-    expect(new Set(planItems()).size).toBe(5);
+    expect(await service.install("alice", 1, { ...VALUES, productName: "Other" })).toEqual({ added: ["trial-onboarding", "trial-ending", "new-customer", "inactive"] });
+    expect(new Set(planItems()).size).toBe(6);
     expect([...templates.values()].slice(0, before.length)).toEqual(before);
     expect(await service.install("alice", 1, VALUES)).toEqual({ added: [] });
   });
@@ -131,9 +131,9 @@ describe("LifecyclePlanService.install", () => {
     const { service, planItems, templates, triggers } = setup();
     const results = await Promise.all([service.install("alice", 1, VALUES), service.install("alice", 1, VALUES)]);
     expect(results.flatMap((r) => r.added).sort()).toEqual([...LIFECYCLE_PLAN_ITEM_IDS].sort());
-    expect(planItems()).toHaveLength(5);
-    expect(templates.size).toBe(9);
-    expect(triggers.size).toBe(9);
+    expect(planItems()).toHaveLength(6);
+    expect(templates.size).toBe(10);
+    expect(triggers.size).toBe(10);
   });
 
   it("keeps the finished ones when one fails, cleans up after it, and a retry adds the rest", async () => {
@@ -144,8 +144,8 @@ describe("LifecyclePlanService.install", () => {
     expect(planItems()).toEqual(["trial-onboarding", "trial-ending"]);
     expect([...templates.values()].some((t) => t.name.startsWith("New customer"))).toBe(false);
 
-    expect(await service.install("alice", 1, VALUES)).toEqual({ added: ["new-customer", "dunning", "win-back"] });
-    expect(templates.size).toBe(9);
+    expect(await service.install("alice", 1, VALUES)).toEqual({ added: ["new-customer", "inactive", "dunning", "win-back"] });
+    expect(templates.size).toBe(10);
   });
 
   it("checks the form", async () => {
@@ -159,6 +159,20 @@ describe("LifecyclePlanService.install", () => {
     }
     expect(await refused({ billingUrl: "billing" })).toEqual(["billingUrl"]);
     expect(templates.size).toBe(0);
+  });
+
+  it("asks for the app's event only for the automation that watches it", async () => {
+    const { service, nodes, templates } = setup();
+    const add = (over: Record<string, unknown>) => service.install("alice", 1, { ...VALUES, items: ["inactive"], ...over });
+    for (const activityEvent of ["", undefined, "Not a name!", "segment_entered"]) {
+      expect(await fieldsOf(add({ activityEvent })), String(activityEvent)).toEqual(["activityEvent"]);
+    }
+    expect(templates.size).toBe(0);
+    await add({ items: ["dunning"], activityEvent: "" });
+    await add({ activityEvent: " Project_Opened " });
+    expect([...nodes.values()].at(-1)![0].data).toMatchObject({ event: "event_stopped", stoppedEvent: "project_opened", days: 14 });
+    // It is there already: nothing left to ask for.
+    expect(await add({ activityEvent: "" })).toEqual({ added: [] });
   });
 
   it("takes addresses as people type them", async () => {

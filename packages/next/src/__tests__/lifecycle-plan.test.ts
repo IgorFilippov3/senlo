@@ -5,8 +5,8 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { LIFECYCLE_PLAN, findLifecyclePlanItem, type LifecyclePlanItemId } from "@senlo/core";
-import { StarterAutomationsList, planEmailsLabel, similarWarning } from "@senlo/features";
+import { LIFECYCLE_PLAN, findLifecyclePlanItem, type LifecyclePlanItemId, type RegistryEvent } from "@senlo/core";
+import { StarterAutomationsList, activityEventGuess, planEmailsLabel, similarWarning } from "@senlo/features";
 
 describe("the starter automations in words", () => {
   it("says that the emails go out one after another", () => {
@@ -18,6 +18,17 @@ describe("the starter automations in words", () => {
     expect(similarWarning([])).toBeNull();
     expect(similarWarning([{ id: 1, name: "Old", status: "ARCHIVED" }])).toBeNull();
     expect(similarWarning([{ id: 1, name: "My dunning", status: "ACTIVE" }])).toContain('"My dunning"');
+  });
+});
+
+describe("activityEventGuess", () => {
+  const event = (name: string, over: Partial<RegistryEvent> = {}) => ({ name, kind: "described", source: "server", lastSeenAt: null, ...over }) as RegistryEvent;
+
+  it("takes a sign of use for what it is, and nothing else", () => {
+    expect(activityEventGuess([event("project_created"), event("user_logged_in")])).toBe("user_logged_in");
+    expect(activityEventGuess([event("login"), event("session_started")])).toBe("login");
+    expect(activityEventGuess([event("project_created")])).toBe("");
+    expect(activityEventGuess([event("session_started", { source: "integration" })])).toBe("");
   });
 });
 
@@ -43,9 +54,8 @@ describe("StarterAutomationsList", () => {
     expect(checked(render([]))).toBe(0);
   });
 
-  it("offers no Select all for a single one, and shows what is not possible yet", () => {
+  it("offers no Select all for a single one", () => {
     const html = render(["dunning"], [findLifecyclePlanItem("dunning")!]);
     expect(html).not.toContain("Select all");
-    expect(html).toContain("Inactive customers");
   });
 });

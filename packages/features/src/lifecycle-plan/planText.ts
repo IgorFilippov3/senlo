@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { LifecyclePlanItem, LifecyclePlanItemState } from "@senlo/core";
+import type { LifecyclePlanItem, LifecyclePlanItemState, RegistryEvent } from "@senlo/core";
 
 /** "3 emails over 7 days": they go out one after another, they are not a choice. */
 export function planEmailsLabel({ emails, timing }: Pick<LifecyclePlanItem, "emails" | "timing">): string {
@@ -15,4 +15,14 @@ export function similarWarning(similar: LifecyclePlanItemState["similar"]): stri
   if (others.length === 0) return null;
   const names = others.map((w) => `"${w.name}"`).join(", ");
   return `You already have ${names} for the same moment. With both on, customers get emails from both.`;
+}
+
+/** Events the user's own app sends or will send: not the billing services', not Senlo's. */
+export const ownEvents = (events: readonly RegistryEvent[]) => events.filter((e) => e.kind !== "system" && e.source !== "integration");
+
+const SIGN_OF_USE = /(^|_)(log(ged)?_?in|login|sign(ed)?_?in|session|app_open(ed)?|active)(_|$)/;
+
+/** The event of the app that most likely means "someone uses the product"; empty when none says so by its name. */
+export function activityEventGuess(events: readonly RegistryEvent[]): string {
+  return ownEvents(events).find((e) => SIGN_OF_USE.test(e.name))?.name ?? "";
 }

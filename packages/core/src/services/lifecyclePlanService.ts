@@ -6,12 +6,14 @@ import { z } from "zod";
 import { AccessGuard } from "../access";
 import { auditActor, type Caller } from "../caller";
 import type { Project, Workflow } from "../domain";
+import { FormValidationError } from "../errors";
 import { ServiceHooks } from "../hooks";
 import {
   LIFECYCLE_PLAN,
   LIFECYCLE_PLAN_ITEM_IDS,
   lifecyclePlanEmails,
   lifecyclePlanEvent,
+  lifecyclePlanWorkflow,
   type LifecyclePlanBrand,
   type LifecyclePlanItem,
   type LifecyclePlanItemId,
@@ -26,7 +28,8 @@ import type {
 } from "../ports";
 import { renderEmailDesign } from "../renderer/renderEmailDesign";
 import { parseInput } from "../validation";
-import { instantiateWorkflowExport } from "../workflow-export";
+import { EVENT_NAME_PATTERN, isReservedEvent } from "../workflow-events";
+import { instantiateWorkflowExport, type WorkflowExport } from "../workflow-export";
 import type { CampaignService } from "./campaignService";
 import { newNodeId } from "./workflowService";
 
@@ -61,6 +64,16 @@ export const InstallLifecyclePlanSchema = z.object({
   productName: z.string().max(80, "At most 80 characters").transform(plainProductName).pipe(z.string().min(1, "Enter your product's name")),
   appUrl: webAddress,
   billingUrl: z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? undefined : v), webAddress.optional()),
+  activityEvent: z.preprocess(
+    (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+    z
+      .string()
+      .trim()
+      .toLowerCase()
+      .regex(EVENT_NAME_PATTERN, "Event name: lowercase letters, digits and _ . : -, starting with a letter or digit, 64 characters at most")
+      .refine((name) => !isReservedEvent(name), "Senlo sends this event itself, choose one your app sends")
+      .optional(),
+  ),
 });
 
 export interface LifecyclePlanRepositories {
@@ -141,15 +154,18 @@ export class LifecyclePlanService {
    */
   async install(caller: Caller, projectId: number, rawInput: unknown): Promise<{ added: LifecyclePlanItemId[] }> {
     const project = await this.access.requireProject(caller, projectId, "write");
-    const { items, productName, appUrl, billingUrl } = parseInput(InstallLifecyclePlanSchema, rawInput);
+    const { items, productName, appUrl, billingUrl, activityEvent } = parseInput(InstallLifecyclePlanSchema, rawInput);
     const present = new Set((await this.repos.workflows.findByProject(projectId)).map((w) => w.planItem));
+    const wanted = LIFECYCLE_PLAN.filter((item) => items.includes(item.id) && !present.has(item.id));
+    if (!activityEvent && wanted.some((item) => item.usesActivityEvent)) {
+      throw FormValidationError.field("activityEvent", "Choose the event that shows someone uses your product");
+    }
     // The workspace's own sender. None before a domain is verified: the email then takes the domain's when it goes out.
     const { fromEmail } = await this.emails.emailDefaults(caller, projectId);
 
     const added: LifecyclePlanItemId[] = [];
-    for (const item of LIFECYCLE_PLAN) {
-      if (!items.includes(item.id) || present.has(item.id)) continue;
-      const workflow = await this.add(caller, projectId, item, { productName, appUrl, billingUrl }, fromEmail || null);
+    for (const item of wanted) {
+      const workflow = await this.add(caller, projectId, item, lifecyclePlanWorkflow(item, activityEvent), { productName, appUrl, billingUrl }, fromEmail || null);
       if (workflow) added.push(item.id);
     }
     await this.markHidden(project);
@@ -161,6 +177,7 @@ export class LifecyclePlanService {
     caller: Caller,
     projectId: number,
     item: LifecyclePlanItem,
+    automation: WorkflowExport,
     brand: LifecyclePlanBrand,
     fromEmail: string | null,
   ): Promise<Workflow | null> {
@@ -193,8 +210,8 @@ export class LifecyclePlanService {
         triggers.set(ref, trigger.id);
       }
 
-      const { name, description, settings } = item.workflow;
-      const graph = instantiateWorkflowExport(item.workflow, triggers, newNodeId);
+      const { name, description, settings } = automation;
+      const graph = instantiateWorkflowExport(automation, triggers, newNodeId);
       workflow = await this.repos.workflows.createPlanItem(
         { projectId, name, description, settings, planItem: item.id },
         graph.nodes,
