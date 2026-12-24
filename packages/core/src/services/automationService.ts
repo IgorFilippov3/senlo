@@ -8,6 +8,7 @@ import {
   ITriggeredSendLogRepository,
   ISuppressionRepository,
   ContactBlockedListener,
+  ContactChangeListener,
   CompleteStep,
   IProjectRepository,
   IEmailProviderRepository,
@@ -34,6 +35,7 @@ import { buildStepData } from "../workflow-step-data";
 import { isBranchingType } from "../workflow-graph";
 import { isSystemEvent, type WorkflowEvent } from "../workflow-events";
 import {
+  conditionContactOf,
   asDate,
   contactValue,
   evaluateConditions,
@@ -321,6 +323,8 @@ export class AutomationService {
     private readonly sms: AutomationSms | null = null,
     /** The described events: each keeps when it last came, past the event log's retention. */
     private readonly eventDefinitions: Pick<IEventDefinitionRepository, "markSeen"> | null = null,
+    /** Told of every event, Update contact step and unsubscribe: the contact's segments may be others now. */
+    private readonly contactChanged: ContactChangeListener | null = null,
   ) {
     for (const handler of this.builtinHandlers()) this.handlers.set(handler.type, handler);
   }
@@ -559,6 +563,7 @@ export class AutomationService {
     });
     if (!event) return { event: null, duplicate: true };
     await this.markEventSeen(projectId, name, event.createdAt);
+    await this.contactChanged?.(projectId, contactId);
 
     // The contact is read once, and only when a goal, wait or trigger has filters.
     const contact = lazyContact(() => this.contactSnapshot(contactId));
@@ -1621,6 +1626,7 @@ export class AutomationService {
     }
 
     await this.contactRepo.update(contact.id, updateData);
+    await this.contactChanged?.(contact.projectId, contact.id);
   }
 
   /**
@@ -1723,16 +1729,7 @@ export class AutomationService {
   /** The contact as conditions read it, or null when it is gone. */
   private async contactSnapshot(contactId: number): Promise<ConditionSnapshot["contact"] | null> {
     const contact = await this.contactRepo.findById(contactId);
-    if (!contact) return null;
-    return {
-      email: contact.email,
-      name: contact.name ?? null,
-      phone: contact.phone ?? null,
-      locale: contact.locale ?? null,
-      unsubscribed: Boolean((contact as { unsubscribed?: boolean }).unsubscribed),
-      smsOptedOut: Boolean(contact.smsOptedOut),
-      meta: (contact.meta as Record<string, unknown> | null) ?? {},
-    };
+    return contact && conditionContactOf(contact);
   }
 
   /**
@@ -1880,6 +1877,7 @@ export class AutomationService {
   readonly onContactBlocked: ContactBlockedListener = async ({ projectId, email, reason }) => {
     const contact = await this.contactRepo.findByEmail(projectId, email);
     if (!contact) return;
+    await this.contactChanged?.(projectId, contact.id);
     const ids = await this.executionRepo.cancelRunning(contact.id, {
       exitReason: reason === "UNSUBSCRIBE" ? "unsubscribed" : "suppressed",
       lifecycleOnly: true,

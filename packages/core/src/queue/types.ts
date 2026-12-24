@@ -53,6 +53,16 @@ export type AutomationJobData = {
   generation?: number;
 };
 
+/**
+ * `contact`: check one contact against its project's segments. `build`:
+ * check all contacts against one segment. `check`: the hourly look at rules
+ * with a span of time.
+ */
+export type SegmentJobData =
+  | { type: "contact"; projectId: number; contactId: number }
+  | { type: "build"; segmentId: number; revision: number }
+  | { type: "check" };
+
 /** The import of a connected service's customers; `startedAt` tells it from a later import of the same integration. */
 export type IntegrationJobData = {
   integrationId: number;

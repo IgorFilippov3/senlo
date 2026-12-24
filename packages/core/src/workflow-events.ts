@@ -12,6 +12,9 @@
 export const SYSTEM_EVENT_TYPES = ["contact_added", "contact_updated", "tag_added"] as const;
 export type SystemEventType = (typeof SYSTEM_EVENT_TYPES)[number];
 
+/** Events only Senlo itself sends: they are refused from outside. */
+export const RESERVED_EVENT_NAMES = ["segment_entered", "segment_exited"] as const;
+
 /** Lowercase, starts with a letter or digit, then `_ . : -`, 64 characters at most. */
 export const EVENT_NAME_PATTERN = /^[a-z0-9][a-z0-9_.:-]{0,63}$/;
 
@@ -22,6 +25,10 @@ export const MAX_IDEMPOTENCY_KEY_LENGTH = 255;
 
 export function isSystemEvent(name: string): name is SystemEventType {
   return (SYSTEM_EVENT_TYPES as readonly string[]).includes(name);
+}
+
+export function isReservedEvent(name: string): boolean {
+  return (RESERVED_EVENT_NAMES as readonly string[]).includes(name);
 }
 
 export function isValidEventName(name: string): boolean {

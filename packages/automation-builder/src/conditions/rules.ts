@@ -26,6 +26,7 @@ export const SOURCE_LABELS: Record<ConditionSource, string> = {
 export const SOURCES_BY_PLACE: Record<ConditionPlace, ConditionSource[]> = {
   condition: ["contact", "event", "history", "email"],
   trigger: ["contact", "event"],
+  segment: ["contact", "history"],
 };
 
 export const OPERATOR_LABELS: Record<RuleOperator, string> = {

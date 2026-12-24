@@ -6,7 +6,7 @@
 
 import { z } from "zod";
 import { EVENT_FIELD_TYPES } from "./domain";
-import { EVENT_NAME_PATTERN, isSystemEvent } from "./workflow-events";
+import { EVENT_NAME_PATTERN, isReservedEvent, isSystemEvent } from "./workflow-events";
 
 export const MAX_EVENT_FIELDS = 50;
 export const MAX_FIELD_NAME_LENGTH = 100;
@@ -50,7 +50,8 @@ export const CreateEventDefinitionSchema = z.object({
       EVENT_NAME_PATTERN,
       "Event name: lowercase letters, digits and _ . : -, starting with a letter or digit, 64 characters at most",
     )
-    .refine((name) => !isSystemEvent(name), "This is one of Senlo's own events, it is already in the list"),
+    .refine((name) => !isSystemEvent(name), "This is one of Senlo's own events, it is already in the list")
+    .refine((name) => !isReservedEvent(name), "Senlo sends this event itself, choose another name"),
   source: about.source.default("server"),
   description: about.description.optional(),
   fields: about.fields.optional(),

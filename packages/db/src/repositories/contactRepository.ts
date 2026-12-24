@@ -5,6 +5,23 @@ import { BaseRepository } from "./baseRepository";
 import { NodePgDatabase } from "drizzle-orm/node-postgres";
 import * as schema from "../schema";
 
+/** A row as the `Contact` everybody reads. */
+export function contactOf(row: typeof contacts.$inferSelect): Contact {
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    email: row.email,
+    name: row.name,
+    phone: row.phone,
+    meta: row.meta as Record<string, any> | null,
+    unsubscribed: row.unsubscribed,
+    unsubscribedAt: row.unsubscribedAt,
+    smsOptedOut: row.smsOptedOut,
+    smsOptedOutAt: row.smsOptedOutAt,
+    createdAt: row.createdAt,
+  };
+}
+
 /**
  * Repository for managing contacts (email subscribers) in the database.
  * Extends BaseRepository for common operations (findById, delete).
@@ -26,19 +43,7 @@ export class ContactRepository extends BaseRepository<
    * @returns The mapped Contact
    */
   protected mapToEntity(row: typeof contacts.$inferSelect): Contact {
-    return {
-      id: row.id,
-      projectId: row.projectId,
-      email: row.email,
-      name: row.name,
-      phone: row.phone,
-      meta: row.meta as Record<string, any> | null,
-      unsubscribed: row.unsubscribed,
-      unsubscribedAt: row.unsubscribedAt,
-      smsOptedOut: row.smsOptedOut,
-      smsOptedOutAt: row.smsOptedOutAt,
-      createdAt: row.createdAt,
-    };
+    return contactOf(row);
   }
 
   /**

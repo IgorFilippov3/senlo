@@ -4,11 +4,17 @@
 
 import { Queue } from "bullmq";
 import type { Redis } from "ioredis";
-import type { EmailJobData, AutomationJobData, IntegrationJobData } from "./types";
+import type { EmailJobData, AutomationJobData, IntegrationJobData, SegmentJobData } from "./types";
 
 export const EMAIL_QUEUE_NAME = "email-queue";
 export const AUTOMATION_QUEUE_NAME = "automation-queue";
 export const INTEGRATION_QUEUE_NAME = "integration-queue";
+export const SEGMENT_QUEUE_NAME = "segment-queue";
+
+const SEGMENT_CHECK_JOB = "segment-check";
+
+/** Every hour, off the round one. */
+const SEGMENT_CHECK_SCHEDULE = { pattern: "7 * * * *", tz: "UTC" };
 
 /** Where queues and workers keep their state. */
 export interface QueueConnection {
@@ -21,6 +27,7 @@ export interface SenloQueues {
   email: Queue<EmailJobData>;
   automation: Queue<AutomationJobData>;
   integration: Queue<IntegrationJobData>;
+  segment: Queue<SegmentJobData>;
 }
 
 /**
@@ -59,5 +66,19 @@ export function createQueues({ connection, prefix }: QueueConnection): SenloQueu
         removeOnFail: 50,
       },
     }),
+    segment: new Queue<SegmentJobData>(SEGMENT_QUEUE_NAME, {
+      ...options,
+      defaultJobOptions: {
+        attempts: 5,
+        backoff: { type: "exponential", delay: 1000 },
+        removeOnComplete: true,
+        removeOnFail: 50,
+      },
+    }),
   };
+}
+
+/** Registers the hourly look at segments with a span of time; an upsert, so any number of workers makes one job an hour. */
+export async function scheduleSegmentCheck(queue: Queue<SegmentJobData>): Promise<void> {
+  await queue.upsertJobScheduler(SEGMENT_CHECK_JOB, SEGMENT_CHECK_SCHEDULE, { name: "check", data: { type: "check" } });
 }

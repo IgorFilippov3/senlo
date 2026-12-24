@@ -11,6 +11,7 @@
  */
 export * from "./services/audienceService";
 export * from "./services/contactService";
+export * from "./services/segmentService";
 export * from "./services/authService";
 export * from "./services/automationService";
 export * from "./services/automationRunsService";

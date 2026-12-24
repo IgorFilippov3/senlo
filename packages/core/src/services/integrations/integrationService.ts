@@ -5,13 +5,14 @@
 import type { Queue } from "bullmq";
 import { AccessGuard } from "../../access";
 import { auditActor, type Caller } from "../../caller";
-import type { Integration, IntegrationImport, IntegrationSubscription, IntegrationWebhook, PublicIntegration } from "../../domain";
+import type { Contact, Integration, IntegrationImport, IntegrationSubscription, IntegrationWebhook, PublicIntegration } from "../../domain";
 import { NotFoundError, QuotaExceededError, ValidationError } from "../../errors";
 import { ServiceHooks } from "../../hooks";
 import { consoleLogger, logError, type Logger } from "../../logger";
 import type { ContactRepository, IIntegrationRepository, IProjectRepository } from "../../ports";
 import type { IntegrationJobData } from "../../queue/types";
 import type { AudienceService } from "../audienceService";
+import type { SegmentService } from "../segmentService";
 import type { EventRegistryService } from "../eventRegistryService";
 import { INTEGRATION_ADAPTERS } from "./adapters";
 import { contactForCustomer } from "./customerContact";
@@ -37,6 +38,7 @@ export interface IntegrationServiceDeps {
   audience: Pick<AudienceService, "addContactQuietly">;
   /** Where imports are queued for the worker. Without it nothing can be imported. */
   queue?: Pick<Queue<IntegrationJobData>, "add">;
+  segments?: Pick<SegmentService, "refreshContact">;
 }
 
 /**
@@ -177,6 +179,7 @@ export class IntegrationService {
         try {
           const contact = await contactForCustomer(this.repos.contacts, this.deps.audience, integration.projectId, customer);
           await this.repos.contacts.mergeAttributes(contact.id, { ...attributes });
+          await this.putIntoSegments(contact);
           await this.rememberNew(integrationId, subscriptions);
           contacts++;
         } catch (error) {
@@ -195,6 +198,15 @@ export class IntegrationService {
       } catch (writeError) {
         logError(this.logger, "Could not note a failed integration import", writeError, { integrationId });
       }
+    }
+  }
+
+  /** At once and silently: a customer of years must not count as having just become one. */
+  private async putIntoSegments({ id, projectId }: Contact): Promise<void> {
+    try {
+      await this.deps.segments?.refreshContact(projectId, id, { silent: true });
+    } catch (error) {
+      logError(this.logger, "Could not check an imported contact's segments", error, { projectId, contactId: id });
     }
   }
 

@@ -102,7 +102,8 @@ export type AuditTargetType =
   | "template"
   | "trigger"
   | "event"
-  | "integration";
+  | "integration"
+  | "segment";
 
 export interface AuditLog {
   record(entry: AuditEntry): Promise<void>;

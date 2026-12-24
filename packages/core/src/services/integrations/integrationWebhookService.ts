@@ -6,7 +6,7 @@ import type { BillingAttributes, BillingEventType } from "../../billing-events";
 import type { Integration, IntegrationSubscription, IntegrationWebhook } from "../../domain";
 import { QuotaExceededError } from "../../errors";
 import { consoleLogger, logError, type Logger } from "../../logger";
-import type { ContactRepository, IContactEventRepository, IIntegrationRepository } from "../../ports";
+import type { ContactChangeListener, ContactRepository, IContactEventRepository, IIntegrationRepository } from "../../ports";
 import type { AudienceService } from "../audienceService";
 import type { AutomationService } from "../automationService";
 import type { EventRegistryService } from "../eventRegistryService";
@@ -39,6 +39,8 @@ export class IntegrationWebhookService {
     private readonly registry: Pick<EventRegistryService, "describeIntegrationEvents">,
     private readonly logger: Logger = consoleLogger,
     adapters: readonly IntegrationAdapter[] = INTEGRATION_ADAPTERS,
+    /** Told of new billing attributes that come without an event; an event tells by itself. */
+    private readonly contactChanged: ContactChangeListener | null = null,
   ) {
     this.adapters = new Map(adapters.map((a) => [a.provider, a]));
   }
@@ -101,6 +103,7 @@ export class IntegrationWebhookService {
             idempotencyKey: update.eventKey ? `${integration.provider}:${update.eventKey}` : idempotencyKey,
           });
           if (duplicate) {
+            if (attributes) await this.contactChanged?.(projectId, contact.id);
             await this.remember(integration, update.subscription);
             return { status: "duplicate" };
           }
@@ -109,6 +112,8 @@ export class IntegrationWebhookService {
           if (!(error instanceof QuotaExceededError)) throw error;
           detail = error.message;
         }
+      } else {
+        await this.contactChanged?.(projectId, contact.id);
       }
       // After the event: until it is stored, a repeated webhook has to find the state before the change.
       await this.remember(integration, update.subscription);

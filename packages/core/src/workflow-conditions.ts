@@ -13,6 +13,7 @@
  * worker, and passed in as `lookups`.
  */
 
+import type { Contact } from "./domain";
 import { isValidEventName, type WorkflowEvent } from "./workflow-events";
 
 export const RULE_OPERATORS = [
@@ -40,8 +41,12 @@ export type ConditionRule =
   | { source: "event"; path: string; operator: RuleOperator; value?: unknown }
   /** A step's output (HTTP body, a waited event's payload). */
   | { source: "step"; nodeId: string; path: string; operator: RuleOperator; value?: unknown }
-  /** Whether the contact did `event` (ever, or in the last `withinDays` days). Not limited by the event log's retention. */
-  | { source: "history"; event: string; did: boolean; withinDays?: number }
+  /**
+   * Whether the contact did `event` (ever, or in the last `withinDays` days).
+   * Not limited by the event log's retention. `times`: at least so often,
+   * ever; segments only.
+   */
+  | { source: "history"; event: string; did: boolean; withinDays?: number; times?: number }
   /** Whether the email of an email step was opened / clicked. */
   | { source: "email"; nodeId: string; state: "opened" | "not_opened" | "clicked" | "not_clicked" };
 
@@ -71,6 +76,19 @@ export interface ConditionSnapshot {
   lookups?: ReadonlyMap<string, boolean>;
 }
 
+/** The contact as `contact` rules read it. */
+export function conditionContactOf(contact: Contact): ConditionSnapshot["contact"] {
+  return {
+    email: contact.email,
+    name: contact.name ?? null,
+    phone: contact.phone ?? null,
+    locale: contact.locale ?? null,
+    unsubscribed: Boolean((contact as { unsubscribed?: boolean }).unsubscribed),
+    smsOptedOut: Boolean(contact.smsOptedOut),
+    meta: (contact.meta as Record<string, unknown> | null) ?? {},
+  };
+}
+
 export type LookupRule = Extract<ConditionRule, { source: "history" | "email" }>;
 
 export function isConditionGroup(value: ConditionRule | ConditionGroup): value is ConditionGroup {
@@ -80,7 +98,7 @@ export function isConditionGroup(value: ConditionRule | ConditionGroup): value i
 /** The key a lookup's answer is stored under. */
 export function lookupKey(rule: LookupRule): string {
   return rule.source === "history"
-    ? `history:${rule.event}:${rule.withinDays ?? "ever"}`
+    ? `history:${rule.event}:${rule.withinDays ?? "ever"}${rule.times === undefined ? "" : `:x${rule.times}`}`
     : `email:${rule.nodeId}:${rule.state.startsWith("not_") ? rule.state.slice(4) : rule.state}`;
 }
 
@@ -243,12 +261,13 @@ function order(a: unknown, b: unknown): number {
   return text(a).localeCompare(text(b));
 }
 
-/** Where a group is used: a trigger's filters read only the contact and the event. */
-export type ConditionPlace = "condition" | "trigger";
+/** Where a group is used: a trigger's filters read only the contact and the event, a segment has no run to read from. */
+export type ConditionPlace = "condition" | "trigger" | "segment";
 
 const SOURCES: Record<ConditionPlace, readonly ConditionSource[]> = {
   condition: ["contact", "event", "step", "history", "email"],
   trigger: ["contact", "event"],
+  segment: ["contact", "history"],
 };
 
 /** The deepest nesting the builder offers: a group of rules and groups of rules. */
@@ -288,7 +307,9 @@ function ruleProblems(
   { emailNodeIds, stepNodeIds }: { emailNodeIds?: readonly string[]; stepNodeIds?: readonly string[] },
 ): string[] {
   if (!rule || typeof rule !== "object" || !SOURCES[place].includes(rule.source)) {
-    return [place === "trigger" ? "A trigger filter can only check the contact or the event." : "A rule has an unknown source."];
+    if (place === "trigger") return ["A trigger filter can only check the contact or the event."];
+    if (place === "segment") return ["A segment can only check the contact and what they did."];
+    return ["A rule has an unknown source."];
   }
   switch (rule.source) {
     case "contact":
@@ -311,6 +332,11 @@ function ruleProblems(
       if (typeof rule.did !== "boolean") problems.push('A history rule must say "did" or "did not".');
       if (rule.withinDays !== undefined && (!Number.isInteger(rule.withinDays) || rule.withinDays < 1)) {
         problems.push("A history rule's window must be a whole number of days.");
+      }
+      if (rule.times !== undefined) {
+        if (place !== "segment") problems.push("Only a segment can check how often something was done.");
+        else if (!Number.isInteger(rule.times) || rule.times < 1) problems.push("How often must be a whole number, 1 or more.");
+        else if (rule.withinDays !== undefined) problems.push("A rule can check how often, or in how many days, not both.");
       }
       return problems;
     }

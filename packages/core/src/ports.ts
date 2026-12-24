@@ -1,4 +1,5 @@
 import type { ContactListFilter, ContactListItem, ContactTimelineCursor, ContactTimelineEntry } from "./contact-directory";
+import type { ContactHistory, Segment, SegmentChange, SegmentSummary } from "./segments";
 import type { ApiPermission } from "./api-principal";
 import type {
   User,
@@ -383,6 +384,47 @@ export interface IContactDirectoryRepository {
     options: { limit: number; after?: ContactTimelineCursor },
   ): Promise<{ entries: ContactTimelineEntry[]; last: ContactTimelineCursor | null }>;
 }
+
+/** Segments, who is in them, and the reads that keep them up to date. */
+export interface ISegmentRepository {
+  /** Sorted by name. */
+  findByProject(projectId: number): Promise<SegmentSummary[]>;
+  findById(id: number): Promise<Segment | null>;
+  anyInProject(projectId: number): Promise<boolean>;
+  /** Of every project, by id, for the hourly check. */
+  listAll(options: { afterId: number; limit: number }): Promise<Segment[]>;
+  /** Created `building`. Null when the project has a segment of this name. */
+  create(data: Pick<Segment, "projectId" | "name" | "rules">): Promise<Segment | null>;
+  /** With `rules` the segment goes back to `building`, one revision up. */
+  update(id: number, data: { name?: string; rules?: Segment["rules"] }): Promise<Segment | null>;
+  /** With its members. */
+  delete(id: number): Promise<void>;
+  /** The build of this revision goes on. False when it is no longer wanted. */
+  touchBuild(id: number, revision: number): Promise<boolean>;
+  /** `ready`, with time counted up to `checkedAt`. */
+  finishBuild(id: number, revision: number, checkedAt: Date): Promise<void>;
+  markChecked(id: number, revision: number, checkedAt: Date): Promise<void>;
+  /** By id, starting after `afterId`. */
+  contactIds(projectId: number, options: { afterId: number; limit: number }): Promise<number[]>;
+  /** Contacts whose last `event` was at `from` or later and before `before`; by id, starting after `afterId`. */
+  contactIdsByLastEvent(
+    projectId: number,
+    options: { event: string; from: Date; before: Date; afterId: number; limit: number },
+  ): Promise<number[]>;
+  /**
+   * Puts the contacts into the project's segments (or only `segmentIds`)
+   * that `matches` says they belong in, and takes them out of the others.
+   * Contacts are locked and read afresh meanwhile, so of two at once for one
+   * contact the later one sees what the first did. Returns what changed.
+   */
+  evaluate(
+    options: { projectId: number; contactIds: readonly number[]; segmentIds?: readonly number[]; silent?: boolean },
+    matches: (segment: Segment, contact: Contact, history: ContactHistory) => boolean,
+  ): Promise<SegmentChange[]>;
+}
+
+/** Told that a contact's fields or attributes changed, or that they did something. Never throws. */
+export type ContactChangeListener = (projectId: number, contactId: number) => Promise<void>;
 
 /**
  * Told when a contact may no longer get mail: they unsubscribed, or a

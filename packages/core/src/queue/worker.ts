@@ -1,6 +1,7 @@
 import { Worker, Job, UnrecoverableError } from "bullmq";
-import type { EmailJobData, AutomationJobData, IntegrationJobData } from "./types";
+import type { EmailJobData, AutomationJobData, IntegrationJobData, SegmentJobData } from "./types";
 import type { IntegrationService } from "../services/integrations/integrationService";
+import type { SegmentService } from "../services/segmentService";
 import type { EmailProviderType } from "../domain";
 import type { ContactBlockedListener, HostedSending, IProjectRepository, TestSandbox } from "../ports";
 import {
@@ -31,6 +32,7 @@ import {
   AUTOMATION_QUEUE_NAME,
   EMAIL_QUEUE_NAME,
   INTEGRATION_QUEUE_NAME,
+  SEGMENT_QUEUE_NAME,
   type QueueConnection,
 } from "./queue";
 
@@ -621,5 +623,16 @@ export function createIntegrationWorker(
       await integrations.runImport(job.data);
     },
     { connection: connection as any, prefix, concurrency: 2 },
+  );
+}
+
+/** Keeps segments up to date. A build takes one of the places, contacts go on in the others. */
+export function createSegmentWorker(segments: Pick<SegmentService, "run">, { connection, prefix }: QueueConnection) {
+  return new Worker(
+    SEGMENT_QUEUE_NAME,
+    async (job: Job<SegmentJobData>) => {
+      await segments.run(job.data);
+    },
+    { connection: connection as any, prefix, concurrency: 5 },
   );
 }

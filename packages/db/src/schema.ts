@@ -876,6 +876,48 @@ export const contactEventStats = pgTable(
   }),
 );
 
+/** Groups of contacts by rules; see `Segment` in core. */
+export const segments = pgTable(
+  "segments",
+  {
+    id: serial("id").primaryKey(),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    /** `ConditionGroup`. */
+    rules: jsonb("rules").notNull(),
+    /** `building` or `ready`. */
+    status: text("status").notNull().default("building"),
+    revision: integer("revision").notNull().default(1),
+    buildProgressAt: timestamp("build_progress_at", { withTimezone: true }).notNull().defaultNow(),
+    checkedAt: timestamp("checked_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    projectNameUnq: unique("segments_project_name_unq").on(t.projectId, t.name),
+  }),
+);
+
+/** Who is in a segment now, and since when. */
+export const segmentMembers = pgTable(
+  "segment_members",
+  {
+    segmentId: integer("segment_id")
+      .notNull()
+      .references(() => segments.id, { onDelete: "cascade" }),
+    contactId: integer("contact_id")
+      .notNull()
+      .references(() => contacts.id, { onDelete: "cascade" }),
+    enteredAt: timestamp("entered_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    pk: primaryKey({ columns: [t.segmentId, t.contactId] }),
+    contactIdx: index("segment_members_contact_idx").on(t.contactId),
+  }),
+);
+
 /**
  * The events a project described: what they mean, where they come from, their
  * payload fields. An event may come without a row here; Senlo's system events

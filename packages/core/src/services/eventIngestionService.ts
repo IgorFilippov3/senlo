@@ -10,6 +10,7 @@ import { readPhoneField } from "../phone";
 import { parseInput } from "../validation";
 import {
   EVENT_NAME_PATTERN,
+  isReservedEvent,
   MAX_EVENT_PAYLOAD_BYTES,
   MAX_IDEMPOTENCY_KEY_LENGTH,
 } from "../workflow-events";
@@ -30,7 +31,8 @@ export const EventRequestSchema = z
       .regex(
         EVENT_NAME_PATTERN,
         "Event name: lowercase letters, digits and _ . : -, starting with a letter or digit, 64 characters at most",
-      ),
+      )
+      .refine((name) => !isReservedEvent(name), "Senlo sends this event itself, choose another name"),
     email: z.string().trim().min(1, "Email is required").email(),
     name: z.string().optional(),
     /**

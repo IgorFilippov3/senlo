@@ -1,0 +1,134 @@
+// SPDX-FileCopyrightText: 2026 Igor Filippov <https://github.com/IgorFilippov3>
+//
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { matchesSegment, type ConditionGroup, type Segment } from "@senlo/core";
+import type { Database } from "../client";
+import * as schema from "../schema";
+import { ContactRepository } from "../repositories/contactRepository";
+import { ContactEventRepository } from "../repositories/contactEventRepository";
+import { SegmentRepository } from "../repositories/segmentRepository";
+import { createTestDb, seedCampaign } from "./test-db";
+
+const TRIAL: ConditionGroup = { op: "and", rules: [{ source: "contact", path: "billing_status", operator: "eq", value: "trialing" }] };
+const ACTIVE: ConditionGroup = { op: "and", rules: [{ source: "history", event: "logged_in", did: true, withinDays: 14 }] };
+
+let db: Database;
+let close: () => Promise<void>;
+let repo: SegmentRepository;
+let contacts: ContactRepository;
+let projectId: number;
+
+beforeEach(async () => {
+  ({ db, close } = await createTestDb());
+  repo = new SegmentRepository(db);
+  contacts = new ContactRepository(db);
+  ({ projectId } = await seedCampaign(db));
+});
+
+afterEach(async () => {
+  await close();
+});
+
+const person = async (email: string, meta: Record<string, unknown> = {}, project = projectId) =>
+  (await contacts.create({ projectId: project, email, meta })).id;
+const evaluate = (contactIds: number[], options: { segmentIds?: number[]; silent?: boolean } = {}) =>
+  repo.evaluate({ projectId, contactIds, ...options }, (s, contact, history) => matchesSegment(s.rules, contact, history, new Date()));
+const make = async (name: string, rules: ConditionGroup, ready = true): Promise<Segment> => {
+  const segment = (await repo.create({ projectId, name, rules }))!;
+  if (ready) await repo.finishBuild(segment.id, segment.revision, new Date());
+  return segment;
+};
+const members = async () => Object.fromEntries((await repo.findByProject(projectId)).map((s) => [s.name, s.memberCount]));
+
+describe("segments", () => {
+  it("are created building, by names of their own", async () => {
+    const segment = await make("On trial", TRIAL, false);
+    expect(segment).toMatchObject({ projectId, name: "On trial", rules: TRIAL, status: "building", revision: 1, checkedAt: null });
+    expect(await repo.create({ projectId, name: "On trial", rules: ACTIVE })).toBeNull();
+    expect(await repo.anyInProject(projectId)).toBe(true);
+    expect(await repo.anyInProject(projectId + 1)).toBe(false);
+  });
+
+  it("start over with other rules, not with another name", async () => {
+    const { id } = await make("On trial", TRIAL);
+    expect(await repo.update(id, { name: "Trials" })).toMatchObject({ name: "Trials", status: "ready", revision: 1 });
+    expect(await repo.update(id, { rules: ACTIVE })).toMatchObject({ name: "Trials", rules: ACTIVE, status: "building", revision: 2 });
+    // The build of the first rules is over.
+    expect(await repo.touchBuild(id, 1)).toBe(false);
+    await repo.finishBuild(id, 1, new Date());
+    expect((await repo.findById(id))?.status).toBe("building");
+    expect(await repo.touchBuild(id, 2)).toBe(true);
+  });
+});
+
+describe("evaluating contacts", () => {
+  it("puts in who belongs and takes out who does not, and says it once", async () => {
+    const segment = await make("On trial", TRIAL);
+    const ann = await person("ann@x.io", { billing_status: "trialing" });
+    const bob = await person("bob@x.io");
+    const entered = { segmentId: segment.id, contactId: ann, entered: true, silent: false };
+    expect(await evaluate([ann, bob])).toEqual([entered]);
+    expect(await evaluate([ann, bob])).toEqual([]);
+    expect(await members()).toEqual({ "On trial": 1 });
+
+    await contacts.mergeAttributes(ann, { billing_status: "active" });
+    expect(await evaluate([ann])).toEqual([{ ...entered, entered: false }]);
+    expect(await members()).toEqual({ "On trial": 0 });
+  });
+
+  it("reads what each contact did", async () => {
+    await make("Active", ACTIVE);
+    const ann = await person("ann@x.io");
+    const bob = await person("bob@x.io");
+    await new ContactEventRepository(db).record({ projectId, contactId: ann, name: "logged_in", payload: {} });
+    expect((await evaluate([ann, bob])).map((c) => c.contactId)).toEqual([ann]);
+  });
+
+  it("is silent while the segment is built, and when asked to be", async () => {
+    const building = await make("New", TRIAL, false);
+    const ready = await make("Old", TRIAL);
+    const ann = await person("ann@x.io", { billing_status: "trialing" });
+    const bob = await person("bob@x.io", { billing_status: "trialing" });
+    const silent = Object.fromEntries((await evaluate([ann])).map((c) => [c.segmentId, c.silent]));
+    expect(silent).toEqual({ [building.id]: true, [ready.id]: false });
+    expect((await evaluate([bob], { silent: true })).every((c) => c.silent)).toBe(true);
+  });
+
+  it("looks only at the segments asked for, and never at another project's contacts", async () => {
+    const one = await make("One", TRIAL);
+    await make("Two", TRIAL);
+    const ann = await person("ann@x.io", { billing_status: "trialing" });
+    const other = await seedCampaign(db);
+    const stranger = await person("eve@x.io", { billing_status: "trialing" }, other.projectId);
+    expect((await evaluate([ann, stranger], { segmentIds: [one.id] })).map((c) => c.contactId)).toEqual([ann]);
+    expect(await members()).toEqual({ One: 1, Two: 0 });
+  });
+
+  it("forgets deleted contacts and segments", async () => {
+    const { id } = await make("On trial", TRIAL);
+    const ann = await person("ann@x.io", { billing_status: "trialing" });
+    const bob = await person("bob@x.io", { billing_status: "trialing" });
+    await evaluate([ann, bob]);
+    await contacts.delete(ann);
+    expect(await members()).toEqual({ "On trial": 1 });
+    await repo.delete(id);
+    expect(await db.select().from(schema.segmentMembers)).toEqual([]);
+  });
+});
+
+it("finds contacts by when they last did something, in pages", async () => {
+  const at = (day: number) => new Date(`2026-12-${String(day).padStart(2, "0")}T00:00:00Z`);
+  const ids: number[] = [];
+  for (const day of [1, 2, 3, 4]) {
+    const contactId = await person(`c${day}@x.io`);
+    ids.push(contactId);
+    await db.insert(schema.contactEventStats).values({ contactId, projectId, name: "logged_in", count: 1, firstAt: at(day), lastAt: at(day) });
+  }
+  const span = { event: "logged_in", from: at(2), before: at(4) };
+  expect(await repo.contactIdsByLastEvent(projectId, { ...span, afterId: 0, limit: 10 })).toEqual([ids[1], ids[2]]);
+  expect(await repo.contactIdsByLastEvent(projectId, { ...span, afterId: 0, limit: 1 })).toEqual([ids[1]]);
+  expect(await repo.contactIdsByLastEvent(projectId, { ...span, afterId: ids[1], limit: 1 })).toEqual([ids[2]]);
+  expect(await repo.contactIds(projectId, { afterId: ids[0], limit: 2 })).toEqual([ids[1], ids[2]]);
+});

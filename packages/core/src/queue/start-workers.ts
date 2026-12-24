@@ -24,13 +24,14 @@ import {
   scheduleAutomationSweep,
   scheduleLogRetention,
 } from "./maintenance";
-import { createQueues, type QueueConnection } from "./queue";
+import { createQueues, scheduleSegmentCheck, type QueueConnection } from "./queue";
 import {
   AutomationWorkerProcessor,
   EmailWorkerProcessor,
   createAutomationWorker,
   createEmailWorker,
   createIntegrationWorker,
+  createSegmentWorker,
 } from "./worker";
 
 export interface RunningWorkers {
@@ -127,6 +128,7 @@ export function startWorkers({
     ["email", createEmailWorker(emailProcessor, connection)],
     ["automation", createAutomationWorker(automationProcessor, connection)],
     ["integration", createIntegrationWorker(services.integrations, connection)],
+    ["segment", createSegmentWorker(services.segment, connection)],
   ];
 
   // The maintenance worker runs the automation sweeper every five minutes
@@ -145,6 +147,7 @@ export function startWorkers({
   const scheduleFailed = (what: string) => (error: unknown) =>
     logger.error(`Failed to schedule ${what}`, { error: error instanceof Error ? error.message : String(error) });
   scheduleAutomationSweep(maintenanceQueue).catch(scheduleFailed("the automation sweeper"));
+  scheduleSegmentCheck(queues.segment).catch(scheduleFailed("the segment check"));
   if (logRetention) scheduleLogRetention(maintenanceQueue).catch(scheduleFailed("log retention"));
 
   for (const [name, worker] of workers) {

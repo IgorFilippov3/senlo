@@ -34,6 +34,7 @@ function setup(updates: Record<string, unknown>, stored: Partial<Contact> = {}) 
   const { repo: executions, steps } = fakeExecutions();
   const logger: Logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const update = vi.fn(async () => null);
+  const contactChanged = vi.fn(async () => {});
   const service = new AutomationService(
     {
       findById: async () => ({ id: 10, projectId: 1, status: "ACTIVE", activeVersionId: 1 }),
@@ -41,19 +42,27 @@ function setup(updates: Record<string, unknown>, stored: Partial<Contact> = {}) 
     } as never,
     executions,
     {
-      findById: async () => ({ id: 3, email: "ann@x.io", name: "Ann", locale: null, meta: { plan: "free" }, ...stored }),
+      findById: async () => ({ id: 3, projectId: 1, email: "ann@x.io", name: "Ann", locale: null, meta: { plan: "free" }, ...stored }),
       update,
     } as never,
     { record: vi.fn(), existsSince: vi.fn(), listSince: vi.fn() } as never,
     { add: vi.fn(async () => ({})) } as never,
     { sendTriggeredEmail: vi.fn() } as never,
     logger,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    contactChanged,
   );
   const run = async () => {
     await service.triggerWorkflow({ workflowId: 10, contactId: 3, projectId: 1, event: { name: "signed_up", payload: {} } });
     await service.processStep(1, "u", "https://app.test");
   };
-  return { run, update, steps, logger };
+  return { run, update, contactChanged, steps, logger };
 }
 
 describe("Update contact step: phone", () => {
@@ -62,6 +71,12 @@ describe("Update contact step: phone", () => {
     await run();
     expect(update).toHaveBeenCalledWith(3, { meta: { plan: "pro" }, phone: "+14155552671" });
     expect(steps.get("1:u")).toMatchObject({ status: "COMPLETED" });
+  });
+
+  it("has the contact's segments checked", async () => {
+    const { run, contactChanged } = setup({ plan: "pro" });
+    await run();
+    expect(contactChanged).toHaveBeenCalledWith(1, 3);
   });
 
   it("null clears the number", async () => {

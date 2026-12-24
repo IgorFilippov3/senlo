@@ -14,6 +14,7 @@ import type {
   ContactRepository,
   IContactDirectoryRepository,
   IContactEventRepository,
+  ISegmentRepository,
   IEventDefinitionRepository,
   IIntegrationRepository,
   IDashboardRepository,
@@ -37,9 +38,10 @@ import type {
   HostedSending,
   SenderPolicy,
 } from "./ports";
-import type { AutomationJobData, EmailJobData, IntegrationJobData } from "./queue/types";
+import type { AutomationJobData, EmailJobData, IntegrationJobData, SegmentJobData } from "./queue/types";
 import { AudienceService } from "./services/audienceService";
 import { ContactService } from "./services/contactService";
+import { SegmentService } from "./services/segmentService";
 import { AuthService } from "./services/authService";
 import { ApiIdempotency } from "./api-idempotency";
 import { AutomationRunsService } from "./services/automationRunsService";
@@ -78,6 +80,7 @@ export interface Repositories {
   contacts: ContactRepository;
   contactDirectory: IContactDirectoryRepository;
   contactEvents: IContactEventRepository;
+  segments: ISegmentRepository;
   eventDefinitions: IEventDefinitionRepository;
   integrations: IIntegrationRepository;
   dashboard: IDashboardRepository;
@@ -113,6 +116,8 @@ export interface ServiceQueues {
   automation: Queue<AutomationJobData>;
   /** Imports of connected services' customers. Optional for a host that builds its queues by hand; without it nothing can be imported. */
   integration?: Queue<IntegrationJobData>;
+  /** Keeping segments up to date. Optional likewise; without it no segment can be made. */
+  segment?: Queue<SegmentJobData>;
 }
 
 export interface Services {
@@ -124,6 +129,8 @@ export interface Services {
   campaign: CampaignService;
   /** Contacts as the app shows them: the list, a contact, its timeline. */
   contact: ContactService;
+  /** Groups of contacts by rules, and who is in them. */
+  segment: SegmentService;
   dashboard: DashboardService;
   emailProvider: EmailProviderService;
   events: EventIngestionService;
@@ -234,6 +241,7 @@ export function createServices({
   const guard = new AccessGuard(r.projects, access, r.users);
   const hooks = new ServiceHooks({ usage, quota, audit, retention }, logger);
 
+  const segment = new SegmentService(r, queues.segment, guard, hooks, logger);
   const trigger = new TriggerService(
     r.campaigns,
     r.templates,
@@ -273,6 +281,7 @@ export function createServices({
         }
       : null,
     r.eventDefinitions,
+    segment.contactChanged,
   );
 
   const audience = new AudienceService(r.suppressions, r.contacts, r.workflows, automation, r.projects, guard, hooks);
@@ -290,6 +299,7 @@ export function createServices({
     auth: new AuthService(r.apiKeys, r.projects, tokenVerifiers),
     campaign,
     contact: new ContactService(r, guard),
+    segment,
     dashboard: new DashboardService(r.dashboard, r.projects, guard),
     emailProvider: new EmailProviderService(r.providers, guard, hooks, r.projects, checkProviderKey(outbound), {
       customProviders,
@@ -314,8 +324,8 @@ export function createServices({
     upload: new UploadService(storage ?? noStorage),
     user: new UserService(r.users, undefined, { onUserCreated, logger }),
     webhook: new WebhookService(r, logger, undefined, automation.onContactBlocked),
-    integrations: new IntegrationService(r, { registry: eventRegistry, audience, queue: queues.integration }, settings.appUrl, guard, hooks, logger),
-    integrationWebhooks: new IntegrationWebhookService(r, audience, automation, eventRegistry, logger),
+    integrations: new IntegrationService(r, { registry: eventRegistry, audience, queue: queues.integration, segments: segment }, settings.appUrl, guard, hooks, logger),
+    integrationWebhooks: new IntegrationWebhookService(r, audience, automation, eventRegistry, logger, undefined, segment.contactChanged),
     smsStatus: new SmsStatusService(
       { messageLogs: r.messageLogs ?? null, providers: r.providers, suppressions: r.phoneSuppressions },
       settings.appUrl,
