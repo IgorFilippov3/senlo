@@ -10,6 +10,7 @@ import type { SegmentSummary } from "@senlo/core";
 import { Button, Card, EmptyState, PageHeader } from "@senlo/ui";
 import { useSegments } from "../data/segments";
 import { useSenloNavigation } from "../layout/navigation-context";
+import { LINK_ROW_LINK, LinkRow } from "../shared/LinkRow";
 import { LoadingState } from "../shared/Loading";
 import { useCurrentWorkspace } from "../workspaces/WorkspaceScope";
 import { AudienceTabs } from "./AudienceTabs";
@@ -80,15 +81,15 @@ function SegmentTable({ projectId, segments }: { projectId: number; segments: Se
           </thead>
           <tbody className="divide-y divide-zinc-100">
             {segments.map((s) => (
-              <tr key={s.id} className="hover:bg-zinc-50/50">
+              <LinkRow key={s.id} href={paths.segment(projectId, s.id)}>
                 <td className="px-5 py-3">
-                  {renderLink(paths.segment(projectId, s.id), s.name, "font-medium text-zinc-900 underline-offset-4 hover:underline")}
+                  {renderLink(paths.segment(projectId, s.id), s.name, LINK_ROW_LINK)}
                 </td>
                 <td className="px-5 py-3 text-zinc-600">{segmentRulesText(s.rules)}</td>
                 <td className="whitespace-nowrap px-5 py-3 text-right tabular-nums text-zinc-900">
                   {s.status === "building" ? <span className="text-zinc-500">Counting...</span> : s.memberCount.toLocaleString("en-US")}
                 </td>
-              </tr>
+              </LinkRow>
             ))}
           </tbody>
         </table>

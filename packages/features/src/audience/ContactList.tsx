@@ -9,6 +9,7 @@ import type { ContactListItem } from "@senlo/core";
 import { Badge, Button, Card, Input } from "@senlo/ui";
 import { useContacts } from "../data/contacts";
 import { useSenloNavigation } from "../layout/navigation-context";
+import { LINK_ROW_LINK, LinkRow } from "../shared/LinkRow";
 import { LoadingState } from "../shared/Loading";
 import { timeAgo } from "../shared/timeAgo";
 import { BLOCK_TEXT, planText } from "./contactText";
@@ -115,9 +116,9 @@ function ContactTable({ projectId, contacts, dimmed }: { projectId: number; cont
           </thead>
           <tbody className="divide-y divide-zinc-100">
             {contacts.map((c) => (
-              <tr key={c.id} className="hover:bg-zinc-50/50">
+              <LinkRow key={c.id} href={paths.contact(projectId, c.id)}>
                 <td className="px-5 py-3">
-                  {renderLink(paths.contact(projectId, c.id), c.email, "font-medium text-zinc-900 underline-offset-4 hover:underline")}
+                  {renderLink(paths.contact(projectId, c.id), c.email, LINK_ROW_LINK)}
                   {c.name && <span className="block text-zinc-500">{c.name}</span>}
                 </td>
                 <td className="px-5 py-3 text-zinc-600">{planText(c.meta) ?? "—"}</td>
@@ -129,7 +130,7 @@ function ContactTable({ projectId, contacts, dimmed }: { projectId: number; cont
                   )}
                 </td>
                 <td className="whitespace-nowrap px-5 py-3 text-zinc-500">{timeAgo(c.createdAt)}</td>
-              </tr>
+              </LinkRow>
             ))}
           </tbody>
         </table>
