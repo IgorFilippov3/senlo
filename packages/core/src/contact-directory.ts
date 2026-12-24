@@ -9,6 +9,7 @@
  */
 
 import type { Contact, Suppression, WorkflowRunSummary } from "./domain";
+import type { Segment } from "./segments";
 
 /** Why no email goes to the address; the same reasons a send is refused for. */
 export type ContactBlock = Suppression["reason"];
@@ -26,6 +27,8 @@ export interface ContactListItem {
 export interface ContactListFilter {
   /** Part of the email or the name, whatever the case. */
   search?: string;
+  /** Only who is in this segment now. */
+  segmentId?: number;
   /** The page starts after this contact (the previous page's last id). */
   beforeId?: number;
   limit: number;
@@ -42,6 +45,8 @@ export interface ContactPage {
 export interface ContactDetails {
   contact: Contact;
   block: ContactBlock | null;
+  /** The segments they are in now, by name. */
+  segments: Array<Pick<Segment, "id" | "name">>;
 }
 
 /** One thing that happened to a contact. Ids are unique per kind (and channel) only. */

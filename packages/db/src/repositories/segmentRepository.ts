@@ -2,11 +2,12 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { and, asc, count, eq, gt, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, inArray, lt, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import {
   segmentEvents,
   type ConditionGroup,
+  type Contact,
   type ContactHistory,
   type ISegmentRepository,
   type Segment,
@@ -16,6 +17,28 @@ import {
 import * as schema from "../schema";
 import { contactEventStats, contacts, segmentMembers, segments } from "../schema";
 import { contactOf } from "./contactRepository";
+
+/** What each of the contacts did of `events`. */
+async function histories(
+  db: Pick<NodePgDatabase<typeof schema>, "select">,
+  contactIds: number[],
+  events: readonly string[],
+): Promise<(contactId: number) => ContactHistory> {
+  const rows =
+    contactIds.length > 0 && events.length > 0
+      ? await db
+          .select()
+          .from(contactEventStats)
+          .where(and(inArray(contactEventStats.contactId, contactIds), inArray(contactEventStats.name, [...events])))
+      : [];
+  const byContact = new Map<number, Map<string, { count: number; lastAt: Date }>>();
+  for (const { contactId, name, count, lastAt } of rows) {
+    if (!byContact.has(contactId)) byContact.set(contactId, new Map());
+    byContact.get(contactId)!.set(name, { count, lastAt });
+  }
+  const nothing: ContactHistory = new Map();
+  return (contactId) => byContact.get(contactId) ?? nothing;
+}
 
 /** Segments (`segments`) and who is in them (`segment_members`). */
 export class SegmentRepository implements ISegmentRepository {
@@ -42,6 +65,20 @@ export class SegmentRepository implements ISegmentRepository {
   async findById(id: number): Promise<Segment | null> {
     const [row] = await this.db.select().from(segments).where(eq(segments.id, id));
     return row ? this.toEntity(row) : null;
+  }
+
+  async countMembers(id: number): Promise<number> {
+    const [row] = await this.db.select({ n: count() }).from(segmentMembers).where(eq(segmentMembers.segmentId, id));
+    return row.n;
+  }
+
+  async ofContact(contactId: number): Promise<Array<Pick<Segment, "id" | "name">>> {
+    return this.db
+      .select({ id: segments.id, name: segments.name })
+      .from(segmentMembers)
+      .innerJoin(segments, eq(segments.id, segmentMembers.segmentId))
+      .where(eq(segmentMembers.contactId, contactId))
+      .orderBy(asc(segments.name));
   }
 
   async anyInProject(projectId: number): Promise<boolean> {
@@ -114,6 +151,24 @@ export class SegmentRepository implements ISegmentRepository {
     return rows.map((row) => row.id);
   }
 
+  async contactsWithHistory(
+    projectId: number,
+    { events, beforeId, limit }: { events: readonly string[]; beforeId?: number; limit: number },
+  ): Promise<Array<{ contact: Contact; history: ContactHistory }>> {
+    const people = await this.db
+      .select()
+      .from(contacts)
+      .where(and(eq(contacts.projectId, projectId), beforeId === undefined ? undefined : lt(contacts.id, beforeId)))
+      .orderBy(desc(contacts.id))
+      .limit(limit);
+    const historyOf = await histories(
+      this.db,
+      people.map((p) => p.id),
+      events,
+    );
+    return people.map((row) => ({ contact: contactOf(row), history: historyOf(row.id) }));
+  }
+
   async contactIdsByLastEvent(
     projectId: number,
     { event, from, before, afterId, limit }: { event: string; from: Date; before: Date; afterId: number; limit: number },
@@ -160,13 +215,7 @@ export class SegmentRepository implements ISegmentRepository {
       if (found.length === 0) return [];
 
       const ids = people.map((p) => p.id);
-      const events = [...new Set(found.flatMap((s) => segmentEvents(s.rules)))];
-      const stats = events.length
-        ? await tx
-            .select()
-            .from(contactEventStats)
-            .where(and(inArray(contactEventStats.contactId, ids), inArray(contactEventStats.name, events)))
-        : [];
+      const historyOf = await histories(tx, ids, [...new Set(found.flatMap((s) => segmentEvents(s.rules)))]);
       const members = await tx
         .select({ segmentId: segmentMembers.segmentId, contactId: segmentMembers.contactId })
         .from(segmentMembers)
@@ -180,20 +229,14 @@ export class SegmentRepository implements ISegmentRepository {
           ),
         );
 
-      const histories = new Map<number, Map<string, { count: number; lastAt: Date }>>();
-      for (const { contactId, name, count, lastAt } of stats) {
-        if (!histories.has(contactId)) histories.set(contactId, new Map());
-        histories.get(contactId)!.set(name, { count, lastAt });
-      }
       const inside = new Set(members.map((m) => `${m.segmentId}:${m.contactId}`));
-      const nothing: ContactHistory = new Map();
 
       const changes: SegmentChange[] = [];
       for (const segment of found) {
         const entered: number[] = [];
         const left: number[] = [];
         for (const row of people) {
-          const belongs = matches(segment, contactOf(row), histories.get(row.id) ?? nothing);
+          const belongs = matches(segment, contactOf(row), historyOf(row.id));
           if (belongs !== inside.has(`${segment.id}:${row.id}`)) (belongs ? entered : left).push(row.id);
         }
         if (entered.length === 0 && left.length === 0) continue;

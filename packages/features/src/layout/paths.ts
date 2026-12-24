@@ -35,6 +35,8 @@ export interface SenloPaths {
   audience(workspaceId: number): string;
   contacts(workspaceId: number): string;
   contact(workspaceId: number, contactId: number): string;
+  segments(workspaceId: number): string;
+  segment(workspaceId: number, segmentId: number): string;
   /** Addresses Senlo does not email. */
   suppressions(workspaceId: number): string;
   /** Workspace settings (name, providers). */
@@ -71,6 +73,8 @@ export const defaultSenloPaths: SenloPaths = {
   audience: (id) => `${ws(id)}/audience`,
   contacts: (id) => `${ws(id)}/audience/contacts`,
   contact: (id, contactId) => `${ws(id)}/audience/contacts/${contactId}`,
+  segments: (id) => `${ws(id)}/audience/segments`,
+  segment: (id, segmentId) => `${ws(id)}/audience/segments/${segmentId}`,
   suppressions: (id) => `${ws(id)}/audience/suppressions`,
   settings: (id) => `${ws(id)}/settings/general`,
   apiKeys: (id) => `${ws(id)}/settings/keys`,

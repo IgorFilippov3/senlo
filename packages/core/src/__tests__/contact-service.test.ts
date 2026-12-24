@@ -30,6 +30,7 @@ function setup({ found = 0, entries = 0, block = null as { reason: "BOUNCE" } | 
       contacts: { findById: async (id: number) => (id === ann.id ? ann : null) },
       suppressions: { findSendBlock: async () => block },
       contactDirectory,
+      segments: { ofContact: async () => [{ id: 3, name: "On trial" }] },
     },
     new AccessGuard(projects),
   );
@@ -43,8 +44,8 @@ describe("ContactService.list", () => {
     expect(page.contacts).toHaveLength(CONTACTS_PAGE_SIZE);
     expect(page.nextBeforeId).toBe(page.contacts[CONTACTS_PAGE_SIZE - 1].id);
     expect(page.total).toBe(120);
-    expect(contactDirectory.list).toHaveBeenCalledWith(1, { search: "ann", beforeId: undefined, limit: CONTACTS_PAGE_SIZE + 1 });
-    expect(contactDirectory.count).toHaveBeenCalledWith(1, "ann");
+    expect(contactDirectory.list).toHaveBeenCalledWith(1, { search: "ann", segmentId: undefined, beforeId: undefined, limit: CONTACTS_PAGE_SIZE + 1 });
+    expect(contactDirectory.count).toHaveBeenCalledWith(1, { search: "ann", segmentId: undefined });
   });
 
   it("knows the last page, also when it is full", async () => {
@@ -55,8 +56,15 @@ describe("ContactService.list", () => {
   it("takes an empty search for none and refuses a filter that is not one", async () => {
     const { service, contactDirectory } = setup();
     await service.list("alice", 1, { search: "   " });
-    expect(contactDirectory.count).toHaveBeenCalledWith(1, undefined);
+    expect(contactDirectory.count).toHaveBeenCalledWith(1, { search: undefined, segmentId: undefined });
     await expect(service.list("alice", 1, { beforeId: "1; DROP" })).rejects.toBeInstanceOf(AppError);
+  });
+
+  it("lists only a segment's people when asked", async () => {
+    const { service, contactDirectory } = setup();
+    await service.list("alice", 1, { segmentId: 3 });
+    expect(contactDirectory.list).toHaveBeenCalledWith(1, expect.objectContaining({ segmentId: 3 }));
+    expect(contactDirectory.count).toHaveBeenCalledWith(1, { search: undefined, segmentId: 3 });
   });
 
   it("is not for another user's workspace", async () => {
@@ -67,8 +75,12 @@ describe("ContactService.list", () => {
 });
 
 describe("ContactService.get", () => {
-  it("says why the address gets no email", async () => {
-    expect(await setup({ block: { reason: "BOUNCE" } }).service.get("alice", 5)).toEqual({ contact: ann, block: "BOUNCE" });
+  it("says why the address gets no email, and which segments they are in", async () => {
+    expect(await setup({ block: { reason: "BOUNCE" } }).service.get("alice", 5)).toEqual({
+      contact: ann,
+      block: "BOUNCE",
+      segments: [{ id: 3, name: "On trial" }],
+    });
     expect((await setup().service.get("alice", 5)).block).toBeNull();
   });
 

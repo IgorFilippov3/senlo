@@ -4,7 +4,7 @@
 
 import { notFound } from "next/navigation";
 import { ForbiddenError, NotFoundError, UnauthorizedError, providersOfChannel, sendingSetupOf } from "@senlo/core";
-import type { ContactScreenProps, EventsScreenProps, TriggerDetailsScreenProps } from "@senlo/features";
+import type { ContactScreenProps, EventsScreenProps, SegmentScreenProps, TriggerDetailsScreenProps } from "@senlo/features";
 import type { WorkflowEditorScreenProps } from "@senlo/features/workflow-editor";
 import type { EditorScreenProps } from "./editor-screen";
 import type { SenloHost } from "./host";
@@ -171,5 +171,19 @@ export async function loadContactPage(host: SenloHost, page: ContactPageProps): 
   return orNotFound(async () => {
     const details = await host.getServices().contact.get(await host.requireUserId(), contactId);
     return details.contact.projectId === workspaceId ? { details } : null;
+  });
+}
+
+export interface SegmentPageProps {
+  params: Promise<{ id: string; segmentId: string }>;
+}
+
+/** A segment's page; one of another workspace is a 404, as with contacts. */
+export async function loadSegmentPage(host: SenloHost, page: SegmentPageProps): Promise<SegmentScreenProps> {
+  const params = await page.params;
+  const [workspaceId, segmentId] = [pageId(params.id), pageId(params.segmentId)];
+  return orNotFound(async () => {
+    const segment = await host.getServices().segment.get(await host.requireUserId(), segmentId);
+    return segment.projectId === workspaceId ? { segment } : null;
   });
 }

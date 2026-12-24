@@ -47,7 +47,7 @@ describe("the list of contacts", () => {
     expect(await find("bob")).toEqual(["bob_1@x.io", "bobby@x.io"]);
     expect(await find("bob_")).toEqual(["bob_1@x.io"]);
     expect(await find("%")).toEqual([]);
-    expect(await directory.count(projectId, "bob")).toBe(2);
+    expect(await directory.count(projectId, { search: "bob" })).toBe(2);
   });
 
   it("says who gets no email and why, and leaves other workspaces out", async () => {

@@ -46,11 +46,13 @@ export {
 } from "./actions";
 export {
   loadContactPage,
+  loadSegmentPage,
   loadEditorPage,
   loadTriggerPage,
   loadEventsPage,
   loadWorkflowPage,
   type ContactPageProps,
+  type SegmentPageProps,
   type EditorPageData,
   type EditorPageProps,
   type TriggerPageProps,

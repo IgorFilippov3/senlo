@@ -1,6 +1,6 @@
 {
   "name": "@senlo/automation-builder",
-  "version": "0.0.45",
+  "version": "0.0.46",
   "description": "Visual drag-and-drop workflow editor for Senlo",
   "license": "AGPL-3.0-or-later",
   "author": {
@@ -18,7 +18,8 @@
   "module": "./src/index.tsx",
   "types": "./src/index.tsx",
   "exports": {
-    ".": "./src/index.tsx"
+    ".": "./src/index.tsx",
+    "./rules": "./src/rules.ts"
   },
   "publishConfig": {
     "main": "./dist/index.js",
@@ -29,6 +30,11 @@
         "types": "./dist/index.d.ts",
         "import": "./dist/index.mjs",
         "require": "./dist/index.js"
+      },
+      "./rules": {
+        "types": "./dist/rules.d.ts",
+        "import": "./dist/rules.mjs",
+        "require": "./dist/rules.js"
       }
     }
   },

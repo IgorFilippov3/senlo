@@ -374,7 +374,7 @@ export interface ContactRepository {
 export interface IContactDirectoryRepository {
   /** Newest first. */
   list(projectId: number, filter: ContactListFilter): Promise<ContactListItem[]>;
-  count(projectId: number, search?: string): Promise<number>;
+  count(projectId: number, filter?: Pick<ContactListFilter, "search" | "segmentId">): Promise<number>;
   /**
    * The contact's events, messages and automation runs in one list, newest
    * first. As far back as the logs go: retention deletes events and messages.
@@ -390,6 +390,9 @@ export interface ISegmentRepository {
   /** Sorted by name. */
   findByProject(projectId: number): Promise<SegmentSummary[]>;
   findById(id: number): Promise<Segment | null>;
+  countMembers(id: number): Promise<number>;
+  /** The segments a contact is in, by name. */
+  ofContact(contactId: number): Promise<Array<Pick<Segment, "id" | "name">>>;
   anyInProject(projectId: number): Promise<boolean>;
   /** Of every project, by id, for the hourly check. */
   listAll(options: { afterId: number; limit: number }): Promise<Segment[]>;
@@ -406,6 +409,11 @@ export interface ISegmentRepository {
   markChecked(id: number, revision: number, checkedAt: Date): Promise<void>;
   /** By id, starting after `afterId`. */
   contactIds(projectId: number, options: { afterId: number; limit: number }): Promise<number[]>;
+  /** Contacts with what each did of `events`; newest first, starting before `beforeId`. */
+  contactsWithHistory(
+    projectId: number,
+    options: { events: readonly string[]; beforeId?: number; limit: number },
+  ): Promise<Array<{ contact: Contact; history: ContactHistory }>>;
   /** Contacts whose last `event` was at `from` or later and before `before`; by id, starting after `afterId`. */
   contactIdsByLastEvent(
     projectId: number,

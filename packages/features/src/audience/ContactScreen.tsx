@@ -17,7 +17,7 @@ export interface ContactScreenProps {
 }
 
 /** One contact: who they are, whether email reaches them, and everything that happened to them. */
-export function ContactScreen({ details: { contact, block } }: ContactScreenProps) {
+export function ContactScreen({ details: { contact, block, segments } }: ContactScreenProps) {
   const { paths, renderLink } = useSenloNavigation();
   const { billing, attributes } = contactFacts(contact.meta);
   return (
@@ -48,6 +48,18 @@ export function ContactScreen({ details: { contact, block } }: ContactScreenProp
               { key: "added", label: "Added", value: dateText(contact.createdAt) },
             ]}
           />
+          {segments.length > 0 && (
+            <section className="space-y-2">
+              <h2 className="text-sm font-semibold text-zinc-900">Segments</h2>
+              <ul className="space-y-1 text-sm">
+                {segments.map((s) => (
+                  <li key={s.id}>
+                    {renderLink(paths.segment(contact.projectId, s.id), s.name, "text-zinc-900 underline-offset-4 hover:underline")}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           {billing.length > 0 && <Facts title="Subscription" facts={billing} />}
           {attributes.length > 0 && <Facts title="Attributes" facts={attributes} />}
         </Card>

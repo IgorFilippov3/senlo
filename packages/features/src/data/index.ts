@@ -10,6 +10,7 @@ export * from "./campaigns";
 export * from "./providers";
 export * from "./api-keys";
 export * from "./contacts";
+export * from "./segments";
 export * from "./suppressions";
 export * from "./dashboard";
 export * from "./events";

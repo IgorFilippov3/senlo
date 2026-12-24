@@ -6,7 +6,7 @@ import { z } from "zod";
 import { AccessGuard } from "../access";
 import type { ContactDetails, ContactPage, ContactTimelineCursor, ContactTimelinePage } from "../contact-directory";
 import { ValidationError } from "../errors";
-import type { ContactRepository, IContactDirectoryRepository, ISuppressionRepository } from "../ports";
+import type { ContactRepository, IContactDirectoryRepository, ISegmentRepository, ISuppressionRepository } from "../ports";
 import { parseInput } from "../validation";
 
 export const CONTACTS_PAGE_SIZE = 50;
@@ -19,6 +19,7 @@ const ContactFilterSchema = z.object({
     .max(200)
     .optional()
     .transform((s) => s || undefined),
+  segmentId: z.number().int().positive().optional(),
   beforeId: z.number().int().positive().optional(),
 });
 
@@ -40,17 +41,18 @@ export class ContactService {
       contacts: Pick<ContactRepository, "findById">;
       suppressions: Pick<ISuppressionRepository, "findSendBlock">;
       contactDirectory: IContactDirectoryRepository;
+      segments: Pick<ISegmentRepository, "ofContact">;
     },
     private readonly access: AccessGuard,
   ) {}
 
   async list(userId: string, projectId: number, rawFilter: unknown = {}): Promise<ContactPage> {
     await this.access.requireProject(userId, projectId, "read");
-    const { search, beforeId } = parseInput(ContactFilterSchema, rawFilter ?? {});
+    const { search, segmentId, beforeId } = parseInput(ContactFilterSchema, rawFilter ?? {});
     const [found, total] = await Promise.all([
       // One more than the page, to know whether there is a next one.
-      this.repos.contactDirectory.list(projectId, { search, beforeId, limit: CONTACTS_PAGE_SIZE + 1 }),
-      this.repos.contactDirectory.count(projectId, search),
+      this.repos.contactDirectory.list(projectId, { search, segmentId, beforeId, limit: CONTACTS_PAGE_SIZE + 1 }),
+      this.repos.contactDirectory.count(projectId, { search, segmentId }),
     ]);
     const contacts = found.slice(0, CONTACTS_PAGE_SIZE);
     return { contacts, total, nextBeforeId: found.length > contacts.length ? contacts[contacts.length - 1].id : null };
@@ -58,8 +60,11 @@ export class ContactService {
 
   async get(userId: string, contactId: number): Promise<ContactDetails> {
     const contact = await this.requireContact(userId, contactId);
-    const block = await this.repos.suppressions.findSendBlock(contact.projectId, contact.email);
-    return { contact, block: block?.reason ?? null };
+    const [block, segments] = await Promise.all([
+      this.repos.suppressions.findSendBlock(contact.projectId, contact.email),
+      this.repos.segments.ofContact(contact.id),
+    ]);
+    return { contact, block: block?.reason ?? null, segments };
   }
 
   async timeline(userId: string, contactId: number, cursor?: unknown): Promise<ContactTimelinePage> {

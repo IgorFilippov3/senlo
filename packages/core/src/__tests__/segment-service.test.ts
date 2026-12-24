@@ -6,9 +6,10 @@ import { describe, expect, it, vi } from "vitest";
 import { AccessGuard } from "../access";
 import { FormValidationError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../logger";
+import type { Contact } from "../domain";
 import type { ISegmentRepository } from "../ports";
 import { MAX_SEGMENTS, type Segment, type SegmentSummary } from "../segments";
-import { SEGMENT_BATCH, SEGMENT_BUILD_STALE_MS, SegmentService } from "../services/segmentService";
+import { SEGMENT_BATCH, SEGMENT_BUILD_STALE_MS, SEGMENT_PREVIEW_CONTACTS, SegmentService } from "../services/segmentService";
 import type { ConditionGroup } from "../workflow-conditions";
 
 const NOW = new Date("2026-12-24T12:00:00Z");
@@ -37,6 +38,16 @@ function setup({ segments = [] as SegmentSummary[], contacts = 0, queued = true,
   const repo = {
     findByProject: vi.fn(async () => segments),
     findById: vi.fn(async (id: number) => segments.find((s) => s.id === id) ?? null),
+    countMembers: vi.fn(async () => 12),
+    ofContact: vi.fn(async () => []),
+    // Every other contact is on a trial.
+    contactsWithHistory: vi.fn(async (_projectId: number, { beforeId = contacts + 1, limit }: { beforeId?: number; limit: number }) =>
+      Array.from({ length: Math.min(limit, beforeId - 1) }, (_, i) => {
+        const id = beforeId - 1 - i;
+        const meta = { billing_status: id % 2 ? "active" : "trialing" };
+        return { contact: { id, projectId: 1, email: `c${id}@x.io`, meta } as unknown as Contact, history: new Map() };
+      }),
+    ),
     anyInProject: vi.fn(async () => segments.length > 0),
     listAll: vi.fn(async ({ afterId }: { afterId: number }) => segments.filter((s) => s.id > afterId)),
     create: vi.fn(async (data) => (segments.some((s) => s.name === data.name) ? null : segment({ ...data, status: "building" }))),
@@ -94,6 +105,10 @@ describe("SegmentService: making segments", () => {
     await expect(service.update("alice", 1, { name: "Paying" })).rejects.toBeInstanceOf(FormValidationError);
   });
 
+  it("says how many are in it", async () => {
+    expect(await setup({ segments: [segment()] }).service.get("alice", 1)).toMatchObject({ name: "On trial", memberCount: 12 });
+  });
+
   it("is closed to others", async () => {
     const { service, repo } = setup({ segments: [segment()] });
     for (const call of [
@@ -102,11 +117,30 @@ describe("SegmentService: making segments", () => {
       () => service.create("mallory", 1, { name: "x", rules: TRIAL }),
       () => service.update("mallory", 1, { name: "x" }),
       () => service.delete("mallory", 1),
+      () => service.preview("mallory", 1, TRIAL),
       () => service.get("alice", 9),
     ]) {
       await expect(call()).rejects.toBeInstanceOf(NotFoundError);
     }
     expect(repo.delete).not.toHaveBeenCalled();
+  });
+});
+
+describe("SegmentService: trying rules out", () => {
+  it("counts who matches, page by page, and saves nothing", async () => {
+    const { service, repo } = setup({ contacts: SEGMENT_BATCH + 4 });
+    expect(await service.preview("alice", 1, TRIAL)).toEqual({ matching: SEGMENT_BATCH / 2 + 2, checked: SEGMENT_BATCH + 4, complete: true });
+    expect(repo.contactsWithHistory).toHaveBeenCalledTimes(2);
+    expect(repo.create).not.toHaveBeenCalled();
+  });
+
+  it("stops at the newest contacts of a large workspace", async () => {
+    const { service } = setup({ contacts: SEGMENT_PREVIEW_CONTACTS + 1000 });
+    expect(await service.preview("alice", 1, TRIAL)).toMatchObject({ checked: SEGMENT_PREVIEW_CONTACTS, complete: false });
+  });
+
+  it("refuses rules that are not finished", async () => {
+    await expect(setup().service.preview("alice", 1, { op: "and", rules: [] })).rejects.toBeInstanceOf(FormValidationError);
   });
 });
 

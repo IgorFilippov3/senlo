@@ -38,6 +38,12 @@ export const queryKeys = {
     list: (projectId: number, filter: Record<string, unknown>) => [...queryKeys.contacts.all, "list", projectId, filter] as const,
     timeline: (contactId: number) => [...queryKeys.contacts.all, "timeline", contactId] as const,
   },
+  segments: {
+    all: ["segments"] as const,
+    byProject: (projectId: number) => [...queryKeys.segments.all, "project", projectId] as const,
+    detail: (id: number) => [...queryKeys.segments.all, "detail", id] as const,
+    preview: (projectId: number, rules: unknown) => [...queryKeys.segments.all, "preview", projectId, rules] as const,
+  },
   suppressions: {
     all: ["suppressions"] as const,
     byProject: (projectId: number) => [...queryKeys.suppressions.all, "project", projectId] as const,

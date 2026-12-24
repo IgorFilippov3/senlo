@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { and, count, desc, eq, ilike, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, exists, ilike, lt, or, sql, type SQL } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type {
   Contact,
@@ -14,13 +14,13 @@ import type {
   IContactDirectoryRepository,
 } from "@senlo/core";
 import * as schema from "../schema";
-import { contacts, suppressions } from "../schema";
+import { contacts, segmentMembers, suppressions } from "../schema";
 
 /** Contacts to look at: the list with its search, and one contact's timeline. */
 export class ContactDirectoryRepository implements IContactDirectoryRepository {
   constructor(private readonly db: NodePgDatabase<typeof schema>) {}
 
-  async list(projectId: number, { search, beforeId, limit }: ContactListFilter): Promise<ContactListItem[]> {
+  async list(projectId: number, { search, segmentId, beforeId, limit }: ContactListFilter): Promise<ContactListItem[]> {
     const rows = await this.db
       .select({
         id: contacts.id,
@@ -33,7 +33,7 @@ export class ContactDirectoryRepository implements IContactDirectoryRepository {
       })
       .from(contacts)
       .leftJoin(suppressions, and(eq(suppressions.projectId, contacts.projectId), eq(suppressions.email, contacts.email)))
-      .where(and(matching(projectId, search), beforeId === undefined ? undefined : lt(contacts.id, beforeId)))
+      .where(and(matching(projectId, search), this.inSegment(segmentId), beforeId === undefined ? undefined : lt(contacts.id, beforeId)))
       .orderBy(desc(contacts.id))
       .limit(limit);
     return rows.map(({ unsubscribed, reason, meta, ...row }) => ({
@@ -44,9 +44,22 @@ export class ContactDirectoryRepository implements IContactDirectoryRepository {
     }));
   }
 
-  async count(projectId: number, search?: string): Promise<number> {
-    const [row] = await this.db.select({ n: count() }).from(contacts).where(matching(projectId, search));
+  async count(projectId: number, { search, segmentId }: Pick<ContactListFilter, "search" | "segmentId"> = {}): Promise<number> {
+    const [row] = await this.db
+      .select({ n: count() })
+      .from(contacts)
+      .where(and(matching(projectId, search), this.inSegment(segmentId)));
     return Number(row.n);
+  }
+
+  private inSegment(segmentId: number | undefined): SQL | undefined {
+    if (segmentId === undefined) return undefined;
+    return exists(
+      this.db
+        .select({ one: sql`1` })
+        .from(segmentMembers)
+        .where(and(eq(segmentMembers.segmentId, segmentId), eq(segmentMembers.contactId, contacts.id))),
+    );
   }
 
   async timeline(

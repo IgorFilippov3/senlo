@@ -41,6 +41,16 @@ Every event is also kept in the contact's event history, with its `payload`, for
 
 Events and messages are in the timeline for as long as the workspace keeps its delivery log.
 
+## Segments
+
+**Audience → Segments** holds groups of contacts that keep themselves up to date. A segment is a set of rules:
+
+- **Contact**: a field or attribute, such as `billing_status is trialing`.
+- **Did**: the contact did an event ever, in the last N days, or at least so many times.
+- **Did not do**: never, or not in the last N days. Someone who never did it matches too: to find who stopped, add a second rule that they did it once.
+
+The form says how many contacts match before you save. After that people come in and go out by themselves: within seconds of an event or a changed attribute, and within the hour when a number of days runs out. Rules on events are not limited by the workspace's delivery log. A workspace can have 50 segments.
+
 ## Unsubscribe
 
 Every email Senlo sends carries a signed unsubscribe link (`{{unsubscribe_url}}`) and a one-click `List-Unsubscribe` header. When the recipient uses either:

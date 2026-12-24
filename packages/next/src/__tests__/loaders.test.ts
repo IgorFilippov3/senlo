@@ -5,7 +5,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ForbiddenError, NotFoundError, UnauthorizedError } from "@senlo/core";
 import type { SenloHost } from "../host";
-import { loadContactPage, loadEditorPage, loadEventsPage, loadTriggerPage, loadWorkflowPage } from "../loaders";
+import { loadContactPage, loadEditorPage, loadEventsPage, loadSegmentPage, loadTriggerPage, loadWorkflowPage } from "../loaders";
 
 const { NotFoundSignal } = vi.hoisted(() => ({ NotFoundSignal: class NotFoundSignal extends Error {} }));
 vi.mock("next/navigation", () => ({
@@ -269,5 +269,16 @@ describe("loadContactPage", () => {
       throw new NotFoundError("Contact");
     });
     await expect(loadContactPage(fakeHost({ contact: { get: missing } }), page("7", "6"))).rejects.toBeInstanceOf(NotFoundSignal);
+  });
+});
+
+describe("loadSegmentPage", () => {
+  const page = (id: string, segmentId: string) => ({ params: Promise.resolve({ id, segmentId }) });
+  const get = vi.fn(async () => ({ id: 5, projectId: 7 }));
+
+  it("reads the segment as the user, and is a 404 in another workspace", async () => {
+    expect(await loadSegmentPage(fakeHost({ segment: { get } }), page("7", "5"))).toEqual({ segment: { id: 5, projectId: 7 } });
+    expect(get).toHaveBeenCalledWith("u1", 5);
+    await expect(loadSegmentPage(fakeHost({ segment: { get } }), page("8", "5"))).rejects.toBeInstanceOf(NotFoundSignal);
   });
 });

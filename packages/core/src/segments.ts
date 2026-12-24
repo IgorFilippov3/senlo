@@ -51,6 +51,15 @@ export interface SegmentSummary extends Segment {
   memberCount: number;
 }
 
+/** How many contacts rules would find now. */
+export interface SegmentPreview {
+  matching: number;
+  /** How many were looked at, the newest ones first. */
+  checked: number;
+  /** Everybody was looked at. */
+  complete: boolean;
+}
+
 /** What a contact did, by event name (`contact_event_stats`). */
 export type ContactHistory = ReadonlyMap<string, { count: number; lastAt: Date }>;
 

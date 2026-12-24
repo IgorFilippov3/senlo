@@ -32,6 +32,8 @@ describe("defaultSenloPaths", () => {
     expect(p.integrations(4)).toBe("/workspace/4/integrations");
     expect(p.contacts(4)).toBe("/workspace/4/audience/contacts");
     expect(p.contact(4, 7)).toBe("/workspace/4/audience/contacts/7");
+    expect(p.segments(4)).toBe("/workspace/4/audience/segments");
+    expect(p.segment(4, 7)).toBe("/workspace/4/audience/segments/7");
     expect(p.suppressions(4)).toBe("/workspace/4/audience/suppressions");
     expect(p.settings(4)).toBe("/workspace/4/settings/general");
     expect(p.apiKeys(4)).toBe("/workspace/4/settings/keys");

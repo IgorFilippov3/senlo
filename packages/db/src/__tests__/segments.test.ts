@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { matchesSegment, type ConditionGroup, type Segment } from "@senlo/core";
 import type { Database } from "../client";
 import * as schema from "../schema";
+import { ContactDirectoryRepository } from "../repositories/contactDirectoryRepository";
 import { ContactRepository } from "../repositories/contactRepository";
 import { ContactEventRepository } from "../repositories/contactEventRepository";
 import { SegmentRepository } from "../repositories/segmentRepository";
@@ -116,6 +117,38 @@ describe("evaluating contacts", () => {
     await repo.delete(id);
     expect(await db.select().from(schema.segmentMembers)).toEqual([]);
   });
+});
+
+it("shows who is in a segment, and which segments a contact is in", async () => {
+  const trial = await make("On trial", TRIAL);
+  const same = await make("Also on trial", TRIAL);
+  const ann = await person("ann@x.io", { billing_status: "trialing" });
+  const bob = await person("bob@x.io", { billing_status: "trialing" });
+  const eve = await person("eve@x.io");
+  await evaluate([ann, bob, eve]);
+  const directory = new ContactDirectoryRepository(db);
+  expect((await directory.list(projectId, { segmentId: trial.id, limit: 10 })).map((c) => c.id)).toEqual([bob, ann]);
+  expect(await directory.count(projectId, { segmentId: trial.id })).toBe(2);
+  expect(await directory.count(projectId, { segmentId: trial.id, search: "ann" })).toBe(1);
+  expect(await repo.countMembers(trial.id)).toBe(2);
+  expect(await repo.ofContact(ann)).toEqual([
+    { id: same.id, name: "Also on trial" },
+    { id: trial.id, name: "On trial" },
+  ]);
+  expect(await repo.ofContact(eve)).toEqual([]);
+});
+
+it("reads contacts with what they did, newest first", async () => {
+  const ann = await person("ann@x.io");
+  const bob = await person("bob@x.io");
+  const events = new ContactEventRepository(db);
+  await events.record({ projectId, contactId: ann, name: "logged_in", payload: {} });
+  await events.record({ projectId, contactId: ann, name: "other", payload: {} });
+  const [first, second] = await repo.contactsWithHistory(projectId, { events: ["logged_in"], limit: 10 });
+  expect([first.contact.id, second.contact.id]).toEqual([bob, ann]);
+  expect(first.history.size).toBe(0);
+  expect([...second.history]).toEqual([["logged_in", { count: 1, lastAt: expect.any(Date) }]]);
+  expect(await repo.contactsWithHistory(projectId, { events: [], beforeId: bob, limit: 10 })).toHaveLength(1);
 });
 
 it("finds contacts by when they last did something, in pages", async () => {

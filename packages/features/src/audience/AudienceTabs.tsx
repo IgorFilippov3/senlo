@@ -7,11 +7,12 @@
 import React from "react";
 import { useSenloNavigation } from "../layout/navigation-context";
 
-/** Contacts and Suppressions: the sections of Audience, each its own page. */
+/** Contacts, Segments and Suppressions: the sections of Audience, each its own page. */
 export function AudienceTabs({ workspaceId }: { workspaceId: number }) {
   const { paths, pathname, renderLink } = useSenloNavigation();
   const tabs = [
     { href: paths.contacts(workspaceId), label: "Contacts" },
+    { href: paths.segments(workspaceId), label: "Segments" },
     { href: paths.suppressions(workspaceId), label: "Suppressions" },
   ];
   return (

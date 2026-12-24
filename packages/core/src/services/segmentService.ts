@@ -13,17 +13,23 @@ import type { SegmentJobData } from "../queue/types";
 import {
   CreateSegmentSchema,
   MAX_SEGMENTS,
+  SegmentRulesSchema,
   daysBefore,
   matchesSegment,
+  segmentEvents,
   segmentWindows,
   type Segment,
   type SegmentChange,
+  type SegmentPreview,
   type SegmentSummary,
 } from "../segments";
 import { parseInput } from "../validation";
 
 /** Contacts checked in one transaction. */
 export const SEGMENT_BATCH = 500;
+
+/** The most contacts a preview looks at: it answers while the user waits. */
+export const SEGMENT_PREVIEW_CONTACTS = 20_000;
 
 /** A build that got no further for this long lost its job, and is queued again. */
 export const SEGMENT_BUILD_STALE_MS = 15 * 60 * 1000;
@@ -49,8 +55,28 @@ export class SegmentService {
     return this.repos.segments.findByProject(projectId);
   }
 
-  async get(caller: Caller, id: number): Promise<Segment> {
-    return this.require(caller, id, "read");
+  async get(caller: Caller, id: number): Promise<SegmentSummary> {
+    const segment = await this.require(caller, id, "read");
+    return { ...segment, memberCount: await this.repos.segments.countMembers(id) };
+  }
+
+  /** How many contacts match rules that are not saved yet. Of a large workspace only the newest contacts are looked at. */
+  async preview(caller: Caller, projectId: number, rawRules: unknown): Promise<SegmentPreview> {
+    await this.access.requireProject(caller, projectId, "read");
+    const rules = parseInput(SegmentRulesSchema, rawRules);
+    const now = new Date();
+    const events = segmentEvents(rules);
+    let matching = 0;
+    let checked = 0;
+    let beforeId: number | undefined;
+    while (checked < SEGMENT_PREVIEW_CONTACTS) {
+      const people = await this.repos.segments.contactsWithHistory(projectId, { events, beforeId, limit: SEGMENT_BATCH });
+      checked += people.length;
+      matching += people.filter(({ contact, history }) => matchesSegment(rules, contact, history, now)).length;
+      if (people.length < SEGMENT_BATCH) return { matching, checked, complete: true };
+      beforeId = people[people.length - 1].contact.id;
+    }
+    return { matching, checked, complete: false };
   }
 
   /** Who belongs in it is found out by the worker; nobody counts as having entered. */

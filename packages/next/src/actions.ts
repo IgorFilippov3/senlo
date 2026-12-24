@@ -221,6 +221,19 @@ const handlers: HandlerTable<SenloServerActions> = {
     s.contact.timeline(userId, validateId(contactId, "contactId"), cursor),
   ),
 
+  "segments.list": read((s, userId, projectId: number) => s.segment.list(userId, validateId(projectId, "projectId"))),
+  "segments.get": read((s, userId, segmentId: number) => s.segment.get(userId, validateId(segmentId, "segmentId"))),
+  "segments.create": form((s, userId, projectId: number, values) =>
+    s.segment.create(userId, validateId(projectId, "projectId"), values),
+  ),
+  "segments.update": form((s, userId, segmentId: number, values) =>
+    s.segment.update(userId, validateId(segmentId, "segmentId"), values),
+  ),
+  "segments.delete": write((s, userId, segmentId: number) => s.segment.delete(userId, validateId(segmentId, "segmentId"))),
+  "segments.preview": read((s, userId, projectId: number, rules) =>
+    s.segment.preview(userId, validateId(projectId, "projectId"), rules),
+  ),
+
   "suppressions.listForProject": read((s, userId, projectId: number) =>
     s.audience.listProjectSuppressions(userId, projectId),
   ),

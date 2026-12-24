@@ -4,7 +4,11 @@ import type {
   ApiKey,
   Campaign,
   CampaignEvent,
+  ConditionGroup,
   ContactPage,
+  Segment,
+  SegmentPreview,
+  SegmentSummary,
   ContactTimelinePage,
   DashboardActivity,
   DashboardEvent,
@@ -85,6 +89,12 @@ export interface NewEmailValues {
   fromEmail: string;
 }
 
+/** What the segment form sends. */
+export interface SegmentValues {
+  name: string;
+  rules: ConditionGroup;
+}
+
 export interface SenloActions {
   workspaces: {
     list(): Promise<ActionResult<Project[]>>;
@@ -157,9 +167,19 @@ export interface SenloActions {
   };
   contacts: {
     /** Newest first, a page at a time. */
-    list(projectId: number, filter: { search?: string; beforeId?: number }): Promise<ActionResult<ContactPage>>;
+    list(projectId: number, filter: { search?: string; segmentId?: number; beforeId?: number }): Promise<ActionResult<ContactPage>>;
     /** `cursor`: the previous page's `nextCursor`. */
     timeline(contactId: number, cursor?: string | null): Promise<ActionResult<ContactTimelinePage>>;
+  };
+  segments: {
+    list(projectId: number): Promise<ActionResult<SegmentSummary[]>>;
+    get(segmentId: number): Promise<ActionResult<SegmentSummary>>;
+    /** Who belongs in it is found by the worker: it comes back `building`. */
+    create(projectId: number, values: SegmentValues): Promise<FormActionResult<Segment>>;
+    update(segmentId: number, values: SegmentValues): Promise<FormActionResult<Segment>>;
+    delete(segmentId: number): Promise<ActionResult<void>>;
+    /** How many contacts match rules that are not saved yet. */
+    preview(projectId: number, rules: ConditionGroup): Promise<ActionResult<SegmentPreview>>;
   };
   suppressions: {
     listForProject(projectId: number): Promise<ActionResult<Suppression[]>>;
