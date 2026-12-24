@@ -48,6 +48,12 @@ function setup(
     undefined,
     undefined,
     engagement,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    async (segmentId) => segmentId === 5,
   );
   return { service, runs, steps, queue, contactEvents, contact, engagement };
 }
@@ -60,6 +66,16 @@ const exits: Node[] = [
 const branches = (from: string) => [edge(from, "yes", "yes"), edge(from, "no", "no")];
 
 describe("Condition in rules mode", () => {
+  it("asks whether the contact is in a segment", async () => {
+    for (const [segmentId, inside, expected] of [[5, true, "yes"], [6, true, "no"], [6, false, "yes"]] as const) {
+      const c: Node = { id: "c", type: "condition", data: { mode: "rules", conditions: { op: "and", rules: [{ source: "segment", segmentId, in: inside }] } } };
+      const { service, runs } = setup([trigger(), c, ...exits], [edge("t", "c"), ...branches("c")]);
+      await service.triggerWorkflow({ workflowId: 10, contactId: 3, projectId: 1, event: { name: "x", payload: {} } });
+      await service.processStep(1, "c", "https://app.test");
+      expect(runs.get(1)).toMatchObject({ currentNodeId: expected });
+    }
+  });
+
   it("a win-back flow branches on the event's reason", async () => {
     const c: Node = {
       id: "c",

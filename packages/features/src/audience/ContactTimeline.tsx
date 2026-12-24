@@ -6,7 +6,7 @@
 
 import React, { useState } from "react";
 import { Activity, GitBranch, Mail, MessageSquare } from "lucide-react";
-import type { Contact, ContactTimelineEntry } from "@senlo/core";
+import { isSegmentEvent, type Contact, type ContactTimelineEntry } from "@senlo/core";
 import { Badge, Button, Card, Dialog } from "@senlo/ui";
 import { RunTimeline } from "../automations/RunsPanel";
 import { useContactTimeline } from "../data/contacts";
@@ -90,6 +90,13 @@ function EntryText({ entry, onOpenRun }: { entry: ContactTimelineEntry; onOpenRu
   );
   switch (entry.kind) {
     case "event":
+      if (isSegmentEvent(entry.name)) {
+        return (
+          <span className="text-zinc-900">
+            {entry.name === "segment_entered" ? "Entered" : "Left"} the segment {String(entry.payload.segment_name)}
+          </span>
+        );
+      }
       return Object.keys(entry.payload).length === 0 ? (
         <code className="font-mono text-zinc-900">{entry.name}</code>
       ) : (

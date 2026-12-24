@@ -8,13 +8,13 @@
  * Pure and isomorphic, like `workflow-graph.ts`: the worker evaluates, the
  * builder and `WorkflowService` validate with the same code.
  *
- * Evaluation is synchronous over a snapshot. The two sources that need the
- * database (`history`, `email`) are listed by `lookupsOf`, answered by the
+ * Evaluation is synchronous over a snapshot. The sources that need the
+ * database (`history`, `segment`, `email`) are listed by `lookupsOf`, answered by the
  * worker, and passed in as `lookups`.
  */
 
 import type { Contact } from "./domain";
-import { isValidEventName, type WorkflowEvent } from "./workflow-events";
+import { isReservedEvent, isSegmentEvent, isValidEventName, type WorkflowEvent } from "./workflow-events";
 
 export const RULE_OPERATORS = [
   "eq",
@@ -47,6 +47,8 @@ export type ConditionRule =
    * ever; segments only.
    */
   | { source: "history"; event: string; did: boolean; withinDays?: number; times?: number }
+  /** Whether the contact is in a segment, by its rules as they are now. */
+  | { source: "segment"; segmentId: number; in: boolean }
   /** Whether the email of an email step was opened / clicked. */
   | { source: "email"; nodeId: string; state: "opened" | "not_opened" | "clicked" | "not_clicked" };
 
@@ -89,7 +91,7 @@ export function conditionContactOf(contact: Contact): ConditionSnapshot["contact
   };
 }
 
-export type LookupRule = Extract<ConditionRule, { source: "history" | "email" }>;
+export type LookupRule = Extract<ConditionRule, { source: "history" | "email" | "segment" }>;
 
 export function isConditionGroup(value: ConditionRule | ConditionGroup): value is ConditionGroup {
   return typeof value === "object" && value !== null && "rules" in value;
@@ -97,6 +99,7 @@ export function isConditionGroup(value: ConditionRule | ConditionGroup): value i
 
 /** The key a lookup's answer is stored under. */
 export function lookupKey(rule: LookupRule): string {
+  if (rule.source === "segment") return `segment:${rule.segmentId}`;
   return rule.source === "history"
     ? `history:${rule.event}:${rule.withinDays ?? "ever"}${rule.times === undefined ? "" : `:x${rule.times}`}`
     : `email:${rule.nodeId}:${rule.state.startsWith("not_") ? rule.state.slice(4) : rule.state}`;
@@ -108,7 +111,7 @@ export function lookupsOf(group: ConditionGroup): LookupRule[] {
   const walk = (g: ConditionGroup) => {
     for (const r of g.rules) {
       if (isConditionGroup(r)) walk(r);
-      else if (r.source === "history" || r.source === "email") found.set(lookupKey(r), r);
+      else if (r.source === "history" || r.source === "email" || r.source === "segment") found.set(lookupKey(r), r);
     }
   };
   walk(group);
@@ -132,6 +135,10 @@ export function evaluateRule(rule: ConditionRule, snapshot: ConditionSnapshot): 
     case "history": {
       const did = snapshot.lookups?.get(lookupKey(rule)) ?? false;
       return rule.did ? did : !did;
+    }
+    case "segment": {
+      const inside = snapshot.lookups?.get(lookupKey(rule)) ?? false;
+      return rule.in ? inside : !inside;
     }
     case "email": {
       const happened = snapshot.lookups?.get(lookupKey(rule)) ?? false;
@@ -265,7 +272,7 @@ function order(a: unknown, b: unknown): number {
 export type ConditionPlace = "condition" | "trigger" | "segment";
 
 const SOURCES: Record<ConditionPlace, readonly ConditionSource[]> = {
-  condition: ["contact", "event", "step", "history", "email"],
+  condition: ["contact", "event", "step", "history", "segment", "email"],
   trigger: ["contact", "event"],
   segment: ["contact", "history"],
 };
@@ -329,6 +336,7 @@ function ruleProblems(
     case "history": {
       const problems: string[] = [];
       if (typeof rule.event !== "string" || !isValidEventName(rule.event)) problems.push("A history rule needs a valid event name.");
+      else if (place === "segment" && isReservedEvent(rule.event)) problems.push("A segment cannot depend on who entered or left segments.");
       if (typeof rule.did !== "boolean") problems.push('A history rule must say "did" or "did not".');
       if (rule.withinDays !== undefined && (!Number.isInteger(rule.withinDays) || rule.withinDays < 1)) {
         problems.push("A history rule's window must be a whole number of days.");
@@ -338,6 +346,12 @@ function ruleProblems(
         else if (!Number.isInteger(rule.times) || rule.times < 1) problems.push("How often must be a whole number, 1 or more.");
         else if (rule.withinDays !== undefined) problems.push("A rule can check how often, or in how many days, not both.");
       }
+      return problems;
+    }
+    case "segment": {
+      const problems: string[] = [];
+      if (!Number.isInteger(rule.segmentId) || rule.segmentId < 1) problems.push("A segment rule has no segment.");
+      if (typeof rule.in !== "boolean") problems.push('A segment rule must say "in" or "not in".');
       return problems;
     }
     case "email": {
@@ -370,7 +384,7 @@ export function triggerFiltersOf(data: Record<string, unknown>): ConditionGroup 
 
 /**
  * Whether a trigger node's data accepts the event for this contact: the
- * name must be equal, then its filters (`triggerFiltersOf`) must hold on
+ * name must be equal (and the segment, when it is about one), then its filters (`triggerFiltersOf`) must hold on
  * the contact and the event's payload.
  */
 export function triggerAccepts(
@@ -379,6 +393,7 @@ export function triggerAccepts(
   contact: ConditionSnapshot["contact"],
 ): boolean {
   if (data.event !== event.name) return false;
+  if (isSegmentEvent(event.name) && data.segmentId !== event.payload.segment_id) return false;
   const filters = triggerFiltersOf(data);
   return filters === null || evaluateConditions(filters, { contact, event: event.payload, steps: {} });
 }

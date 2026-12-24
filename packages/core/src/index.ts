@@ -46,6 +46,7 @@ export * from "./workflow-graph";
 export * from "./workflow-events";
 export * from "./workflow-conditions";
 export * from "./segments";
+export * from "./workflow-segments";
 export * from "./workflow-settings";
 export * from "./workflow-step-data";
 export * from "./workflow-http";

@@ -9,7 +9,7 @@
  * workflow is activated.
  */
 
-import { isValidEventName } from "./workflow-events";
+import { isSegmentEvent, isValidEventName, stoppedEventOf } from "./workflow-events";
 import { validateConditionGroup } from "./workflow-conditions";
 import { validateHttpStep } from "./workflow-http";
 import { validateSlackStep } from "./workflow-slack";
@@ -340,6 +340,11 @@ export function validateWorkflowGraph(
         reasons.push("Choose the event that starts the automation.");
       } else if (!isValidEventName(event)) {
         reasons.push(`"${event}" is not a valid event name.`);
+      } else if (isSegmentEvent(event)) {
+        const id = node.data?.segmentId;
+        if (typeof id !== "number" || !Number.isInteger(id) || id < 1) reasons.push("Choose the segment that starts the automation.");
+      } else if (event === "event_stopped" && !stoppedEventOf(node.data ?? undefined)) {
+        reasons.push("Choose the event people stop doing, and after how many days the automation starts.");
       }
       if (node.data?.filters !== undefined) {
         reasons.push(...validateConditionGroup(node.data.filters, "trigger").map((r) => `Trigger filters: ${r}`));

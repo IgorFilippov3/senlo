@@ -5,10 +5,10 @@
 import type { Queue } from "bullmq";
 import { AccessGuard } from "../access";
 import { auditActor, type Caller } from "../caller";
-import { FormValidationError, NotFoundError, ValidationError } from "../errors";
+import { FormValidationError, NotFoundError, QuotaExceededError, ValidationError } from "../errors";
 import { ServiceHooks } from "../hooks";
 import { consoleLogger, logError, type Logger } from "../logger";
-import type { ContactChangeListener, ISegmentRepository } from "../ports";
+import type { ContactChangeListener, IContactEventRepository, ISegmentRepository, IWorkflowRepository } from "../ports";
 import type { SegmentJobData } from "../queue/types";
 import {
   CreateSegmentSchema,
@@ -24,6 +24,8 @@ import {
   type SegmentSummary,
 } from "../segments";
 import { parseInput } from "../validation";
+import { segmentIdsOf } from "../workflow-segments";
+import type { AutomationService } from "./automationService";
 
 /** Contacts checked in one transaction. */
 export const SEGMENT_BATCH = 500;
@@ -34,20 +36,35 @@ export const SEGMENT_PREVIEW_CONTACTS = 20_000;
 /** A build that got no further for this long lost its job, and is queued again. */
 export const SEGMENT_BUILD_STALE_MS = 15 * 60 * 1000;
 
+/** A change noted but not told of for this long is told of by the hourly check. */
+export const SEGMENT_UNTOLD_MS = 10 * 60 * 1000;
+
+/** How often in an hour one contact may enter (or leave) one segment before automations are no longer told: two of them may be undoing each other's work. */
+export const SEGMENT_FLAPPING_LIMIT = 10;
+
+export interface SegmentRepositories {
+  segments: ISegmentRepository;
+  workflows: Pick<IWorkflowRepository, "findStepsByProject">;
+  contactEvents: Pick<IContactEventRepository, "listSince">;
+}
+
 /**
  * The segments of a workspace and who is in them. Every change of a contact
  * queues a check of that contact; a new segment, or one with other rules,
  * is built over all contacts; rules with a span of time are checked every
- * hour, only for those whose span has run out.
+ * hour, only for those whose span has run out. Automations are told of who
+ * came in and went out, except when that was no change of the contact.
  */
 export class SegmentService {
   constructor(
-    private readonly repos: { segments: ISegmentRepository },
+    private readonly repos: SegmentRepositories,
     /** Without it segments cannot be made, and none is kept up to date. */
     private readonly queue: Pick<Queue<SegmentJobData>, "add"> | undefined,
     private readonly access: AccessGuard,
     private readonly hooks: ServiceHooks = ServiceHooks.none,
     private readonly logger: Logger = consoleLogger,
+    /** Where entering and leaving goes as an event. Called late: automations need the segments first. */
+    private readonly handleEvent: AutomationService["handleEvent"] | null = null,
   ) {}
 
   async list(caller: Caller, projectId: number): Promise<SegmentSummary[]> {
@@ -112,6 +129,13 @@ export class SegmentService {
 
   async delete(caller: Caller, id: number): Promise<void> {
     const segment = await this.require(caller, id, "write");
+    const users = (await this.repos.workflows.findStepsByProject(segment.projectId)).filter(({ draft, live }) =>
+      [draft, live].some((graph) => graph && segmentIdsOf(graph.nodes).includes(id)),
+    );
+    if (users.length > 0) {
+      const names = users.map((u) => `"${u.name}"`).join(", ");
+      throw new ValidationError(`${users.length === 1 ? "An automation uses" : "Automations use"} this segment: ${names}. Take it out there first.`);
+    }
     await this.repos.segments.delete(id);
     await this.audit(caller, "deleted", segment);
   }
@@ -127,6 +151,18 @@ export class SegmentService {
     }
   };
 
+  /** Whether the contact belongs in the segment right now: a condition does not wait for the worker to have noticed. */
+  async includes(segmentId: number, contactId: number): Promise<boolean> {
+    const segment = await this.repos.segments.findById(segmentId);
+    if (!segment) throw new Error("The segment this step checks does not exist any more");
+    const [person] = await this.repos.segments.contactsWithHistory(segment.projectId, {
+      events: segmentEvents(segment.rules),
+      contactIds: [contactId],
+      limit: 1,
+    });
+    return person !== undefined && matchesSegment(segment.rules, person.contact, person.history, new Date());
+  }
+
   /** The worker's side: one job of the segment queue. */
   async run(job: SegmentJobData): Promise<void> {
     switch (job.type) {
@@ -136,6 +172,7 @@ export class SegmentService {
       case "build":
         return this.build(job.segmentId, job.revision);
       case "check":
+        await this.tellUntold();
         return this.checkPassedTime();
     }
   }
@@ -190,7 +227,7 @@ export class SegmentService {
       const span = { event, from: daysBefore(checkedAt, days), before: daysBefore(now, days), limit: SEGMENT_BATCH };
       let afterId = 0;
       for (;;) {
-        const contactIds = await this.repos.segments.contactIdsByLastEvent(projectId, { ...span, afterId });
+        const contactIds = await (await this.repos.segments.lastDidBetween(projectId, { ...span, afterId })).map((c) => c.contactId);
         if (contactIds.length > 0) await this.evaluate({ projectId, contactIds, segmentIds: [id] });
         if (contactIds.length < SEGMENT_BATCH) break;
         afterId = contactIds[contactIds.length - 1];
@@ -199,10 +236,47 @@ export class SegmentService {
     await this.repos.segments.markChecked(id, revision, now);
   }
 
-  private evaluate(options: Parameters<ISegmentRepository["evaluate"]>[0]): Promise<SegmentChange[]> {
-    return this.repos.segments.evaluate(options, (segment, contact, history) =>
+  private async evaluate(options: Parameters<ISegmentRepository["evaluate"]>[0]): Promise<SegmentChange[]> {
+    const changes = await this.repos.segments.evaluate(options, (segment, contact, history) =>
       matchesSegment(segment.rules, contact, history, new Date()),
     );
+    for (const change of changes) if (change.id !== null) await this.tell({ ...change, id: change.id, projectId: options.projectId });
+    return changes;
+  }
+
+  /** Changes whose process stopped before automations knew. */
+  private async tellUntold(): Promise<void> {
+    const before = new Date(Date.now() - SEGMENT_UNTOLD_MS);
+    for (const change of await this.repos.segments.untoldChanges(before, SEGMENT_BATCH)) await this.tell(change);
+  }
+
+  /** The change as an event of the contact. One that could not be sent keeps its note, for the hourly check. */
+  private async tell({ id, projectId, segmentId, contactId, entered }: SegmentChange & { id: number; projectId: number }): Promise<void> {
+    if (!this.handleEvent) return;
+    const name = entered ? "segment_entered" : "segment_exited";
+    try {
+      const segment = await this.repos.segments.findById(segmentId);
+      const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
+      const recent = (await this.repos.contactEvents.listSince(contactId, name, hourAgo, 100)).filter((e) => e.payload.segment_id === segmentId);
+      if (segment && recent.length >= SEGMENT_FLAPPING_LIMIT) {
+        this.logger.warn("A contact keeps entering and leaving a segment: automations are not told", { segmentId, contactId });
+      } else if (segment) {
+        await this.handleEvent({
+          projectId,
+          contactId,
+          name,
+          payload: { segment_id: segmentId, segment_name: segment.name },
+          idempotencyKey: `senlo:segment-change:${id}`,
+        });
+      }
+    } catch (error) {
+      // The plan's limit: said again in an hour it would be the same.
+      if (!(error instanceof QuotaExceededError)) {
+        logError(this.logger, "Could not tell automations of a segment change", error, { segmentId, contactId });
+        return;
+      }
+    }
+    await this.repos.segments.forgetChange(id);
   }
 
   /** A failure is only logged: the hourly check finds a build that does not go on. */

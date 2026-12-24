@@ -409,26 +409,30 @@ export interface ISegmentRepository {
   markChecked(id: number, revision: number, checkedAt: Date): Promise<void>;
   /** By id, starting after `afterId`. */
   contactIds(projectId: number, options: { afterId: number; limit: number }): Promise<number[]>;
-  /** Contacts with what each did of `events`; newest first, starting before `beforeId`. */
+  /** Contacts (of `contactIds`, when given) with what each did of `events`; newest first, starting before `beforeId`. */
   contactsWithHistory(
     projectId: number,
-    options: { events: readonly string[]; beforeId?: number; limit: number },
+    options: { events: readonly string[]; contactIds?: readonly number[]; beforeId?: number; limit: number },
   ): Promise<Array<{ contact: Contact; history: ContactHistory }>>;
   /** Contacts whose last `event` was at `from` or later and before `before`; by id, starting after `afterId`. */
-  contactIdsByLastEvent(
+  lastDidBetween(
     projectId: number,
     options: { event: string; from: Date; before: Date; afterId: number; limit: number },
-  ): Promise<number[]>;
+  ): Promise<Array<{ contactId: number; lastAt: Date }>>;
   /**
    * Puts the contacts into the project's segments (or only `segmentIds`)
    * that `matches` says they belong in, and takes them out of the others.
    * Contacts are locked and read afresh meanwhile, so of two at once for one
-   * contact the later one sees what the first did. Returns what changed.
+   * contact the later one sees what the first did. Returns what changed;
+   * a change that is not silent is noted down with it, until `forgetChange`.
    */
   evaluate(
     options: { projectId: number; contactIds: readonly number[]; segmentIds?: readonly number[]; silent?: boolean },
     matches: (segment: Segment, contact: Contact, history: ContactHistory) => boolean,
   ): Promise<SegmentChange[]>;
+  /** Noted changes from before `before` that nobody was told of: their process stopped in between. Oldest first. */
+  untoldChanges(before: Date, limit: number): Promise<Array<SegmentChange & { projectId: number; id: number }>>;
+  forgetChange(id: number): Promise<void>;
 }
 
 /** Told that a contact's fields or attributes changed, or that they did something. Never throws. */
@@ -762,6 +766,10 @@ export interface IWorkflowRepository {
    * one by one.
    */
   findStepsByProject(projectId: number): Promise<WorkflowSteps[]>;
+  /** ACTIVE workflows of every project whose trigger is "event stopped", by id. */
+  findLiveStopped(options: { afterId: number; limit: number }): Promise<Array<{ id: number; projectId: number; activeVersionId: number; checkedAt: Date | null }>>;
+  /** Up to when it was looked who stopped. */
+  markStoppedChecked(id: number, at: Date): Promise<void>;
 }
 
 /** An automation's steps, without its edges. */

@@ -38,7 +38,7 @@ export const WORKFLOW_TEMPLATE_CATEGORIES: Array<{ id: WorkflowTemplateCategory;
 export interface WorkflowTemplateEvent {
   name: string;
   /** What it does in the flow. */
-  role: "trigger" | "wait" | "goal";
+  role: "trigger" | "stopped" | "wait" | "goal";
   /** Payload fields the flow reads (`{{event.*}}`, waits until a date). */
   payload?: Record<string, unknown>;
 }
@@ -301,12 +301,12 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
   template({
     id: "re-activation",
     name: "Re-activation after 14 days idle",
-    summary: "Write to users who have not logged in for two weeks; every login starts the wait over.",
+    summary: "Write to users who have not logged in for two weeks, once each time they go quiet.",
     category: "engagement",
-    events: [{ name: "logged_in", role: "trigger" }],
-    settings: { kind: "lifecycle", entry: { mode: "restart" } },
-    nodes: [trigger("logged_in"), wait("d1", 14, "days"), email("m1", "We miss you")],
-    edges: chain("t", "d1", "m1"),
+    events: [{ name: "logged_in", role: "stopped" }],
+    settings: { kind: "lifecycle" },
+    nodes: [trigger("event_stopped", { stoppedEvent: "logged_in", days: 14 }), email("m1", "We miss you")],
+    edges: chain("t", "m1"),
   }),
   template({
     id: "win-back",

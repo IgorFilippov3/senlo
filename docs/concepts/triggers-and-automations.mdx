@@ -53,6 +53,8 @@ Events an automation can start on:
 | `contact_added` | A contact is created. |
 | `contact_updated` | Your app updates a contact. |
 | `tag_added` | Your app tags a contact. The trigger can be limited to one tag. |
+| Contact entered a segment, Contact left a segment | Someone comes into or goes out of a [segment](./contacts.mdx#segments). Senlo sees it by itself. Those who are in it when you go live start nothing, and neither does a change of the segment's rules or an import. |
+| Contact stopped doing something | Someone has not done an event for the number of days you set: 14 days without `logged_in`. Send the event every time they do it. It starts once each time they go quiet, within the hour. People who never did it, or went quiet before the automation went live, are left out. |
 | any name of your own | Whatever your app reports: `trial_started`, `invoice_failed`, `project_created`. Pick it from the workspace's [events](./events.mdx), create it there, or type the name. |
 
 An automation starts only on its own event name: an automation on `trial_started` ignores `invoice_failed`.
@@ -66,6 +68,7 @@ A trigger can also have **filters** ("Only when"): rules on the contact or the e
 | Contact | A field (`email`, `name`, `phone`, `locale`, `unsubscribed`, `smsOptedOut`, `tags`) or an attribute from `metadata` | `plan` is `pro`; `tags` contains `beta` |
 | Trigger event | A field of the event's `payload` (dots for nested ones: `order.total`) | `reason` is `too_expensive` |
 | Contact history | Whether the contact sent an event, ever or in the last N days | did not do `project_created` in the last 3 days |
+| Segment | Whether the contact is in a [segment](./contacts.mdx#segments) at that moment | is in Paying |
 | Email | Whether the email of an earlier email step was opened or clicked | Welcome email was not opened |
 
 Rules are combined with **all** or **any**, and can be grouped once ("all of: A, and any of B or C"). Numbers compare as numbers, ISO dates as dates, everything else as text without regard to case. A field that is missing only satisfies "is not set" and "is not".
@@ -80,7 +83,7 @@ Each automation has **Settings** next to Go Live:
 
 - **Kind.** *Transactional* (the default) is mail the contact expects from what they did: an unsubscribed or suppressed contact's emails are skipped and the rest of the run goes on. *Lifecycle* is marketing mail (win-back, nurture, upsell): such a contact leaves the automation the moment they unsubscribe or bounce, and it never starts for them. Put `{{unsubscribe_url}}` in every lifecycle email.
 - **Goal.** An event, with optional filters, that means the automation did its job ("`payment_succeeded`" for a dunning flow). When the contact does it, their run ends as a success wherever it is, so no further reminder goes out. The header shows runs started and how many reached the goal (the conversion).
-- **Entry.** *Again after the previous run ends* (the default), with an optional cooldown ("not again within 7 days of the last start"), *only once per contact*, or *restart the run on a new trigger event*: a contact already in the automation goes back to its first step with the new event instead of being skipped. It is the same run starting over, not a new one (on senlo.io it is not counted again). This is how "14 days without a login" works: trigger on `logged_in`, wait 14 days, send; every login starts the wait over.
+- **Entry.** *Again after the previous run ends* (the default), with an optional cooldown ("not again within 7 days of the last start"), *only once per contact*, or *restart the run on a new trigger event*: a contact already in the automation goes back to its first step with the new event instead of being skipped. It is the same run starting over, not a new one (on senlo.io it is not counted again).
 
 Like a graph change, saving the settings of an active automation publishes a new version: runs in progress keep the settings they started with.
 
@@ -100,7 +103,7 @@ A run that is no longer wanted (the invoice got paid, the user left) is ended wi
 
 ### Export and import
 
-**Export** in the editor's header downloads the automation as JSON: its saved draft and settings. **Import** on the Automations page shows the file's flow, then creates a draft from it, in this or another workspace or instance. Each email step names its trigger; the import maps it to a trigger here (one with the same name is chosen for you) or leaves the step empty. HTTP request header values and Slack webhook URLs are not exported: enter them again before going live. The same works over the API: [Automations as data](../api/workflows.mdx).
+**Export** in the editor's header downloads the automation as JSON: its saved draft and settings. **Import** on the Automations page shows the file's flow, then creates a draft from it, in this or another workspace or instance. Each email step names its trigger; the import maps it to a trigger here (one with the same name is chosen for you) or leaves the step empty. A segment travels by its name too. HTTP request header values and Slack webhook URLs are not exported: enter them again before going live. The same works over the API: [Automations as data](../api/workflows.mdx).
 
 ### Frequency cap
 

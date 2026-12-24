@@ -15,7 +15,7 @@ import {
   type SegmentSummary,
 } from "@senlo/core";
 import * as schema from "../schema";
-import { contactEventStats, contacts, segmentMembers, segments } from "../schema";
+import { contactEventStats, contacts, segmentChanges, segmentMembers, segments } from "../schema";
 import { contactOf } from "./contactRepository";
 
 /** What each of the contacts did of `events`. */
@@ -153,12 +153,18 @@ export class SegmentRepository implements ISegmentRepository {
 
   async contactsWithHistory(
     projectId: number,
-    { events, beforeId, limit }: { events: readonly string[]; beforeId?: number; limit: number },
+    { events, contactIds, beforeId, limit }: { events: readonly string[]; contactIds?: readonly number[]; beforeId?: number; limit: number },
   ): Promise<Array<{ contact: Contact; history: ContactHistory }>> {
     const people = await this.db
       .select()
       .from(contacts)
-      .where(and(eq(contacts.projectId, projectId), beforeId === undefined ? undefined : lt(contacts.id, beforeId)))
+      .where(
+        and(
+          eq(contacts.projectId, projectId),
+          contactIds && inArray(contacts.id, [...contactIds]),
+          beforeId === undefined ? undefined : lt(contacts.id, beforeId),
+        ),
+      )
       .orderBy(desc(contacts.id))
       .limit(limit);
     const historyOf = await histories(
@@ -169,12 +175,12 @@ export class SegmentRepository implements ISegmentRepository {
     return people.map((row) => ({ contact: contactOf(row), history: historyOf(row.id) }));
   }
 
-  async contactIdsByLastEvent(
+  async lastDidBetween(
     projectId: number,
     { event, from, before, afterId, limit }: { event: string; from: Date; before: Date; afterId: number; limit: number },
-  ): Promise<number[]> {
-    const rows = await this.db
-      .select({ id: contactEventStats.contactId })
+  ): Promise<Array<{ contactId: number; lastAt: Date }>> {
+    return this.db
+      .select({ contactId: contactEventStats.contactId, lastAt: contactEventStats.lastAt })
       .from(contactEventStats)
       .where(
         and(
@@ -187,7 +193,20 @@ export class SegmentRepository implements ISegmentRepository {
       )
       .orderBy(asc(contactEventStats.contactId))
       .limit(limit);
-    return rows.map((row) => row.id);
+  }
+
+  async untoldChanges(before: Date, limit: number): Promise<Array<SegmentChange & { projectId: number; id: number }>> {
+    const rows = await this.db
+      .select()
+      .from(segmentChanges)
+      .where(lt(segmentChanges.createdAt, before))
+      .orderBy(asc(segmentChanges.id))
+      .limit(limit);
+    return rows.map(({ createdAt: _createdAt, ...row }) => ({ ...row, silent: false }));
+  }
+
+  async forgetChange(id: number): Promise<void> {
+    await this.db.delete(segmentChanges).where(eq(segmentChanges.id, id));
   }
 
   async evaluate(
@@ -261,8 +280,18 @@ export class SegmentRepository implements ISegmentRepository {
             .where(and(eq(segmentMembers.segmentId, segment.id), inArray(segmentMembers.contactId, left)));
         }
         const quiet = silent || now.status === "building";
-        const change = (enters: boolean) => (contactId: number) => ({ segmentId: segment.id, contactId, entered: enters, silent: quiet });
-        changes.push(...entered.map(change(true)), ...left.map(change(false)));
+        const change = (enters: boolean) => (contactId: number) => ({ segmentId: segment.id, contactId, entered: enters });
+        const changed = [...entered.map(change(true)), ...left.map(change(false))];
+        if (quiet) {
+          changes.push(...changed.map((c) => ({ ...c, id: null, silent: true })));
+          continue;
+        }
+        // With the change itself, so that a crash cannot lose it.
+        const noted = await tx
+          .insert(segmentChanges)
+          .values(changed.map((c) => ({ ...c, projectId })))
+          .returning();
+        changes.push(...noted.map(({ id, segmentId, contactId, entered: enters }) => ({ id, segmentId, contactId, entered: enters, silent: false })));
       }
       return changes;
     });

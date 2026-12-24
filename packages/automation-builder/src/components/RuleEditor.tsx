@@ -35,7 +35,9 @@ import {
   type RulePath,
 } from "../conditions/rules";
 import { EventSelect } from "./EventSelect";
+import { useBuilderContext } from "./BuilderContext";
 import { FieldSelect } from "./FieldSelect";
+import { SegmentSelect } from "./SegmentSelect";
 
 export interface EmailStepOption {
   id: string;
@@ -163,6 +165,7 @@ function RuleRow({
   onChange: (rule: ConditionRule) => void;
   onRemove: () => void;
 }) {
+  const { segments = [] } = useBuilderContext();
   return (
     <div className="rounded-md border border-gray-200 bg-gray-50 p-2 space-y-1.5">
       <div className="flex items-center gap-1">
@@ -253,6 +256,21 @@ function RuleRow({
             />
             <span>days</span>
           </div>
+        </>
+      )}
+
+      {rule.source === "segment" && (
+        <>
+          <Select value={rule.in ? "in" : "not_in"} onValueChange={(v) => onChange({ ...rule, in: v === "in" })}>
+            <SelectTrigger className="h-7 text-[11px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="in">is in</SelectItem>
+              <SelectItem value="not_in">is not in</SelectItem>
+            </SelectContent>
+          </Select>
+          <SegmentSelect segments={segments} value={rule.segmentId} onChange={(segmentId) => onChange({ ...rule, segmentId })} className="h-7 text-[11px]" />
         </>
       )}
 

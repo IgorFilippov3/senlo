@@ -72,7 +72,11 @@ function fakes(graph: { nodes?: any[]; edges?: any[] } = {}, domains?: string[])
     findActiveByTrigger: async () => [],
     findIdleByTrigger: async () => [],
     findStepsByProject: vi.fn(async (_projectId: number): Promise<WorkflowSteps[]> => []),
+    findLiveStopped: async () => [],
+    markStoppedChecked: vi.fn(async (_id: number, _at: Date) => {}),
   };
+  /** Project 1 has one segment. */
+  const segments = { findByProject: vi.fn(async (projectId: number) => (projectId === 1 ? [{ id: 5, name: "Paying" } as never] : [])) };
   const versions: WorkflowVersion[] = [];
   const contactEvents = {
     payloadKeys: vi.fn(async (_projectId: number, name: string, _sample: number) => (name === "trial_started" ? ["plan", "trial_ends_at"] : [])),
@@ -98,7 +102,7 @@ function fakes(graph: { nodes?: any[]; edges?: any[] } = {}, domains?: string[])
   const templates = { findById: vi.fn(async (_id: number) => null as EmailTemplate | null) };
   return {
     service: new WorkflowService(
-      { workflows, projects, campaigns, contactEvents, eventDefinitions, contacts, templates },
+      { workflows, projects, campaigns, contactEvents, eventDefinitions, contacts, templates, segments },
       undefined,
       undefined,
       domains ? { verifiedDomains: async () => domains } : null,
@@ -289,6 +293,36 @@ describe("WorkflowService", () => {
     expect(e).toBeInstanceOf(FormValidationError);
     expect(e.fieldErrors).toEqual({ a1: ["Trigger not found in this workspace"] });
     expect(workflows.saveGraph).not.toHaveBeenCalled();
+  });
+
+  it("refuses a segment of another workspace, in the trigger and in a condition", async () => {
+    const { service, workflows } = fakes();
+    const save = (data: Record<string, unknown>, segmentId: number) =>
+      service.saveGraph("alice", 10, {
+        nodes: [
+          { id: "t", type: "trigger", data },
+          { id: "c", type: "condition", data: { mode: "rules", conditions: { op: "and", rules: [{ source: "segment", segmentId, in: true }] } } },
+        ],
+        edges: [],
+      });
+    await expect(save({ event: "segment_entered", segmentId: 6 }, 5)).rejects.toMatchObject({ fieldErrors: { t: [expect.stringContaining("Segment")] } });
+    await expect(save({ event: "segment_entered", segmentId: 5 }, 6)).rejects.toMatchObject({ fieldErrors: { c: [expect.stringContaining("Segment")] } });
+    expect(workflows.saveGraph).not.toHaveBeenCalled();
+    await save({ event: "segment_entered", segmentId: 5 }, 5);
+    expect(workflows.saveGraph).toHaveBeenCalled();
+  });
+
+  it("counts silence from going live, and again from every resume", async () => {
+    const { service, workflows } = fakes({
+      nodes: [{ id: "t", type: "trigger", data: { event: "event_stopped", stoppedEvent: "logged_in", days: 14 } }, { id: "e", type: "exit", data: {} }],
+      edges: [{ id: "t-e", sourceNodeId: "t", targetNodeId: "e" }],
+    });
+    await service.setStatus("alice", 10, "ACTIVE");
+    expect(workflows.markStoppedChecked).toHaveBeenCalledWith(10, expect.any(Date));
+    await service.setStatus("alice", 10, "PAUSED");
+    workflows.markStoppedChecked.mockClear();
+    await service.setStatus("alice", 10, "ACTIVE");
+    expect(workflows.markStoppedChecked).toHaveBeenCalledTimes(1);
   });
 
   it("refuses an A/B test whose variant points at another project's trigger", async () => {

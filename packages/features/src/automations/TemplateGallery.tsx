@@ -101,7 +101,7 @@ export function templateEventExample(name: string, payload?: Record<string, unkn
   -d '${JSON.stringify(body)}'`;
 }
 
-const ROLE_LABELS = { trigger: "starts it", wait: "waited for", goal: "goal" } as const;
+const ROLE_LABELS = { trigger: "starts it", stopped: "starts it when it stops", wait: "waited for", goal: "goal" } as const;
 
 /** A template up close: its steps, settings and the events the app sends; "Use template" creates the draft. */
 export function TemplatePreviewDialog({

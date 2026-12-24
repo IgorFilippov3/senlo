@@ -9,11 +9,11 @@
  */
 
 import type { EventFieldType, WorkflowGraphSnapshot, WorkflowSettings } from "./domain";
-import { isSystemEvent } from "./workflow-events";
+import { isReservedEvent, isSystemEvent } from "./workflow-events";
 import { automationEventNames } from "./workflow-warnings";
 
-/** What an automation does with an event. `history`: a rule asks whether the contact did it before. */
-export type AutomationEventRole = "trigger" | "wait" | "goal" | "history";
+/** What an automation does with an event. `stopped`: it starts when the event stops coming; `history`: a rule asks whether the contact did it before. */
+export type AutomationEventRole = "trigger" | "stopped" | "wait" | "goal" | "history";
 
 export interface AutomationEventUse {
   name: string;
@@ -31,13 +31,15 @@ export interface AutomationEventInfo extends AutomationEventUse {
 
 const nameOf = (value: unknown): string | null => (typeof value === "string" && value.trim() !== "" ? value.trim() : null);
 
-/** Every event the automation listens for, the one that starts it first, then waits, the goal and history rules. */
+/** Every event the automation listens for (not those Senlo pulls it with), the one that starts it first, then waits, the goal and history rules. */
 export function automationEvents(graph: WorkflowGraphSnapshot, settings: WorkflowSettings): AutomationEventUse[] {
   const uses = new Map<string, Set<AutomationEventRole>>();
   const add = (name: string | null, role: AutomationEventRole) => {
-    if (name) uses.set(name, (uses.get(name) ?? new Set()).add(role));
+    if (name && !isReservedEvent(name)) uses.set(name, (uses.get(name) ?? new Set()).add(role));
   };
-  add(nameOf(graph.nodes.find((n) => n.type === "trigger")?.data?.event), "trigger");
+  const start = graph.nodes.find((n) => n.type === "trigger")?.data;
+  add(nameOf(start?.event), "trigger");
+  if (start?.event === "event_stopped") add(nameOf(start.stoppedEvent), "stopped");
   for (const n of graph.nodes) if (n.type === "wait_event") add(nameOf(n.data?.event), "wait");
   add(nameOf(settings.goal?.event), "goal");
   for (const name of automationEventNames(graph, settings)) if (!uses.has(name)) add(name, "history");
@@ -108,6 +110,7 @@ export function eventSnippet(
 
 const ROLE_IN_PROMPT: Record<AutomationEventRole, string> = {
   trigger: "starts the automation",
+  stopped: "the automation starts when a person has not done it for a while, so send it every time",
   wait: "the automation waits for it",
   goal: "the goal: ends the automation for this person",
   history: "a step checks whether it happened",

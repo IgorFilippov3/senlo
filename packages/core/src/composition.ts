@@ -42,6 +42,7 @@ import type { AutomationJobData, EmailJobData, IntegrationJobData, SegmentJobDat
 import { AudienceService } from "./services/audienceService";
 import { ContactService } from "./services/contactService";
 import { SegmentService } from "./services/segmentService";
+import { StoppedEventService } from "./services/stoppedEventService";
 import { AuthService } from "./services/authService";
 import { ApiIdempotency } from "./api-idempotency";
 import { AutomationRunsService } from "./services/automationRunsService";
@@ -131,6 +132,8 @@ export interface Services {
   contact: ContactService;
   /** Groups of contacts by rules, and who is in them. */
   segment: SegmentService;
+  /** Starts automations for contacts who stopped doing something. */
+  stoppedEvents: StoppedEventService;
   dashboard: DashboardService;
   emailProvider: EmailProviderService;
   events: EventIngestionService;
@@ -241,7 +244,8 @@ export function createServices({
   const guard = new AccessGuard(r.projects, access, r.users);
   const hooks = new ServiceHooks({ usage, quota, audit, retention }, logger);
 
-  const segment = new SegmentService(r, queues.segment, guard, hooks, logger);
+  // Segments tell automations who came in, automations ask segments who is in.
+  const segment = new SegmentService(r, queues.segment, guard, hooks, logger, (event) => automation.handleEvent(event));
   const trigger = new TriggerService(
     r.campaigns,
     r.templates,
@@ -256,7 +260,7 @@ export function createServices({
     customProviders,
     senders,
   );
-  const automation = new AutomationService(
+  const automation: AutomationService = new AutomationService(
     r.workflows,
     r.executions,
     r.contacts,
@@ -282,6 +286,7 @@ export function createServices({
       : null,
     r.eventDefinitions,
     segment.contactChanged,
+    (segmentId, contactId) => segment.includes(segmentId, contactId),
   );
 
   const audience = new AudienceService(r.suppressions, r.contacts, r.workflows, automation, r.projects, guard, hooks);
@@ -300,6 +305,7 @@ export function createServices({
     campaign,
     contact: new ContactService(r, guard),
     segment,
+    stoppedEvents: new StoppedEventService(r, automation, logger),
     dashboard: new DashboardService(r.dashboard, r.projects, guard),
     emailProvider: new EmailProviderService(r.providers, guard, hooks, r.projects, checkProviderKey(outbound), {
       customProviders,

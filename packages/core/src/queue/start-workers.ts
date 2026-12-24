@@ -128,7 +128,7 @@ export function startWorkers({
     ["email", createEmailWorker(emailProcessor, connection)],
     ["automation", createAutomationWorker(automationProcessor, connection)],
     ["integration", createIntegrationWorker(services.integrations, connection)],
-    ["segment", createSegmentWorker(services.segment, connection)],
+    ["segment", createSegmentWorker(services.segment, services.stoppedEvents, connection)],
   ];
 
   // The maintenance worker runs the automation sweeper every five minutes

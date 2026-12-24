@@ -918,6 +918,28 @@ export const segmentMembers = pgTable(
   }),
 );
 
+/** Who entered or left a segment, until automations were told: usually for a moment. */
+export const segmentChanges = pgTable(
+  "segment_changes",
+  {
+    id: serial("id").primaryKey(),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    segmentId: integer("segment_id")
+      .notNull()
+      .references(() => segments.id, { onDelete: "cascade" }),
+    contactId: integer("contact_id")
+      .notNull()
+      .references(() => contacts.id, { onDelete: "cascade" }),
+    entered: boolean("entered").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    createdAtIdx: index("segment_changes_created_at_idx").on(t.createdAt),
+  }),
+);
+
 /**
  * The events a project described: what they mean, where they come from, their
  * payload fields. An event may come without a row here; Senlo's system events
@@ -1042,6 +1064,8 @@ export const workflows = pgTable(
     settings: jsonb("settings").notNull().default({}),
     /** `LifecyclePlanItemId`: the item of the lifecycle plan it was added as; null for every other automation. */
     planItem: text("plan_item"),
+    /** For an "event stopped" trigger: up to when it was looked who stopped. */
+    stoppedCheckedAt: timestamp("stopped_checked_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

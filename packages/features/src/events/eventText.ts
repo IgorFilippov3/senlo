@@ -13,6 +13,7 @@ export const SOURCE_LABELS: Record<EventSource, string> = {
 
 export const ROLE_LABELS: Record<AutomationEventRole, string> = {
   trigger: "starts it",
+  stopped: "starts it when it stops coming",
   wait: "a step waits for it",
   goal: "its goal",
   history: "a step checks it",

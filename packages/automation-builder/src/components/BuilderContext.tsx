@@ -8,7 +8,11 @@ export interface BuilderTrigger {
   name: string;
 }
 
-/** What step cards need from the host to describe themselves. */
+export interface BuilderSegment {
+  id: number;
+  name: string;
+}
+
 /** Field names the rule builder suggests. */
 export interface BuilderFieldSuggestions {
   /** Contact attributes seen in the project. */
@@ -19,10 +23,13 @@ export interface BuilderFieldSuggestions {
   described?: EventField[];
 }
 
+/** What step cards need from the host to describe themselves. */
 interface BuilderContextValue {
   triggers: BuilderTrigger[];
   /** The workspace's events, most recent first: what event fields offer. */
   events: BuilderEvent[];
+  /** The workspace's segments, for the trigger and the rules that name one. */
+  segments?: BuilderSegment[];
   fieldSuggestions: BuilderFieldSuggestions;
   /**
    * Days the workspace keeps its event history (null: forever, undefined:

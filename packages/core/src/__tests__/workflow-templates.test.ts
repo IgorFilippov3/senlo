@@ -63,7 +63,7 @@ describe("template gallery", () => {
 
       // Its trigger is the event it lists as the trigger; its goal is listed too.
       const trigger = template.workflow.nodes.find((n) => n.type === "trigger")!;
-      expect(template.events.find((e) => e.role === "trigger")?.name).toBe(trigger.data.event);
+      expect(template.events.find((e) => e.role === "trigger" || e.role === "stopped")?.name).toBe(trigger.data.stoppedEvent ?? trigger.data.event);
       const goal = template.workflow.settings.goal?.event;
       if (goal) expect(template.events.some((e) => e.name === goal && e.role === "goal")).toBe(true);
 

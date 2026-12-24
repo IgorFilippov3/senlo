@@ -10,6 +10,7 @@
  * What does not travel between workspaces is left out or replaced:
  * - an email step's trigger id becomes the trigger's name (`emailRef`); the
  *   import maps names back to triggers of the target workspace (D7);
+ * - a segment becomes its name (`segmentRef`), mapped back the same way;
  * - HTTP request headers keep their names only: values are sealed with the
  *   instance's key and are entered again after an import (D8);
  * - node and edge ids are new on import (they are unique per instance), and
@@ -19,6 +20,7 @@
 
 import { z } from "zod";
 import { secretStepOf, type SecretStepKind } from "./workflow-webhook-steps";
+import { mapSegmentRefs } from "./workflow-segments";
 import type { WorkflowGraphSnapshot, WorkflowSettings } from "./domain";
 
 export const WORKFLOW_EXPORT_FORMAT = "senlo.workflow";
@@ -93,14 +95,19 @@ export function buildWorkflowExport(
   workflow: { name: string; description?: string | null; settings?: WorkflowSettings },
   graph: WorkflowGraphSnapshot,
   triggerName: (triggerId: number) => string | null,
+  segmentName: (segmentId: number) => string | null = () => null,
 ): WorkflowExport {
+  const nodes = mapSegmentRefs(graph.nodes, ({ segmentId }) => {
+    const name = typeof segmentId === "number" ? segmentName(segmentId) : null;
+    return name ? { segmentRef: name } : {};
+  });
   return {
     format: WORKFLOW_EXPORT_FORMAT,
     version: WORKFLOW_EXPORT_VERSION,
     name: workflow.name,
     ...(workflow.description ? { description: workflow.description } : {}),
     settings: workflow.settings ?? {},
-    nodes: graph.nodes.map((node) => ({ id: node.id, type: node.type, data: exportData(node.type, node.data, triggerName) })),
+    nodes: nodes.map((node) => ({ id: node.id, type: node.type, data: exportData(node.type, node.data, triggerName) })),
     edges: graph.edges.map((edge) => ({
       id: edge.id,
       source: edge.sourceNodeId,
@@ -219,12 +226,19 @@ export function instantiateWorkflowExport(
   emails: ReadonlyMap<string, number | null>,
   /** The id a node or edge gets, from its id in the export: new for an import, kept for a replace. */
   newId: (exportId: string) => string,
+  /** Segments by name; one the export names and this lacks is left to choose. */
+  segments: ReadonlyMap<string, number> = new Map(),
 ): {
   nodes: Array<{ id: string; type: string; data: Record<string, unknown> }>;
   edges: Array<{ id: string; source: string; target: string; sourceHandle: string | null }>;
 } {
   const ids = new Map(exp.nodes.map((n) => [n.id, newId(n.id)]));
-  const nodes = exp.nodes.map((node) => {
+  const withSegments = mapSegmentRefs(exp.nodes, ({ segmentId, segmentRef }) => {
+    if (segmentRef === undefined) return { segmentId };
+    const id = typeof segmentRef === "string" ? segments.get(segmentRef) : undefined;
+    return id === undefined ? {} : { segmentId: id };
+  });
+  const nodes = withSegments.map((node) => {
     let data = remapIds(node.data, ids) as Record<string, unknown>;
     if (node.type === "action") {
       const { emailRef, triggerId: _ignored, ...rest } = data;

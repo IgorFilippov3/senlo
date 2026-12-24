@@ -33,7 +33,7 @@ import type {
 } from "../domain";
 import { buildStepData } from "../workflow-step-data";
 import { isBranchingType } from "../workflow-graph";
-import { isSystemEvent, type WorkflowEvent } from "../workflow-events";
+import { isReservedEvent, isSystemEvent, type WorkflowEvent } from "../workflow-events";
 import {
   conditionContactOf,
   asDate,
@@ -325,6 +325,8 @@ export class AutomationService {
     private readonly eventDefinitions: Pick<IEventDefinitionRepository, "markSeen"> | null = null,
     /** Told of every event, Update contact step and unsubscribe: the contact's segments may be others now. */
     private readonly contactChanged: ContactChangeListener | null = null,
+    /** Whether a contact is in a segment, for the rules that ask. */
+    private readonly inSegment: ((segmentId: number, contactId: number) => Promise<boolean>) | null = null,
   ) {
     for (const handler of this.builtinHandlers()) this.handlers.set(handler.type, handler);
   }
@@ -563,7 +565,8 @@ export class AutomationService {
     });
     if (!event) return { event: null, duplicate: true };
     await this.markEventSeen(projectId, name, event.createdAt);
-    await this.contactChanged?.(projectId, contactId);
+    // Entering a segment is the outcome of such a check, not a reason for one.
+    if (!isReservedEvent(name)) await this.contactChanged?.(projectId, contactId);
 
     // The contact is read once, and only when a goal, wait or trigger has filters.
     const contact = lazyContact(() => this.contactSnapshot(contactId));
@@ -638,6 +641,18 @@ export class AutomationService {
     }
     // Live automations that listen for the event, whether their filters took this one or not.
     return workflows.length;
+  }
+
+  /**
+   * Starts one live workflow for a contact without an event of theirs (an
+   * "event stopped" trigger), when its trigger's filters hold.
+   */
+  async startOnTrigger(options: { workflowId: number; contactId: number; projectId: number; event: WorkflowEvent }): Promise<void> {
+    const workflow = await this.workflowRepo.findById(options.workflowId);
+    const version = workflow?.activeVersionId ? await this.loadVersion(workflow.activeVersionId) : null;
+    const trigger = version?.graph.nodes.find((n) => n.type === "trigger");
+    const contact = await this.contactSnapshot(options.contactId);
+    if (trigger && contact && triggerAccepts(trigger.data, options.event, contact)) await this.triggerWorkflow(options);
   }
 
   /**
@@ -1751,6 +1766,9 @@ export class AutomationService {
       if (rule.source === "history") {
         const since = rule.withinDays ? new Date(Date.now() - rule.withinDays * DAY_MS) : new Date(0);
         lookups.set(lookupKey(rule), await this.contactEvents.existsSince(execution.contactId, rule.event, since));
+      } else if (rule.source === "segment") {
+        if (!this.inSegment) throw new Error("This server has no segments");
+        lookups.set(lookupKey(rule), await this.inSegment(rule.segmentId, execution.contactId));
       } else {
         lookups.set(
           lookupKey(rule),

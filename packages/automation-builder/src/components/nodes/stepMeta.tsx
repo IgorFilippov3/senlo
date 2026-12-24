@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import { Clock, FlaskConical, Globe, Hourglass, LogOut, Mail, MessageSquare, MessageSquareText, MessagesSquare, Send, Smartphone, Split, UserCog, Zap } from "lucide-react";
-import type { BuilderTrigger } from "../BuilderContext";
+import type { BuilderSegment, BuilderTrigger } from "../BuilderContext";
+import { isSegmentEvent, stoppedEventOf } from "@senlo/core";
 import { countRules, describeGroup, describeUntil } from "../../conditions/rules";
 
 type Data = Record<string, any>;
@@ -17,7 +18,7 @@ export interface StepMeta {
   icon: LucideIcon;
   /** Tailwind text color class for the icon. */
   tone: string;
-  summary: (data: Data, ctx: { triggers: BuilderTrigger[] }) => StepSummary;
+  summary: (data: Data, ctx: { triggers: BuilderTrigger[]; segments?: BuilderSegment[] }) => StepSummary;
 }
 
 const EVENT_LABELS: Record<string, string> = {
@@ -38,12 +39,24 @@ function webhookMessageSummary(data: Data): StepSummary {
   return { text: text.length > 60 ? `${text.slice(0, 59)}…` : text };
 }
 
-/** The trigger card's line: the system event's label, or the custom event's name. */
-export function triggerSummary(data: Data): StepSummary {
+/** A segment by name; an export or a template carries the name itself. */
+const segmentNameOf =
+  (segments: BuilderSegment[] = []) =>
+  ({ segmentId, segmentRef }: { segmentId?: number; segmentRef?: string }) =>
+    segmentRef ?? segments.find((s) => s.id === segmentId)?.name ?? (segmentId ? `segment #${segmentId}` : "a segment");
+
+/** The trigger card's line: the system event's label, the custom event's name, the segment, or what stopped. */
+export function triggerSummary(data: Data, segments?: BuilderSegment[]): StepSummary {
   const event = typeof data.event === "string" ? data.event : "";
   if (event === "") return { text: "Choose an event", incomplete: true };
   const tag = typeof data.tag === "string" && data.tag.trim() !== "" ? data.tag.trim() : null;
-  const base = event === "tag_added" && tag ? `Tag added: ${tag}` : EVENT_LABELS[event] ?? event;
+  if (event === "event_stopped" && !stoppedEventOf(data)) return { text: "Choose what stops", incomplete: true };
+  if (isSegmentEvent(event) && !data.segmentId && !data.segmentRef) return { text: "Choose a segment", incomplete: true };
+  const base = isSegmentEvent(event)
+    ? `${event === "segment_entered" ? "Entered" : "Left"} ${segmentNameOf(segments)(data)}`
+    : event === "event_stopped"
+      ? `No ${data.stoppedEvent} for ${data.days} ${data.days === 1 ? "day" : "days"}`
+      : event === "tag_added" && tag ? `Tag added: ${tag}` : EVENT_LABELS[event] ?? event;
   const filters = data.filters && Array.isArray(data.filters.rules) ? countRules(data.filters) : 0;
   return { text: filters > 0 ? `${base}, ${filters} ${filters === 1 ? "filter" : "filters"}` : base };
 }
@@ -60,10 +73,10 @@ export function waitEventSummary(data: Data): StepSummary {
 }
 
 /** A Condition's card line: its rules, or the URL it calls. */
-export function conditionSummary(data: Data): StepSummary {
+export function conditionSummary(data: Data, segments?: BuilderSegment[]): StepSummary {
   if (data.label) return { text: data.label };
   if (data.mode === "rules") {
-    const text = describeGroup(data.conditions, () => "email");
+    const text = describeGroup(data.conditions, () => "email", segmentNameOf(segments));
     return text ? { text } : { text: "Set the rules", incomplete: true };
   }
   return urlSummary(data.url);
@@ -86,7 +99,7 @@ export const STEP_META: Record<string, StepMeta> = {
     kind: "Trigger",
     icon: Zap,
     tone: "text-amber-600",
-    summary: (data) => (data.label ? { text: data.label } : triggerSummary(data)),
+    summary: (data, { segments }) => (data.label ? { text: data.label } : triggerSummary(data, segments)),
   },
   action: {
     kind: "Send email",
@@ -132,7 +145,7 @@ export const STEP_META: Record<string, StepMeta> = {
     kind: "Condition",
     icon: Split,
     tone: "text-emerald-600",
-    summary: (data) => conditionSummary(data),
+    summary: (data, { segments }) => conditionSummary(data, segments),
   },
   wait_event: {
     kind: "Wait for event",

@@ -4,12 +4,12 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { AccessGuard } from "../access";
-import { FormValidationError, NotFoundError, ValidationError } from "../errors";
+import { FormValidationError, NotFoundError, QuotaExceededError, ValidationError } from "../errors";
 import type { Logger } from "../logger";
 import type { Contact } from "../domain";
-import type { ISegmentRepository } from "../ports";
-import { MAX_SEGMENTS, type Segment, type SegmentSummary } from "../segments";
-import { SEGMENT_BATCH, SEGMENT_BUILD_STALE_MS, SEGMENT_PREVIEW_CONTACTS, SegmentService } from "../services/segmentService";
+import type { ISegmentRepository, WorkflowSteps } from "../ports";
+import { MAX_SEGMENTS, type Segment, type SegmentChange, type SegmentSummary } from "../segments";
+import { SEGMENT_BATCH, SEGMENT_BUILD_STALE_MS, SEGMENT_FLAPPING_LIMIT, SEGMENT_PREVIEW_CONTACTS, SegmentService } from "../services/segmentService";
 import type { ConditionGroup } from "../workflow-conditions";
 
 const NOW = new Date("2026-12-24T12:00:00Z");
@@ -34,7 +34,7 @@ const segment = (patch: Partial<Segment> = {}): SegmentSummary => ({
 });
 
 /** alice owns project 1. */
-function setup({ segments = [] as SegmentSummary[], contacts = 0, queued = true, addFails = false } = {}) {
+function setup({ segments = [] as SegmentSummary[], contacts = 0, queued = true, addFails = false, changes = [] as SegmentChange[], untold = [] as Array<SegmentChange & { projectId: number; id: number }>, recent = 0, usedBy = [] as WorkflowSteps[] } = {}) {
   const repo = {
     findByProject: vi.fn(async () => segments),
     findById: vi.fn(async (id: number) => segments.find((s) => s.id === id) ?? null),
@@ -59,8 +59,10 @@ function setup({ segments = [] as SegmentSummary[], contacts = 0, queued = true,
     contactIds: vi.fn(async (_projectId: number, { afterId, limit }: { afterId: number; limit: number }) =>
       Array.from({ length: Math.min(limit, Math.max(0, contacts - afterId)) }, (_, i) => afterId + i + 1),
     ),
-    contactIdsByLastEvent: vi.fn(async () => [7]),
-    evaluate: vi.fn(async () => []),
+    lastDidBetween: vi.fn(async () => [{ contactId: 7, lastAt: NOW }]),
+    evaluate: vi.fn(async () => changes),
+    untoldChanges: vi.fn(async () => untold),
+    forgetChange: vi.fn(async (_id: number) => {}),
   } satisfies ISegmentRepository;
   const add = vi.fn(async (_name: string, _data: unknown) => {
     if (addFails) throw new Error("redis down");
@@ -68,8 +70,20 @@ function setup({ segments = [] as SegmentSummary[], contacts = 0, queued = true,
   });
   const logger: Logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const access = new AccessGuard({ findById: async (id: number) => (id === 1 ? ({ id: 1, userId: "alice" } as never) : null) });
-  const service = new SegmentService({ segments: repo }, queued ? { add: add as never } : undefined, access, undefined, logger);
-  return { service, repo, add, logger };
+  const handleEvent = vi.fn(async (_event: Record<string, unknown>) => ({ event: null, duplicate: false }));
+  const service = new SegmentService(
+    {
+      segments: repo,
+      workflows: { findStepsByProject: async () => usedBy },
+      contactEvents: { listSince: async () => Array.from({ length: recent }, () => ({ payload: { segment_id: 1 } }) as never) },
+    },
+    queued ? { add: add as never } : undefined,
+    access,
+    undefined,
+    logger,
+    handleEvent as never,
+  );
+  return { service, repo, add, logger, handleEvent };
 }
 
 describe("SegmentService: making segments", () => {
@@ -103,6 +117,17 @@ describe("SegmentService: making segments", () => {
   it("does not take the name of another one", async () => {
     const { service } = setup({ segments: [segment(), segment({ id: 2, name: "Paying" })] });
     await expect(service.update("alice", 1, { name: "Paying" })).rejects.toBeInstanceOf(FormValidationError);
+  });
+
+  it("is not deleted while an automation uses it", async () => {
+    const using = (segmentId: number) =>
+      ({ id: 3, name: "Welcome to Pro", status: "ACTIVE", live: null, draft: { nodes: [{ id: "t", type: "trigger", data: { event: "segment_entered", segmentId } }], settings: {} } }) as WorkflowSteps;
+    const used = setup({ segments: [segment()], usedBy: [using(1)] });
+    await expect(used.service.delete("alice", 1)).rejects.toThrow(/Welcome to Pro/);
+    expect(used.repo.delete).not.toHaveBeenCalled();
+    const free = setup({ segments: [segment()], usedBy: [using(2)] });
+    await free.service.delete("alice", 1);
+    expect(free.repo.delete).toHaveBeenCalledWith(1);
   });
 
   it("says how many are in it", async () => {
@@ -186,8 +211,8 @@ describe("SegmentService: keeping them up to date", () => {
     const { service, repo } = setup({ segments: [segment(), segment({ id: 2, rules: IDLE })] });
     await service.checkPassedTime(NOW);
     const fortnight = 14 * 24 * HOUR;
-    expect(repo.contactIdsByLastEvent).toHaveBeenCalledTimes(1);
-    expect(repo.contactIdsByLastEvent).toHaveBeenCalledWith(1, {
+    expect(repo.lastDidBetween).toHaveBeenCalledTimes(1);
+    expect(repo.lastDidBetween).toHaveBeenCalledWith(1, {
       event: "logged_in",
       from: before(fortnight + HOUR),
       before: before(fortnight),
@@ -200,7 +225,7 @@ describe("SegmentService: keeping them up to date", () => {
 
   it("goes on after a failure, and leaves that segment's hour for the next time", async () => {
     const { service, repo, logger } = setup({ segments: [segment({ rules: IDLE }), segment({ id: 2, rules: IDLE })] });
-    repo.contactIdsByLastEvent.mockRejectedValueOnce(new Error("db down"));
+    repo.lastDidBetween.mockRejectedValueOnce(new Error("db down"));
     await service.checkPassedTime(NOW);
     expect(repo.markChecked.mock.calls).toEqual([[2, 1, NOW]]);
     expect(logger.error).toHaveBeenCalled();
@@ -215,5 +240,57 @@ describe("SegmentService: keeping them up to date", () => {
     });
     await service.checkPassedTime(NOW);
     expect(add.mock.calls).toEqual([["build", { type: "build", segmentId: 1, revision: 1 }]]);
+  });
+});
+
+describe("SegmentService: telling automations", () => {
+  const change = (patch: Partial<SegmentChange> = {}): SegmentChange => ({ id: 9, segmentId: 1, contactId: 5, entered: true, silent: false, ...patch });
+
+  it("sends who came in and went out as events, once, and forgets the note", async () => {
+    const { service, repo, handleEvent } = setup({ segments: [segment()], changes: [change(), change({ id: 10, entered: false })] });
+    await service.run({ type: "contact", projectId: 1, contactId: 5 });
+    const event = { projectId: 1, contactId: 5, payload: { segment_id: 1, segment_name: "On trial" } };
+    expect(handleEvent.mock.calls).toEqual([
+      [{ ...event, name: "segment_entered", idempotencyKey: "senlo:segment-change:9" }],
+      [{ ...event, name: "segment_exited", idempotencyKey: "senlo:segment-change:10" }],
+    ]);
+    expect(repo.forgetChange.mock.calls).toEqual([[9], [10]]);
+  });
+
+  it("says nothing of a silent change", async () => {
+    const { service, repo, handleEvent } = setup({ segments: [segment()], changes: [change({ id: null, silent: true })] });
+    await service.refreshContact(1, 5, { silent: true });
+    expect(handleEvent).not.toHaveBeenCalled();
+    expect(repo.forgetChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps the note when that failed, and tells again within the hour", async () => {
+    const { service, repo, handleEvent } = setup({ segments: [segment()], untold: [{ ...change(), id: 9, projectId: 1 }] });
+    handleEvent.mockRejectedValueOnce(new Error("redis down"));
+    await service.run({ type: "check" });
+    expect(repo.forgetChange).not.toHaveBeenCalled();
+    await service.run({ type: "check" });
+    expect(repo.forgetChange).toHaveBeenCalledWith(9);
+  });
+
+  it("does not try again what the plan refused", async () => {
+    const { service, repo, handleEvent } = setup({ segments: [segment()], changes: [change()] });
+    handleEvent.mockRejectedValueOnce(new QuotaExceededError("limit"));
+    await service.refreshContact(1, 5);
+    expect(repo.forgetChange).toHaveBeenCalledWith(9);
+  });
+
+  it("stops telling of a contact who goes in and out over and over", async () => {
+    const { service, handleEvent, logger } = setup({ segments: [segment()], changes: [change()], recent: SEGMENT_FLAPPING_LIMIT });
+    await service.refreshContact(1, 5);
+    expect(handleEvent).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalled();
+  });
+
+  it("answers whether a contact is in it from the rules, not from the worker's list", async () => {
+    // Every even contact is on a trial.
+    expect(await setup({ segments: [segment()], contacts: 4 }).service.includes(1, 4)).toBe(true);
+    expect(await setup({ segments: [segment()], contacts: 5 }).service.includes(1, 5)).toBe(false);
+    await expect(setup().service.includes(1, 5)).rejects.toThrow(/does not exist/);
   });
 });

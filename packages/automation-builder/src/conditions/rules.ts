@@ -19,12 +19,13 @@ export const SOURCE_LABELS: Record<ConditionSource, string> = {
   event: "Trigger event",
   step: "Step output",
   history: "Contact history",
+  segment: "Segment",
   email: "Email",
 };
 
 /** The sources the builder offers where. `step` waits for steps that produce output (phase 4/5). */
 export const SOURCES_BY_PLACE: Record<ConditionPlace, ConditionSource[]> = {
-  condition: ["contact", "event", "history", "email"],
+  condition: ["contact", "event", "history", "segment", "email"],
   trigger: ["contact", "event"],
   segment: ["contact", "history"],
 };
@@ -68,6 +69,9 @@ export function newRule(source: ConditionSource, options: { emailNodeId?: string
       return { source, nodeId: "", path: "", operator: "eq", value: "" };
     case "history":
       return { source, event: "", did: true };
+    case "segment":
+      // No segment chosen yet: refused as such when it goes live.
+      return { source, segmentId: 0, in: true };
     case "email":
       return { source, nodeId: options.emailNodeId ?? "", state: "opened" };
   }
@@ -150,7 +154,11 @@ function shownValue(value: unknown): string {
 }
 
 /** One line for a rule, as the step card and the summary show it. */
-export function describeRule(rule: ConditionRule, stepLabel: (nodeId: string) => string = (id) => id): string {
+export function describeRule(
+  rule: ConditionRule,
+  stepLabel: (nodeId: string) => string = (id) => id,
+  segmentName: (rule: { segmentId?: number; segmentRef?: string }) => string = () => "a segment",
+): string {
   switch (rule.source) {
     case "contact":
     case "event":
@@ -164,6 +172,8 @@ export function describeRule(rule: ConditionRule, stepLabel: (nodeId: string) =>
       const window = rule.withinDays ? ` in ${rule.withinDays} ${rule.withinDays === 1 ? "day" : "days"}` : "";
       return `${rule.did ? "did" : "did not do"} ${rule.event || "…"}${window}`;
     }
+    case "segment":
+      return `${rule.in ? "in" : "not in"} ${segmentName(rule)}`;
     case "email":
       return `${stepLabel(rule.nodeId)} ${EMAIL_STATE_LABELS[rule.state]}`;
   }
@@ -175,11 +185,15 @@ export function countRules(group: ConditionGroup): number {
 }
 
 /** The card line of a rules-mode Condition (or a trigger's filters). */
-export function describeGroup(group: ConditionGroup | undefined, stepLabel?: (nodeId: string) => string): string | null {
+export function describeGroup(
+  group: ConditionGroup | undefined,
+  stepLabel?: (nodeId: string) => string,
+  segmentName?: Parameters<typeof describeRule>[2],
+): string | null {
   if (!group || !Array.isArray(group.rules) || group.rules.length === 0) return null;
   const count = countRules(group);
   const first = group.rules[0];
-  if (count === 1 && !isConditionGroup(first)) return describeRule(first, stepLabel);
+  if (count === 1 && !isConditionGroup(first)) return describeRule(first, stepLabel, segmentName);
   return `${count} rules, ${group.op === "or" ? "any" : "all"} must match`;
 }
 

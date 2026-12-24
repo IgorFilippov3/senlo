@@ -257,7 +257,7 @@ export const ApiEventSchema = z.object({
         automationId: z.number().int(),
         name: z.string(),
         status: z.string(),
-        roles: z.array(z.enum(["trigger", "wait", "goal", "history"])),
+        roles: z.array(z.enum(["trigger", "stopped", "wait", "goal", "history"])),
       }),
     )
     .describe("The automations that use it, in their draft or live version."),

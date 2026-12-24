@@ -65,6 +65,8 @@ export type ContactHistory = ReadonlyMap<string, { count: number; lastAt: Date }
 
 /** A contact came in or went out. */
 export interface SegmentChange {
+  /** Of the note kept until automations were told (`takeUntold`); null for a silent one, which has none. */
+  id: number | null;
   segmentId: number;
   contactId: number;
   entered: boolean;

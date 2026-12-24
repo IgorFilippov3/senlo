@@ -12,10 +12,10 @@ import { STEP_META } from "./stepMeta";
  * strip when there is one).
  */
 export const StepNode = ({ id, type, data, selected }: NodeProps) => {
-  const { triggers, readOnly } = useBuilderContext();
+  const { triggers, readOnly, segments } = useBuilderContext();
   const meta = STEP_META[type] ?? STEP_META.action;
   const Icon = meta.icon;
-  const summary = meta.summary(data as Record<string, any>, { triggers });
+  const summary = meta.summary(data as Record<string, any>, { triggers, segments });
 
   return (
     <div

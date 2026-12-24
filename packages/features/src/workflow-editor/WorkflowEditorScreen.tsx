@@ -6,7 +6,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import type { Workflow, WorkflowEdge, WorkflowNode, WorkflowReportPeriod, WorkflowSettings } from "@senlo/core";
-import { MESSAGE_STEP_CHANNELS, automationEvents, billingProvidersOf, billingSample, validateWorkflowGraph } from "@senlo/core";
+import { MESSAGE_STEP_CHANNELS, automationEvents, billingProvidersOf, billingSample, isSegmentEvent, validateWorkflowGraph } from "@senlo/core";
 import { AutomationBuilder, WorkflowSettingsForm, abTestToEmail, useAutomationStore, type BuilderEvent } from "@senlo/automation-builder";
 import { Button, Dialog } from "@senlo/ui";
 import { WorkflowEditorShell } from "../automations/WorkflowEditorShell";
@@ -22,6 +22,7 @@ import { StepEmail } from "../automations/StepEmail";
 import { EventFormDialog } from "../events/EventFormDialog";
 import { useApiKeys } from "../data/api-keys";
 import { useProjectEvents } from "../data/events";
+import { useSegments } from "../data/segments";
 import {
   WORKFLOW_TABS,
   WORKFLOW_TAB_LABELS,
@@ -176,6 +177,7 @@ export function WorkflowEditorScreen({
   const changeStatus = useSetWorkflowStatus();
   const { data: triggers = [] } = useProjectCampaigns(workflow.projectId, { refetchOnFocus: true });
   const { data: registry } = useProjectEvents(workflow.projectId);
+  const { data: segments } = useSegments(workflow.projectId);
   const events = useMemo<BuilderEvent[]>(
     () =>
       (registry?.events ?? [])
@@ -469,6 +471,7 @@ export function WorkflowEditorScreen({
           triggers={triggers}
           stats={nodeStats}
           events={events}
+          segments={segments}
           fieldSuggestions={fieldSuggestions}
           historyRetentionDays={retention?.days}
           abWinners={abWinners}
@@ -559,6 +562,7 @@ export function WorkflowEditorScreen({
           error={connect.error}
           endpoint={eventsEndpoint}
           serviceOf={serviceOf}
+          startsOnSegment={isSegmentEvent(triggerEventName)}
           runsStarted={runStats?.started}
           retentionDays={retention?.days}
           hasUnsavedEvents={hasUnsavedEvents}

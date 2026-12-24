@@ -18,7 +18,7 @@ import { Button, Dialog } from "@senlo/ui";
 import { useAutomationStore } from "../store/automationStore";
 import { EDGE_TYPE, PLACEHOLDER_TYPE, layoutWorkflow } from "../layout/layoutWorkflow";
 import type { BuilderEvent } from "../events/options";
-import { BuilderProvider, type BuilderFieldSuggestions, type BuilderTrigger } from "./BuilderContext";
+import { BuilderProvider, type BuilderFieldSuggestions, type BuilderSegment, type BuilderTrigger } from "./BuilderContext";
 import { DeleteStepDialog } from "./DeleteStepDialog";
 import { SidePanel } from "./SidePanel";
 import { WorkflowEdge } from "./edges/WorkflowEdge";
@@ -34,6 +34,8 @@ interface Props {
   stats?: WorkflowNodeStats[];
   /** The workspace's events, offered wherever a step names one. */
   events?: BuilderEvent[];
+  /** The workspace's segments: triggers and conditions can name one. */
+  segments?: BuilderSegment[];
   /** Field names for the rule builder. */
   fieldSuggestions?: BuilderFieldSuggestions;
   /** Days the workspace keeps its event history; shown next to history rules. */
@@ -64,6 +66,7 @@ export const AutomationCanvas = ({
   triggers = [],
   stats = [],
   events = [],
+  segments,
   fieldSuggestions = NO_FIELDS,
   historyRetentionDays,
   abWinners,
@@ -160,7 +163,7 @@ export const AutomationCanvas = ({
   const closeError = () => setValidationError(null);
 
   return (
-    <BuilderProvider value={{ triggers, events, fieldSuggestions, historyRetentionDays, abWinners, hiddenStepTypes, onOpenConnect, renderEmail, onCreateEmail, onCreateEvent }}>
+    <BuilderProvider value={{ triggers, events, segments, fieldSuggestions, historyRetentionDays, abWinners, hiddenStepTypes, onOpenConnect, renderEmail, onCreateEmail, onCreateEvent }}>
       <div className="flex h-full w-full overflow-hidden bg-zinc-50" onKeyDown={onKeyDown}>
         <div ref={containerRef} className="relative flex-1">
           {/* Mounted once the opening viewport is known: never drawn in the wrong place first. */}

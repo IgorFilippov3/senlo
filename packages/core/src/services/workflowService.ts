@@ -25,6 +25,7 @@ import type {
   IEventDefinitionRepository,
   IEmailTemplateRepository,
   IProjectRepository,
+  ISegmentRepository,
   IWorkflowRepository,
   SenderPolicy,
 } from "../ports";
@@ -33,6 +34,7 @@ import { validateWorkflowGraph } from "../workflow-graph";
 import { abVariantTriggerId, abVariants } from "../workflow-ab";
 import { validateWorkflowSettings } from "../workflow-settings";
 import { isValidEventName } from "../workflow-events";
+import { exportSegmentRefs, segmentIdsOf } from "../workflow-segments";
 import { automationEventFields, automationEventNames, automationWarnings, type AutomationEmail } from "../workflow-warnings";
 import { automationEvents, type AutomationEventInfo } from "../workflow-connect";
 import type { HttpStepHeader } from "../workflow-http";
@@ -140,6 +142,9 @@ export const WORKFLOW_NODE_TYPES = [
   "exit",
 ] as const;
 
+/** Whether the graph starts on an event that stopped coming. */
+const startsOnStopped = (graph: WorkflowGraphSnapshot) => graph.nodes.some((n) => n.type === "trigger" && n.data?.event === "event_stopped");
+
 /** Which trigger (campaign) an action node sends (`data.triggerId`). */
 function actionCampaignId(node: GraphNode): number | null {
   const raw = node.data.triggerId;
@@ -156,6 +161,8 @@ export interface WorkflowServiceRepositories {
   /** The events the project described: their fields are known before the first one comes. */
   eventDefinitions: Pick<IEventDefinitionRepository, "findByName" | "findByProject">;
   contacts: Pick<ContactRepository, "attributeKeys" | "anyWithPhone">;
+  /** The segments triggers and conditions refer to. */
+  segments: Pick<ISegmentRepository, "findByProject">;
   /** The templates email steps send: read for the API's warnings. */
   templates: Pick<IEmailTemplateRepository, "findById">;
 }
@@ -414,6 +421,15 @@ export class WorkflowService {
       }
     }
 
+    if (segmentIdsOf(graph.nodes).length > 0) {
+      const known = new Set((await this.repos.segments.findByProject(workflow.projectId)).map((s) => s.id));
+      for (const node of graph.nodes) {
+        if (segmentIdsOf([node]).some((segmentId) => !known.has(segmentId))) {
+          throw new FormValidationError({ [node.id]: ["Segment not found in this workspace"] });
+        }
+      }
+    }
+
     const hasSecrets = (n: GraphNode) =>
       (n.type === "http_request" && n.data.headers !== undefined) || secretStepOf(n.type) !== null;
     if (graph.nodes.some(hasSecrets)) {
@@ -579,11 +595,13 @@ export class WorkflowService {
    */
   private async publishIfChanged(workflow: Workflow, graph: WorkflowGraphSnapshot) {
     const settings = workflow.settings ?? {};
-    if (workflow.activeVersionId) {
-      const active = await this.repos.workflows.getVersion(workflow.activeVersionId);
-      if (active && sameGraph(active.graph, graph) && sameValue(active.settings, settings)) return null;
+    const active = workflow.activeVersionId ? await this.repos.workflows.getVersion(workflow.activeVersionId) : null;
+    if (active && sameGraph(active.graph, graph) && sameValue(active.settings, settings)) return null;
+    const version = await this.repos.workflows.publishVersion(workflow.id, graph, settings);
+    if (startsOnStopped(graph) && !(active && startsOnStopped(active.graph))) {
+      await this.repos.workflows.markStoppedChecked(workflow.id, new Date());
     }
-    return this.repos.workflows.publishVersion(workflow.id, graph, settings);
+    return version;
   }
 
   /** The live graph of a workflow, as a version stores it. */
@@ -869,7 +887,14 @@ export class WorkflowService {
       this.repos.campaigns.findByProject(workflow.projectId),
     ]);
     const names = new Map(campaigns.map((c) => [c.id, c.name]));
-    return buildWorkflowExport(workflow, graph, (id) => names.get(id) ?? null);
+    const segments =
+      segmentIdsOf(graph.nodes).length > 0 ? new Map((await this.repos.segments.findByProject(workflow.projectId)).map((s) => [s.id, s.name])) : null;
+    return buildWorkflowExport(
+      workflow,
+      graph,
+      (id) => names.get(id) ?? null,
+      (id) => segments?.get(id) ?? null,
+    );
   }
 
   private async importInto(projectId: number, rawInput: unknown, strict: boolean): Promise<Workflow> {
@@ -934,6 +959,18 @@ export class WorkflowService {
       });
     }
 
+    // Segments by name, as emails.
+    const segmentRefs = exportSegmentRefs(exp);
+    const segments = new Map(
+      segmentRefs.length > 0 ? (await this.repos.segments.findByProject(projectId)).map((s) => [s.name, s.id] as const) : [],
+    );
+    const noSegment = strict ? segmentRefs.filter((name) => !segments.has(name)) : [];
+    if (noSegment.length > 0) {
+      throw new ValidationError("Some segments of the automation are not in this workspace.", {
+        reasons: noSegment.map((name) => `No segment named "${name}"`),
+      });
+    }
+
     // Node and edge ids are unique across the instance, so an export's own
     // ids are only kept for the records the workflow already has.
     const storedNodes = intoWorkflowId !== undefined ? await this.repos.workflows.getNodes(intoWorkflowId) : [];
@@ -944,7 +981,7 @@ export class WorkflowService {
       const id = keep.has(exportId) ? exportId : newNodeId();
       exportIdOf.set(id, exportId);
       return id;
-    });
+    }, segments);
 
     // The export carries header names only: a header of a kept step keeps its secret.
     const storedById = new Map(storedNodes.map((n) => [n.id, n]));
@@ -1006,6 +1043,8 @@ export class WorkflowService {
     );
     // The version first: an ACTIVE workflow always has one to start runs on.
     await this.publishIfChanged(workflow, graph);
+    // Who stopped while it was a draft or paused is not caught up with.
+    if (workflow.status !== "ACTIVE" && startsOnStopped(graph)) await this.repos.workflows.markStoppedChecked(workflow.id, new Date());
     await this.repos.workflows.update(workflow.id, { status: "ACTIVE" });
   }
 

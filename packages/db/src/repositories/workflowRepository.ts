@@ -1,4 +1,4 @@
-import { eq, desc, and, inArray, lt, max, min, ne, sql } from "drizzle-orm";
+import { eq, desc, and, asc, gt, inArray, isNotNull, lt, max, min, ne, sql } from "drizzle-orm";
 import { BaseRepositoryWithTimestamps } from "./baseRepository";
 import * as schema from "../schema";
 import {
@@ -357,6 +357,32 @@ export class WorkflowRepository
       draft: { nodes: drafts.get(r.id)!, settings: (r.settings as WorkflowSettings | null) ?? {} },
       live: r.liveNodes ? { nodes: r.liveNodes, settings: (r.liveSettings as WorkflowSettings | null) ?? {} } : null,
     }));
+  }
+
+  async findLiveStopped({ afterId, limit }: { afterId: number; limit: number }) {
+    const rows = await this.db
+      .select({
+        id: this.table.id,
+        projectId: this.table.projectId,
+        activeVersionId: this.table.activeVersionId,
+        checkedAt: this.table.stoppedCheckedAt,
+      })
+      .from(this.table)
+      .where(
+        and(
+          eq(this.table.triggerEvent, "event_stopped"),
+          eq(this.table.status, "ACTIVE"),
+          isNotNull(this.table.activeVersionId),
+          gt(this.table.id, afterId),
+        ),
+      )
+      .orderBy(asc(this.table.id))
+      .limit(limit);
+    return rows.map((row) => ({ ...row, activeVersionId: row.activeVersionId! }));
+  }
+
+  async markStoppedChecked(id: number, at: Date): Promise<void> {
+    await this.db.update(this.table).set({ stoppedCheckedAt: at }).where(eq(this.table.id, id));
   }
 
   async findActiveByTrigger(projectId: number, eventName: string): Promise<Workflow[]> {

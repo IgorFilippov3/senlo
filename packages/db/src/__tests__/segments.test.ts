@@ -69,7 +69,7 @@ describe("evaluating contacts", () => {
     const segment = await make("On trial", TRIAL);
     const ann = await person("ann@x.io", { billing_status: "trialing" });
     const bob = await person("bob@x.io");
-    const entered = { segmentId: segment.id, contactId: ann, entered: true, silent: false };
+    const entered = { id: expect.any(Number), segmentId: segment.id, contactId: ann, entered: true, silent: false };
     expect(await evaluate([ann, bob])).toEqual([entered]);
     expect(await evaluate([ann, bob])).toEqual([]);
     expect(await members()).toEqual({ "On trial": 1 });
@@ -95,6 +95,19 @@ describe("evaluating contacts", () => {
     const silent = Object.fromEntries((await evaluate([ann])).map((c) => [c.segmentId, c.silent]));
     expect(silent).toEqual({ [building.id]: true, [ready.id]: false });
     expect((await evaluate([bob], { silent: true })).every((c) => c.silent)).toBe(true);
+  });
+
+  it("keeps a note of a change until it is forgotten, and none of a silent one", async () => {
+    await make("On trial", TRIAL);
+    const ann = await person("ann@x.io", { billing_status: "trialing" });
+    const bob = await person("bob@x.io", { billing_status: "trialing" });
+    const [change] = await evaluate([ann]);
+    expect(await evaluate([bob], { silent: true })).toMatchObject([{ id: null, silent: true }]);
+    const later = new Date(Date.now() + 60_000);
+    expect(await repo.untoldChanges(later, 10)).toEqual([{ ...change, projectId }]);
+    expect(await repo.untoldChanges(new Date(0), 10)).toEqual([]);
+    await repo.forgetChange(change.id!);
+    expect(await repo.untoldChanges(later, 10)).toEqual([]);
   });
 
   it("looks only at the segments asked for, and never at another project's contacts", async () => {
@@ -149,6 +162,7 @@ it("reads contacts with what they did, newest first", async () => {
   expect(first.history.size).toBe(0);
   expect([...second.history]).toEqual([["logged_in", { count: 1, lastAt: expect.any(Date) }]]);
   expect(await repo.contactsWithHistory(projectId, { events: [], beforeId: bob, limit: 10 })).toHaveLength(1);
+  expect((await repo.contactsWithHistory(projectId, { events: [], contactIds: [ann], limit: 10 })).map((p) => p.contact.id)).toEqual([ann]);
 });
 
 it("finds contacts by when they last did something, in pages", async () => {
@@ -160,8 +174,11 @@ it("finds contacts by when they last did something, in pages", async () => {
     await db.insert(schema.contactEventStats).values({ contactId, projectId, name: "logged_in", count: 1, firstAt: at(day), lastAt: at(day) });
   }
   const span = { event: "logged_in", from: at(2), before: at(4) };
-  expect(await repo.contactIdsByLastEvent(projectId, { ...span, afterId: 0, limit: 10 })).toEqual([ids[1], ids[2]]);
-  expect(await repo.contactIdsByLastEvent(projectId, { ...span, afterId: 0, limit: 1 })).toEqual([ids[1]]);
-  expect(await repo.contactIdsByLastEvent(projectId, { ...span, afterId: ids[1], limit: 1 })).toEqual([ids[2]]);
+  expect(await repo.lastDidBetween(projectId, { ...span, afterId: 0, limit: 10 })).toEqual([
+    { contactId: ids[1], lastAt: at(2) },
+    { contactId: ids[2], lastAt: at(3) },
+  ]);
+  expect(await repo.lastDidBetween(projectId, { ...span, afterId: 0, limit: 1 })).toMatchObject([{ contactId: ids[1] }]);
+  expect(await repo.lastDidBetween(projectId, { ...span, afterId: ids[1], limit: 1 })).toMatchObject([{ contactId: ids[2] }]);
   expect(await repo.contactIds(projectId, { afterId: ids[0], limit: 2 })).toEqual([ids[1], ids[2]]);
 });

@@ -243,6 +243,7 @@ describe("services call the ports once per action", () => {
         eventDefinitions: {} as never, contactEvents: {} as never,
         contacts: {} as never,
         templates: {} as never,
+        segments: {} as never,
       },
       undefined,
       p.hooks,

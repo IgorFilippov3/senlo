@@ -19,13 +19,17 @@ import { timeAgo } from "../shared/timeAgo";
 
 const ROLE_TEXT: Record<AutomationEventRole, string> = {
   trigger: "Starts the automation",
+  stopped: "Starts the automation when it stops coming",
   wait: "A step waits for it",
   goal: "The goal: ends the run",
   history: "A step checks if it happened",
 };
 
+/** The event that starts the automation, by coming or by no longer coming. */
 export const triggerEventOf = (events: readonly AutomationEventInfo[] | undefined) =>
-  events?.find((e) => e.roles.includes("trigger"));
+  events?.find((e) => e.roles.includes("trigger") || e.roles.includes("stopped"));
+
+const startsWhenStopped = (event: AutomationEventInfo) => event.roles.includes("stopped");
 
 /**
  * The automation is ready and only the app's first event is missing: nothing
@@ -87,6 +91,8 @@ export interface ConnectTabProps {
   apiKeyLink: React.ReactNode | null;
   onOpenRuns: () => void;
   serviceOf?: ServiceOfEvent;
+  /** Entering or leaving a segment starts it: nothing the app sends does. */
+  startsOnSegment?: boolean;
 }
 
 /** What the app sends for this automation to run: each event, whether it has come, and the code that sends it. */
@@ -103,6 +109,7 @@ export function ConnectTab({
   apiKeyLink,
   onOpenRuns,
   serviceOf = noService,
+  startsOnSegment = false,
 }: ConnectTabProps) {
   const [selected, setSelected] = useState<string | null>(null);
   if (error) return <p className="text-sm text-red-600">{error.message}</p>;
@@ -112,8 +119,9 @@ export function ConnectTab({
   if (!event) {
     return (
       <Card className="p-6 border-zinc-200 text-sm text-zinc-600">
-        This automation listens for no event yet. Choose what starts it in the trigger step, then save: the code to send the
-        event appears here.
+        {startsOnSegment
+          ? "Senlo starts this automation by itself, when someone enters or leaves its segment. There is nothing to send from your app."
+          : "This automation listens for no event yet. Choose what starts it in the trigger step, then save: the code to send the event appears here."}
       </Card>
     );
   }
@@ -233,7 +241,7 @@ function ConnectStatus({
           : service
             ? `You can connect ${serviceNames(service.available)} now.`
             : "You can connect your app now."}{" "}
-        {name} starts runs once the automation is live.
+        {startsWhenStopped(trigger) ? <>Runs start when {name} stops coming, once the automation is live.</> : <>{name} starts runs once the automation is live.</>}
       </Banner>
     );
   }
@@ -242,9 +250,11 @@ function ConnectStatus({
       <Banner tone="waiting" title={<>Waiting for the first {name}</>}>
         {service?.connected
           ? `${service.connected.name} is connected and sends it by itself, so there is nothing left to do.`
-          : service
-            ? "The automation is live and starts when this event comes."
-            : "The automation is live and starts when your app sends this event."}{" "}
+          : startsWhenStopped(trigger)
+            ? "The automation is live. Send this event every time someone does it: the automation starts for them when they stop."
+            : service
+              ? "The automation is live and starts when this event comes."
+              : "The automation is live and starts when your app sends this event."}{" "}
         This page updates by itself.
       </Banner>
     );
@@ -266,7 +276,9 @@ function ConnectStatus({
         ) : undefined
       }
     >
-      {runsStarted === 0
+      {runsStarted === 0 && startsWhenStopped(trigger)
+        ? "No run has started yet: nobody has gone quiet for long enough since the automation went live."
+        : runsStarted === 0
         ? "No run has started yet: an event sent before the automation went live, or one the trigger's filter leaves out, starts nothing."
         : `${service?.connected?.name ?? "Your app"} is connected.`}
     </Banner>
@@ -335,7 +347,9 @@ export function WentLiveDialog({
       description={
         service
           ? `Nothing starts it yet: it waits for ${trigger.name}.`
-          : `It starts when your app sends ${trigger.name}. Add this call where that happens.`
+          : startsWhenStopped(trigger)
+            ? `It starts for people who stop doing ${trigger.name}. Add this call where that happens, so it runs every time.`
+            : `It starts when your app sends ${trigger.name}. Add this call where that happens.`
       }
       footer={
         <>

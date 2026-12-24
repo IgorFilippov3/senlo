@@ -11,7 +11,7 @@
 import type { EventDefinition, EventField, EventSource, WorkflowStatus } from "./domain";
 import type { EventActivity, PayloadFieldType, WorkflowSteps } from "./ports";
 import { automationEvents, type AutomationEventRole } from "./workflow-connect";
-import { SYSTEM_EVENT_TYPES, isSystemEvent, type SystemEventType } from "./workflow-events";
+import { SYSTEM_EVENT_TYPES, isReservedEvent, isSystemEvent, type SystemEventType } from "./workflow-events";
 
 /** What the add and edit form sends. An event of a connected service is added by the integration, not by hand. */
 export interface EventDefinitionValues {
@@ -155,7 +155,7 @@ export function registryEvents(input: {
   const custom = [
     ...definitions.map((d) => event(d.name, "described", d, d.lastSeenAt)),
     ...activity
-      .filter((a) => !described.has(a.name) && !isSystemEvent(a.name))
+      .filter((a) => !described.has(a.name) && !isSystemEvent(a.name) && !isReservedEvent(a.name))
       .map((a) => event(a.name, "discovered", undescribed())),
     ...[...uses.keys()]
       .filter((name) => !described.has(name) && !activityOf.has(name) && !isSystemEvent(name))

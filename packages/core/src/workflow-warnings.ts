@@ -25,7 +25,7 @@
 
 import type { WorkflowGraphSnapshot, WorkflowSettings } from "./domain";
 import { isConditionGroup, type ConditionGroup, type ConditionRule } from "./workflow-conditions";
-import { isSystemEvent } from "./workflow-events";
+import { isReservedEvent, isSystemEvent } from "./workflow-events";
 import { templateDesignWarnings } from "./template-warnings";
 import { smsSize } from "./workflow-sms";
 
@@ -105,7 +105,7 @@ export function automationEventNames(graph: WorkflowGraphSnapshot, settings: Wor
     event: (name) => names.add(name),
     field: () => {},
   });
-  return [...names].filter((n) => !isSystemEvent(n)).sort();
+  return [...names].filter((n) => !isSystemEvent(n) && !isReservedEvent(n)).sort();
 }
 
 /** The top-level payload fields the automation reads from each event (rules, delays, texts and the emails it sends), sorted. */
@@ -186,6 +186,7 @@ function collect(
     switch (n.type) {
       case "trigger":
         if (triggerEvent) out.event(triggerEvent, "the trigger");
+        if (triggerEvent === "event_stopped" && stringOf(data.stoppedEvent)) out.event(stringOf(data.stoppedEvent)!, "the trigger");
         rules(data.filters, "the trigger's filters", triggerEvent);
         break;
       case "wait_event": {
@@ -263,7 +264,7 @@ export function automationWarnings(input: AutomationWarningInput): string[] {
   const warnings: string[] = [];
 
   for (const [name, where] of places) {
-    if (isSystemEvent(name) || input.seenEvents.has(name)) continue;
+    if (isSystemEvent(name) || isReservedEvent(name) || input.seenEvents.has(name)) continue;
     const described = input.describedEvents?.get(name);
     if (described) {
       // One that came before the log begins is fine as it is.
@@ -283,7 +284,7 @@ export function automationWarnings(input: AutomationWarningInput): string[] {
   }
 
   for (const [event, byField] of fields) {
-    if (isSystemEvent(event)) continue;
+    if (isSystemEvent(event) || isReservedEvent(event)) continue;
     const carried = input.seenEvents.get(event);
     if (!carried) {
       // Never came, and not described: the warning above names its fields.
