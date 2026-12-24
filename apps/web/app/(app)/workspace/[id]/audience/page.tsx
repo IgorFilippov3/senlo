@@ -6,5 +6,5 @@ export default async function AudiencePage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  redirect(`/workspace/${id}/audience/suppressions`);
+  redirect(`/workspace/${id}/audience/contacts`);
 }

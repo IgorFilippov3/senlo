@@ -12,6 +12,7 @@ import { fixedBaseUrl, type ResolveBaseUrl } from "./base-url";
 import { consoleLogger, type Logger } from "./logger";
 import type {
   ContactRepository,
+  IContactDirectoryRepository,
   IContactEventRepository,
   IEventDefinitionRepository,
   IIntegrationRepository,
@@ -38,6 +39,7 @@ import type {
 } from "./ports";
 import type { AutomationJobData, EmailJobData, IntegrationJobData } from "./queue/types";
 import { AudienceService } from "./services/audienceService";
+import { ContactService } from "./services/contactService";
 import { AuthService } from "./services/authService";
 import { ApiIdempotency } from "./api-idempotency";
 import { AutomationRunsService } from "./services/automationRunsService";
@@ -74,6 +76,7 @@ export interface Repositories {
   apiKeys: IApiKeyRepository;
   campaigns: ICampaignRepository;
   contacts: ContactRepository;
+  contactDirectory: IContactDirectoryRepository;
   contactEvents: IContactEventRepository;
   eventDefinitions: IEventDefinitionRepository;
   integrations: IIntegrationRepository;
@@ -119,6 +122,8 @@ export interface Services {
   /** The run timeline, cancelling runs, test runs. */
   automationRuns: AutomationRunsService;
   campaign: CampaignService;
+  /** Contacts as the app shows them: the list, a contact, its timeline. */
+  contact: ContactService;
   dashboard: DashboardService;
   emailProvider: EmailProviderService;
   events: EventIngestionService;
@@ -284,6 +289,7 @@ export function createServices({
     eventRegistry,
     auth: new AuthService(r.apiKeys, r.projects, tokenVerifiers),
     campaign,
+    contact: new ContactService(r, guard),
     dashboard: new DashboardService(r.dashboard, r.projects, guard),
     emailProvider: new EmailProviderService(r.providers, guard, hooks, r.projects, checkProviderKey(outbound), {
       customProviders,

@@ -20,6 +20,7 @@ export const SENLO_ACTION_METHODS = {
   campaigns: ["listForProject", "events", "linkStats", "timeSeries", "createTriggered", "emailDefaults", "createEmail", "updateTriggered", "delete"],
   emailProviders: ["list", "create", "update", "delete"],
   apiKeys: ["list", "create", "delete"],
+  contacts: ["list", "timeline"],
   suppressions: ["listForProject", "delete"],
   dashboard: ["get"],
   events: ["list", "suggestFields", "create", "update", "delete"],

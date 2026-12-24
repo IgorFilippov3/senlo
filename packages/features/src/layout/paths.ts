@@ -31,7 +31,12 @@ export interface SenloPaths {
   events(workspaceId: number): string;
   /** The services that send events by themselves (Stripe). */
   integrations(workspaceId: number): string;
+  /** The workspace's people: opens on its contacts. */
   audience(workspaceId: number): string;
+  contacts(workspaceId: number): string;
+  contact(workspaceId: number, contactId: number): string;
+  /** Addresses Senlo does not email. */
+  suppressions(workspaceId: number): string;
   /** Workspace settings (name, providers). */
   settings(workspaceId: number): string;
   apiKeys(workspaceId: number): string;
@@ -64,6 +69,9 @@ export const defaultSenloPaths: SenloPaths = {
   events: (id) => `${ws(id)}/events`,
   integrations: (id) => `${ws(id)}/integrations`,
   audience: (id) => `${ws(id)}/audience`,
+  contacts: (id) => `${ws(id)}/audience/contacts`,
+  contact: (id, contactId) => `${ws(id)}/audience/contacts/${contactId}`,
+  suppressions: (id) => `${ws(id)}/audience/suppressions`,
   settings: (id) => `${ws(id)}/settings/general`,
   apiKeys: (id) => `${ws(id)}/settings/keys`,
   editor: (templateId, options) =>

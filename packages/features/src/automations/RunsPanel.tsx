@@ -28,7 +28,8 @@ export const STEP_LABELS: Record<string, string> = {
   exit: "Exit",
 };
 
-const EXIT_REASONS: Record<string, string> = {
+/** Why a run ended, after "ended:". */
+export const EXIT_REASONS: Record<string, string> = {
   completed: "reached the end",
   exit_node: "reached an Exit step",
   goal: "reached the goal",

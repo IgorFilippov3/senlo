@@ -5,7 +5,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ForbiddenError, NotFoundError, UnauthorizedError } from "@senlo/core";
 import type { SenloHost } from "../host";
-import { loadEditorPage, loadEventsPage, loadTriggerPage, loadWorkflowPage } from "../loaders";
+import { loadContactPage, loadEditorPage, loadEventsPage, loadTriggerPage, loadWorkflowPage } from "../loaders";
 
 const { NotFoundSignal } = vi.hoisted(() => ({ NotFoundSignal: class NotFoundSignal extends Error {} }));
 vi.mock("next/navigation", () => ({
@@ -248,5 +248,26 @@ describe("loadWorkflowPage", () => {
     await expect(
       loadWorkflowPage(fakeHost({ workflow: { getGraph: broken }, automationRuns }), page("9")),
     ).rejects.toBe(fault);
+  });
+});
+
+describe("loadContactPage", () => {
+  const page = (id: string, contactId: string) => ({ params: Promise.resolve({ id, contactId }) });
+  const get = vi.fn(async () => ({ contact: { id: 5, projectId: 7 }, block: null }));
+
+  it("reads the contact as the user", async () => {
+    expect(await loadContactPage(fakeHost({ contact: { get } }), page("7", "5"))).toEqual({
+      details: { contact: { id: 5, projectId: 7 }, block: null },
+    });
+    expect(get).toHaveBeenCalledWith("u1", 5);
+  });
+
+  it("is a 404 for a bad id, a missing contact and one of another workspace", async () => {
+    await expect(loadContactPage(fakeHost({ contact: { get } }), page("7", "x"))).rejects.toBeInstanceOf(NotFoundSignal);
+    await expect(loadContactPage(fakeHost({ contact: { get } }), page("8", "5"))).rejects.toBeInstanceOf(NotFoundSignal);
+    const missing = vi.fn(async () => {
+      throw new NotFoundError("Contact");
+    });
+    await expect(loadContactPage(fakeHost({ contact: { get: missing } }), page("7", "6"))).rejects.toBeInstanceOf(NotFoundSignal);
   });
 });

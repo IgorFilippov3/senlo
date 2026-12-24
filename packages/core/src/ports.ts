@@ -1,3 +1,4 @@
+import type { ContactListFilter, ContactListItem, ContactTimelineCursor, ContactTimelineEntry } from "./contact-directory";
 import type { ApiPermission } from "./api-principal";
 import type {
   User,
@@ -366,6 +367,21 @@ export interface ContactRepository {
     id: number,
     data: Partial<Omit<Contact, "id" | "projectId" | "createdAt">>,
   ): Promise<Contact | null>;
+}
+
+/** Contacts to look at: the Contacts page and a contact's timeline. Nothing here is used to send. */
+export interface IContactDirectoryRepository {
+  /** Newest first. */
+  list(projectId: number, filter: ContactListFilter): Promise<ContactListItem[]>;
+  count(projectId: number, search?: string): Promise<number>;
+  /**
+   * The contact's events, messages and automation runs in one list, newest
+   * first. As far back as the logs go: retention deletes events and messages.
+   */
+  timeline(
+    contact: Pick<Contact, "id" | "projectId" | "email">,
+    options: { limit: number; after?: ContactTimelineCursor },
+  ): Promise<{ entries: ContactTimelineEntry[]; last: ContactTimelineCursor | null }>;
 }
 
 /**

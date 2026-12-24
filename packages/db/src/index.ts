@@ -27,6 +27,7 @@ export * from "./repositories/templateVersionRepository";
 export * from "./repositories/apiIdempotencyRepository";
 export * from "./repositories/campaignRepository";
 export * from "./repositories/contactRepository";
+export * from "./repositories/contactDirectoryRepository";
 export * from "./repositories/contactEventRepository";
 export * from "./repositories/eventDefinitionRepository";
 export * from "./repositories/integrationRepository";

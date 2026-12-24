@@ -4,7 +4,7 @@
 
 import { notFound } from "next/navigation";
 import { ForbiddenError, NotFoundError, UnauthorizedError, providersOfChannel, sendingSetupOf } from "@senlo/core";
-import type { EventsScreenProps, TriggerDetailsScreenProps } from "@senlo/features";
+import type { ContactScreenProps, EventsScreenProps, TriggerDetailsScreenProps } from "@senlo/features";
 import type { WorkflowEditorScreenProps } from "@senlo/features/workflow-editor";
 import type { EditorScreenProps } from "./editor-screen";
 import type { SenloHost } from "./host";
@@ -158,4 +158,18 @@ export async function loadEventsPage(host: SenloHost, page: { params: Promise<{ 
   // Reading the params keeps the page dynamic, so the address is the running server's and not the build's.
   pageId((await page.params).id);
   return { eventsEndpoint: `${host.getConfig().appUrl}/api/events` };
+}
+
+export interface ContactPageProps {
+  params: Promise<{ id: string; contactId: string }>;
+}
+
+/** A contact's page. A contact of another workspace is a 404, even one the user may see: the page is inside this one. */
+export async function loadContactPage(host: SenloHost, page: ContactPageProps): Promise<ContactScreenProps> {
+  const params = await page.params;
+  const [workspaceId, contactId] = [pageId(params.id), pageId(params.contactId)];
+  return orNotFound(async () => {
+    const details = await host.getServices().contact.get(await host.requireUserId(), contactId);
+    return details.contact.projectId === workspaceId ? { details } : null;
+  });
 }

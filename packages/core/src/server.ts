@@ -10,6 +10,7 @@
  * queues, workers and the Redis connection live in `@senlo/core/queue`.
  */
 export * from "./services/audienceService";
+export * from "./services/contactService";
 export * from "./services/authService";
 export * from "./services/automationService";
 export * from "./services/automationRunsService";

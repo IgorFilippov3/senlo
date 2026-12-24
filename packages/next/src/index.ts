@@ -45,10 +45,12 @@ export {
   type SenloServerActions,
 } from "./actions";
 export {
+  loadContactPage,
   loadEditorPage,
   loadTriggerPage,
   loadEventsPage,
   loadWorkflowPage,
+  type ContactPageProps,
   type EditorPageData,
   type EditorPageProps,
   type TriggerPageProps,

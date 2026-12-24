@@ -8,6 +8,7 @@ import type { Database } from "./client";
 import { ApiKeyRepository } from "./repositories/apiKeyRepository";
 import { CampaignRepository } from "./repositories/campaignRepository";
 import { ContactRepository } from "./repositories/contactRepository";
+import { ContactDirectoryRepository } from "./repositories/contactDirectoryRepository";
 import { ContactEventRepository } from "./repositories/contactEventRepository";
 import { EventDefinitionRepository } from "./repositories/eventDefinitionRepository";
 import { IntegrationRepository } from "./repositories/integrationRepository";
@@ -42,6 +43,7 @@ export function createRepositories(db: Database, { secrets }: RepositoryOptions)
     apiKeys: new ApiKeyRepository(db),
     campaigns: new CampaignRepository(db),
     contacts: new ContactRepository(db),
+    contactDirectory: new ContactDirectoryRepository(db),
     contactEvents: new ContactEventRepository(db),
     eventDefinitions: new EventDefinitionRepository(db),
     integrations: new IntegrationRepository(db, secrets),

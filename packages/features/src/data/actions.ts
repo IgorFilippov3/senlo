@@ -4,6 +4,8 @@ import type {
   ApiKey,
   Campaign,
   CampaignEvent,
+  ContactPage,
+  ContactTimelinePage,
   DashboardActivity,
   DashboardEvent,
   DashboardStats,
@@ -152,6 +154,12 @@ export interface SenloActions {
     /** Returns the plain key once; the list carries only the prefix. */
     create(projectId: number, name: string, permissions?: ApiPermission[]): Promise<ActionResult<IssuedApiKey>>;
     delete(apiKeyId: number): Promise<ActionResult<void>>;
+  };
+  contacts: {
+    /** Newest first, a page at a time. */
+    list(projectId: number, filter: { search?: string; beforeId?: number }): Promise<ActionResult<ContactPage>>;
+    /** `cursor`: the previous page's `nextCursor`. */
+    timeline(contactId: number, cursor?: string | null): Promise<ActionResult<ContactTimelinePage>>;
   };
   suppressions: {
     listForProject(projectId: number): Promise<ActionResult<Suppression[]>>;

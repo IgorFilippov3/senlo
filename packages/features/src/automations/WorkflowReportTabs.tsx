@@ -18,6 +18,7 @@ import {
 import { Badge, Button, Card } from "@senlo/ui";
 import { ArrowDown, ArrowUp, MailOpen, MousePointerClick, Send, Target, Users } from "lucide-react";
 import type { SentFilter } from "../data/actions";
+import { sendStatusBadge } from "../shared/sendStatus";
 import { useWorkflowSent } from "../data/workflows";
 import { CHART_COLORS, TimeSeriesChart, type TimeSeriesLine } from "../shared";
 import { ContactRunsLookup, STEP_LABELS, WorkflowRunsList } from "./RunsPanel";
@@ -461,21 +462,6 @@ export function RunsTab({ workflowId, projectId, openRunId, includeTests, onOpen
   );
 }
 
-const SENT_STATUS_VARIANTS: Record<string, "success" | "warning" | "error" | "secondary"> = {
-  DELIVERED: "success",
-  SUCCESS: "secondary",
-  SENT: "secondary",
-  PENDING: "secondary",
-  BOUNCED: "error",
-  COMPLAINED: "error",
-  FAILED: "error",
-};
-
-const SENT_STATUS_LABELS: Record<string, string> = {
-  SUCCESS: "Accepted",
-  SENT: "Accepted",
-};
-
 export interface SentTabProps {
   workflowId: number;
   steps: ReportStep[];
@@ -539,9 +525,7 @@ export function SentTab({ workflowId, steps, retentionDays, onOpenRun }: SentTab
                   </td>
                   <td className="py-2.5 px-3 text-zinc-600">{m.nodeId ? stepName(byId.get(m.nodeId), m.nodeId) : "—"}</td>
                   <td className="py-2.5 px-3">
-                    <Badge variant={SENT_STATUS_VARIANTS[m.status] ?? "secondary"}>
-                      {SENT_STATUS_LABELS[m.status] ?? m.status.charAt(0) + m.status.slice(1).toLowerCase()}
-                    </Badge>
+                    <Badge variant={sendStatusBadge(m.status).variant}>{sendStatusBadge(m.status).label}</Badge>
                     {m.error && <p className="mt-1 text-xs text-red-600 max-w-xs break-words">{m.error}</p>}
                   </td>
                   <td className="py-2.5 px-3 text-right">

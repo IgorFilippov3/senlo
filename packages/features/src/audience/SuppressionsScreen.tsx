@@ -9,6 +9,7 @@ import { PageHeader } from "@senlo/ui";
 import { useDeleteSuppression, useProjectSuppressions } from "../data/suppressions";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { useCurrentWorkspace } from "../workspaces/WorkspaceScope";
+import { AudienceTabs } from "./AudienceTabs";
 import { SuppressionList } from "./SuppressionList";
 
 /** The workspace's suppressed addresses: search, remove after a confirmation. */
@@ -30,7 +31,10 @@ export function SuppressionsScreen() {
         description="Emails that are blocked from receiving messages due to bounces or spam complaints."
       />
 
-      <div className="mt-8">
+      <div className="mt-6">
+        <AudienceTabs workspaceId={workspace.id} />
+      </div>
+      <div className="mt-6">
         <SuppressionList
           suppressions={suppressions}
           isLoading={isLoading}

@@ -214,6 +214,13 @@ const handlers: HandlerTable<SenloServerActions> = {
     await s.settings.deleteApiKey(userId, validateId(apiKeyId, "apiKeyId"));
   }),
 
+  "contacts.list": read((s, userId, projectId: number, filter) =>
+    s.contact.list(userId, validateId(projectId, "projectId"), filter),
+  ),
+  "contacts.timeline": read((s, userId, contactId: number, cursor?: string | null) =>
+    s.contact.timeline(userId, validateId(contactId, "contactId"), cursor),
+  ),
+
   "suppressions.listForProject": read((s, userId, projectId: number) =>
     s.audience.listProjectSuppressions(userId, projectId),
   ),

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export * from "./domain";
+export * from "./contact-directory";
 export * from "./emailDesign";
 export * from "./migrations";
 export * from "./blocks";

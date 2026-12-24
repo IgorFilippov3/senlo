@@ -160,7 +160,7 @@ export class TriggeredSendLogRepository extends BaseRepository<
   }
 
   async countAutomationSends(projectId: number, email: string, since: Date): Promise<number> {
-    // Through (email, sent_at) where workflow_execution_id is set, then the campaign's project.
+    // Through (email, sent_at), then the campaign's project.
     const result = (await this.db.execute(sql`
       SELECT count(*)::int AS n
       FROM ${triggeredSendLogs} l

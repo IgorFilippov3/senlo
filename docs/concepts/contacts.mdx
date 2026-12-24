@@ -35,6 +35,12 @@ A **contact** is one email address in one workspace, with a name, a locale and f
 
 Every event is also kept in the contact's event history, with its `payload`, for as long as the workspace keeps its delivery log.
 
+## In the app
+
+**Audience → Contacts** lists the workspace's contacts, with a search by email or name. A contact's page shows its attributes and one timeline of what happened to it: events, emails and texts with their status, and automation runs. It answers "why did this person not get the email": a blocked address says so at the top, a skipped step is in the run.
+
+Events and messages are in the timeline for as long as the workspace keeps its delivery log.
+
 ## Unsubscribe
 
 Every email Senlo sends carries a signed unsubscribe link (`{{unsubscribe_url}}`) and a one-click `List-Unsubscribe` header. When the recipient uses either:
@@ -48,7 +54,7 @@ See [Tracking and unsubscribe](../api/tracking-and-unsubscribe.mdx).
 
 ## Suppression
 
-The **suppression list** (**Audience** in the workspace) holds addresses Senlo will not send to in this workspace. Every send checks it, and the contact's `unsubscribed` flag, first; a blocked recipient is skipped and the delivery log shows `FAILED` with the reason.
+The **suppression list** (**Audience → Suppressions**) holds addresses Senlo will not send to in this workspace. Every send checks it, and the contact's `unsubscribed` flag, first; a blocked recipient is skipped and the delivery log shows `FAILED` with the reason.
 
 Addresses get there by:
 

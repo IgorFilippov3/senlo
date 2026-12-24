@@ -335,6 +335,10 @@ export const campaignEvents = pgTable(
     // `contact_id` is a foreign key with ON DELETE SET NULL: without this,
     // deleting one contact scans every event.
     contactIdx: index("campaign_events_contact_id_idx").on(t.contactId),
+    // Whether one email was opened or clicked (a contact's timeline).
+    sendLogIdx: index("campaign_events_send_log_id_idx")
+      .on(t.sendLogId)
+      .where(sql`${t.sendLogId} IS NOT NULL`),
     // No index on `metadata`: nothing looks events up by a message id, the
     // webhook finds the email through `triggered_send_logs`.
   }),
@@ -526,10 +530,9 @@ export const triggeredSendLogs = pgTable(
       t.email,
       t.sentAt.desc(),
     ),
-    // The frequency cap: automation emails to an address lately.
-    executionEmailSentIdx: index("triggered_send_logs_email_sent_at_auto_idx")
-      .on(t.email, t.sentAt)
-      .where(sql`${t.workflowExecutionId} IS NOT NULL`),
+    // A contact's timeline: all emails to its address, newest first. The
+    // frequency cap reads the automations' ones of them.
+    emailSentIdx: index("triggered_send_logs_email_sent_at_idx").on(t.email, t.sentAt.desc()),
     // An automation's send log: the emails of its runs.
     executionIdx: index("triggered_send_logs_workflow_execution_id_idx")
       .on(t.workflowExecutionId)
@@ -600,6 +603,8 @@ export const messageLogs = pgTable(
     recipientSentIdx: index("message_logs_recipient_sent_at_auto_idx")
       .on(t.projectId, t.recipient, t.sentAt)
       .where(sql`${t.workflowExecutionId} IS NOT NULL`),
+    // A contact's timeline; also the foreign key when a contact is deleted.
+    contactSentIdx: index("message_logs_contact_sent_at_idx").on(t.contactId, t.sentAt.desc()),
   }),
 );
 
@@ -1073,6 +1078,8 @@ export const workflowExecutions = pgTable(
     statusWakeIdx: index("workflow_executions_status_wake_at_idx").on(t.status, t.wakeAt),
     // An automation's report: its runs started in a period.
     workflowStartedIdx: index("workflow_executions_workflow_started_at_idx").on(t.workflowId, t.startedAt),
+    // A contact's timeline; also the foreign key when a contact is deleted.
+    contactStartedIdx: index("workflow_executions_contact_started_at_idx").on(t.contactId, t.startedAt.desc()),
     // An event finds the runs waiting for it and the runs it completes.
     waitingIdx: index("workflow_executions_contact_waiting_idx")
       .on(t.contactId, t.waitingEvent)

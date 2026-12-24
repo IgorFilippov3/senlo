@@ -1,0 +1,90 @@
+// SPDX-FileCopyrightText: 2026 Igor Filippov <https://github.com/IgorFilippov3>
+//
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+/**
+ * Contacts as the app shows them: the list, one contact's page and its
+ * timeline. Types only, shared by the services, the repository and the
+ * screens.
+ */
+
+import type { Contact, Suppression, WorkflowRunSummary } from "./domain";
+
+/** Why no email goes to the address; the same reasons a send is refused for. */
+export type ContactBlock = Suppression["reason"];
+
+export interface ContactListItem {
+  id: number;
+  email: string;
+  name: string | null;
+  meta: Record<string, unknown> | null;
+  createdAt: Date;
+  /** Null when the contact can get email. */
+  block: ContactBlock | null;
+}
+
+export interface ContactListFilter {
+  /** Part of the email or the name, whatever the case. */
+  search?: string;
+  /** The page starts after this contact (the previous page's last id). */
+  beforeId?: number;
+  limit: number;
+}
+
+export interface ContactPage {
+  contacts: ContactListItem[];
+  /** All that match the search, not only this page. */
+  total: number;
+  /** Give it back as `beforeId` for the next page; null on the last one. */
+  nextBeforeId: number | null;
+}
+
+export interface ContactDetails {
+  contact: Contact;
+  block: ContactBlock | null;
+}
+
+/** One thing that happened to a contact. Ids are unique per kind (and channel) only. */
+export type ContactTimelineEntry =
+  | { kind: "event"; id: number; at: Date; name: string; payload: Record<string, unknown> }
+  | {
+      kind: "message";
+      channel: "email" | "sms";
+      id: number;
+      at: Date;
+      /** The trigger's name; null for an SMS, which has its text in the step. */
+      name: string | null;
+      recipient: string;
+      /** As the provider last reported it: the send logs' own statuses. */
+      status: string;
+      error: string | null;
+      opened: boolean;
+      clicked: boolean;
+      /** The automation run that sent it; null for a send through the API. */
+      runId: number | null;
+    }
+  | {
+      kind: "run";
+      id: number;
+      /** When it started. */
+      at: Date;
+      workflowId: number;
+      workflowName: string;
+      status: WorkflowRunSummary["status"];
+      exitReason: string | null;
+      isTest: boolean;
+    };
+
+/** Where a page of the timeline ended. `at` is text with microseconds: a `Date` would lose them and skip entries. */
+export interface ContactTimelineCursor {
+  at: string;
+  /** The sort key among entries of one moment. */
+  kind: string;
+  id: number;
+}
+
+export interface ContactTimelinePage {
+  entries: ContactTimelineEntry[];
+  /** Give it back as `cursor` for older entries; null when there are none. */
+  nextCursor: string | null;
+}
