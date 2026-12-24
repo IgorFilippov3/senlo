@@ -9,7 +9,11 @@ import { useSenloActions } from "./provider";
 import { queryKeys } from "./query-keys";
 import { unwrap } from "./result";
 
-/** A page of the workspace's contacts. The previous page stays while the next one loads. */
+/**
+ * A page of the workspace's contacts. The previous page stays while the next
+ * one loads. Read again on every visit: events and imports bring people in
+ * outside this page.
+ */
 export function useContacts(projectId: number, filter: { search?: string; segmentId?: number; beforeId?: number }) {
   const actions = useSenloActions();
   return useQuery({
@@ -17,8 +21,7 @@ export function useContacts(projectId: number, filter: { search?: string; segmen
     queryFn: async () => unwrap(await actions.contacts.list(projectId, filter)),
     enabled: !!projectId,
     placeholderData: (previous) => previous,
-    // Who is in a segment changes by itself, also while it is built.
-    ...(filter.segmentId === undefined ? {} : { staleTime: 0 }),
+    staleTime: 0,
   });
 }
 
@@ -29,6 +32,7 @@ export function useContactTimeline(contactId: number) {
     queryKey: queryKeys.contacts.timeline(contactId),
     queryFn: async ({ pageParam }) => unwrap(await actions.contacts.timeline(contactId, pageParam)),
     initialPageParam: null as string | null,
+    staleTime: 0,
     getNextPageParam: (page) => page.nextCursor,
   });
 }

@@ -4,6 +4,7 @@
 
 "use client";
 
+import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { IntegrationProvider } from "@senlo/core";
 import { useSenloActions } from "./provider";
@@ -23,6 +24,27 @@ export function useIntegrations(projectId: number) {
     // An import shows how far it got.
     refetchInterval: (query) => (query.state.data?.some((i) => i.customerImport?.status === "running") ? 3000 : false),
   });
+}
+
+/**
+ * Whether an import of customers is running. While it is, the lists of
+ * contacts and segments on the page are read again as it moves on, and once
+ * more when it ends.
+ */
+export function useImportProgress(projectId: number): boolean {
+  const queryClient = useQueryClient();
+  const { data } = useIntegrations(projectId);
+  const progress = data && JSON.stringify(data.map(({ id, customerImport }) => [id, customerImport?.status, customerImport?.contacts]));
+  const seen = useRef(progress);
+  useEffect(() => {
+    if (progress === seen.current) return;
+    const isFirst = seen.current === undefined;
+    seen.current = progress;
+    if (isFirst) return;
+    void queryClient.invalidateQueries({ queryKey: queryKeys.contacts.all });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.segments.all });
+  }, [progress, queryClient]);
+  return data?.some((i) => i.customerImport?.status === "running") ?? false;
 }
 
 /** Imports the service's customers again. */

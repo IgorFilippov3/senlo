@@ -7,7 +7,7 @@
 import React from "react";
 import { Users } from "lucide-react";
 import { Button, Card, EmptyState, PageHeader } from "@senlo/ui";
-import { useIntegrations } from "../data/integrations";
+import { useImportProgress, useIntegrations } from "../data/integrations";
 import { isConnected } from "../integrations/billingConnection";
 import { ConnectServiceButtons } from "../integrations/ConnectServiceButtons";
 import { useSenloNavigation } from "../layout/navigation-context";
@@ -18,12 +18,25 @@ import { ContactList } from "./ContactList";
 /** Everyone the workspace knows, newest first, with a search by email or name. */
 export function ContactsScreen() {
   const workspace = useCurrentWorkspace();
+  const isImporting = useImportProgress(workspace.id);
   return (
     <div className="max-w-7xl mx-auto py-10 px-8 space-y-6">
       <PageHeader title="Contacts" description="The people your events and connected services told Senlo about." />
       <AudienceTabs workspaceId={workspace.id} />
-      <ContactList projectId={workspace.id} empty={<NoContacts projectId={workspace.id} />} />
+      <ContactList projectId={workspace.id} empty={isImporting ? <Importing /> : <NoContacts projectId={workspace.id} />} />
     </div>
+  );
+}
+
+function Importing() {
+  return (
+    <Card className="border-zinc-200">
+      <EmptyState
+        icon={<Users className="h-12 w-12" />}
+        title="Bringing your customers in"
+        description="They appear here by themselves in a moment. Nobody gets an email."
+      />
+    </Card>
   );
 }
 
