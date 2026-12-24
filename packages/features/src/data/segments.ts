@@ -40,6 +40,16 @@ export function useSegment(initial: SegmentSummary) {
   });
 }
 
+/** The automations that use the segment. Read again on every visit: they change on their own pages. */
+export function useSegmentUses(segmentId: number) {
+  const actions = useSenloActions();
+  return useQuery({
+    queryKey: queryKeys.segments.uses(segmentId),
+    queryFn: async () => unwrap(await actions.segments.uses(segmentId)),
+    staleTime: 0,
+  });
+}
+
 /** How many contacts match the rules; asks nothing without them. The last answer stays while the next one loads. */
 export function useSegmentPreview(projectId: number, rules: ConditionGroup | null) {
   const actions = useSenloActions();

@@ -6,6 +6,8 @@
 
 import { isConditionGroup, type ConditionGroup, type ConditionRule } from "./workflow-conditions";
 import { isSegmentEvent } from "./workflow-events";
+import type { WorkflowStatus } from "./domain";
+import type { WorkflowSteps } from "./ports";
 
 type Node = { type: string; data: Record<string, unknown> };
 type Ref = { segmentId?: unknown; segmentRef?: unknown };
@@ -43,6 +45,27 @@ function refsOf(nodes: readonly Node[]): Ref[] {
 /** Ids of the segments the steps refer to. */
 export function segmentIdsOf(nodes: readonly Node[]): number[] {
   return [...new Set(refsOf(nodes).flatMap(({ segmentId }) => (typeof segmentId === "number" ? [segmentId] : [])))];
+}
+
+/** What an automation does with a segment: starts when someone enters or leaves it, or asks in a condition. */
+export type SegmentRole = "entered" | "exited" | "condition";
+
+/** An automation that uses the segment, in its draft or in the version its runs follow. */
+export interface SegmentUse {
+  workflowId: number;
+  name: string;
+  status: WorkflowStatus;
+  roles: SegmentRole[];
+}
+
+const roleOf = ({ type, data }: Node): SegmentRole =>
+  type !== "trigger" ? "condition" : data.event === "segment_entered" ? "entered" : "exited";
+
+export function segmentUses(workflows: readonly WorkflowSteps[], segmentId: number): SegmentUse[] {
+  return workflows.flatMap(({ id, name, status, draft, live }) => {
+    const nodes = [...(live?.nodes ?? []), ...draft.nodes].filter((node) => segmentIdsOf([node]).includes(segmentId));
+    return nodes.length > 0 ? [{ workflowId: id, name, status, roles: [...new Set(nodes.map(roleOf))] }] : [];
+  });
 }
 
 /** Names of the segments an export's steps refer to. */

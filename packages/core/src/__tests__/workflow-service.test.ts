@@ -278,6 +278,15 @@ describe("WorkflowService", () => {
     expect(workflows.saveGraph).toHaveBeenCalledWith(30, [expect.objectContaining({ type: "trigger", data: { event: "contact_added" } })], []);
   });
 
+  it("creates a draft that starts on a segment of the project, and on no other", async () => {
+    const { service, workflows } = fakes();
+    await service.create("alice", 1, { name: "Entered Paying", segmentId: 5 });
+    expect(workflows.saveGraph).toHaveBeenCalledWith(30, [expect.objectContaining({ type: "trigger", data: { event: "segment_entered", segmentId: 5 } })], []);
+    workflows.create.mockClear();
+    await expect(service.create("alice", 1, { name: "x", segmentId: 6 })).rejects.toBeInstanceOf(NotFoundError);
+    expect(workflows.create).not.toHaveBeenCalled();
+  });
+
   it("rejects a malformed graph, dangling edges and duplicate ids", async () => {
     const { service, workflows } = fakes();
     await expect(service.saveGraph("alice", 10, { nodes: [{ id: "x" }], edges: [] })).rejects.toBeInstanceOf(FormValidationError);

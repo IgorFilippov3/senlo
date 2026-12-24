@@ -12,6 +12,7 @@ import { useDeleteSegment, useSegment } from "../data/segments";
 import { useSenloNavigation } from "../layout/navigation-context";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { ContactList } from "./ContactList";
+import { SegmentAutomations } from "./SegmentAutomations";
 import { SegmentFormDialog } from "./SegmentFormDialog";
 import { segmentRulesText } from "./segmentText";
 
@@ -19,7 +20,7 @@ export interface SegmentScreenProps {
   segment: SegmentSummary;
 }
 
-/** One segment: its rules and who is in it now. */
+/** One segment: its rules, the automations on it and who is in it now. */
 export function SegmentScreen({ segment: initial }: SegmentScreenProps) {
   const { paths, renderLink, push } = useSenloNavigation();
   const { data: segment } = useSegment(initial);
@@ -54,6 +55,8 @@ export function SegmentScreen({ segment: initial }: SegmentScreenProps) {
         </div>
         <p className="text-sm text-zinc-600">{segmentRulesText(segment.rules)}</p>
       </div>
+
+      <SegmentAutomations segment={segment} />
 
       {segment.status === "building" ? (
         <Card role="status" className="border-zinc-200 p-10 text-center text-sm text-zinc-500">

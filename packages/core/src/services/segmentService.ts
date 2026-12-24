@@ -27,7 +27,7 @@ import {
 } from "../segments";
 import { parseInput } from "../validation";
 import type { ConditionGroup } from "../workflow-conditions";
-import { segmentIdsOf } from "../workflow-segments";
+import { segmentUses, type SegmentUse } from "../workflow-segments";
 import type { AutomationService } from "./automationService";
 
 /** Contacts whose attributes are looked at to tell whether a name is known. */
@@ -83,6 +83,12 @@ export class SegmentService {
   async get(caller: Caller, id: number): Promise<SegmentSummary> {
     const segment = await this.require(caller, id, "read");
     return { ...segment, memberCount: await this.repos.segments.countMembers(id) };
+  }
+
+  /** The automations that use the segment. */
+  async uses(caller: Caller, id: number): Promise<SegmentUse[]> {
+    const { projectId } = await this.require(caller, id, "read");
+    return segmentUses(await this.repos.workflows.findStepsByProject(projectId), id);
   }
 
   /** How many contacts match rules that are not saved yet. Of a large workspace only the newest contacts are looked at. */
@@ -188,9 +194,7 @@ export class SegmentService {
 
   async delete(caller: Caller, id: number): Promise<void> {
     const segment = await this.require(caller, id, "write");
-    const users = (await this.repos.workflows.findStepsByProject(segment.projectId)).filter(({ draft, live }) =>
-      [draft, live].some((graph) => graph && segmentIdsOf(graph.nodes).includes(id)),
-    );
+    const users = segmentUses(await this.repos.workflows.findStepsByProject(segment.projectId), id);
     if (users.length > 0) {
       const names = users.map((u) => `"${u.name}"`).join(", ");
       throw new ValidationError(`${users.length === 1 ? "An automation uses" : "Automations use"} this segment: ${names}. Take it out there first.`);

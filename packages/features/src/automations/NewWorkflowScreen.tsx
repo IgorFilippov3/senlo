@@ -46,7 +46,7 @@ export function NewWorkflowScreen() {
           className="flex flex-wrap items-center gap-3"
           onSubmit={(e) => {
             e.preventDefault();
-            if (name.trim()) create.mutate(name, { onSuccess: (workflow) => open(workflow.id) });
+            if (name.trim()) create.mutate({ name }, { onSuccess: (workflow) => open(workflow.id) });
           }}
         >
           <Plus className="w-5 h-5 text-gray-400" />

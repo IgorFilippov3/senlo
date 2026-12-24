@@ -242,8 +242,8 @@ export function useCreateWorkflow(projectId: number) {
   const actions = useSenloActions();
   const invalidate = useInvalidateWorkflows();
   return useMutation({
-    mutationFn: async (name: string): Promise<Workflow> =>
-      unwrapWorkflow(await actions.workflows.create(projectId, name)),
+    mutationFn: async ({ name, segmentId }: { name: string; segmentId?: number }): Promise<Workflow> =>
+      unwrapWorkflow(await actions.workflows.create(projectId, name, segmentId)),
     onSettled: invalidate,
   });
 }

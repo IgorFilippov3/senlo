@@ -113,14 +113,16 @@ export const FromTemplateSchema = z.object({
 
 export const CreateWorkflowSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(255),
+  /** Starts when a contact enters this segment, in place of `contact_added`. */
+  segmentId: z.number().int().positive().optional(),
 });
 
 /** The node every new workflow starts with. */
-export function defaultTriggerNode(): Omit<WorkflowNode, "workflowId"> {
+export function defaultTriggerNode(segmentId?: number): Omit<WorkflowNode, "workflowId"> {
   return {
     id: `trigger-${Date.now()}`,
     type: "trigger",
-    data: { event: "contact_added" },
+    data: segmentId === undefined ? { event: "contact_added" } : { event: "segment_entered", segmentId },
   };
 }
 
@@ -225,13 +227,16 @@ export class WorkflowService {
    */
   async create(userId: string, projectId: number, rawInput: unknown): Promise<Workflow> {
     await this.access.requireProject(userId, projectId, "write");
-    const input = parseInput(CreateWorkflowSchema, rawInput);
+    const { name, segmentId } = parseInput(CreateWorkflowSchema, rawInput);
+    if (segmentId !== undefined && !(await this.repos.segments.findByProject(projectId)).some((s) => s.id === segmentId)) {
+      throw new NotFoundError("Segment");
+    }
     const workflow = await this.repos.workflows.create({
       projectId,
-      name: input.name,
+      name,
       status: "DRAFT",
     });
-    await this.repos.workflows.saveGraph(workflow.id, [defaultTriggerNode()], []);
+    await this.repos.workflows.saveGraph(workflow.id, [defaultTriggerNode(segmentId)], []);
     await this.audit(userId, "created", workflow);
     return workflow;
   }

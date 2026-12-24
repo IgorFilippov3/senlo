@@ -132,6 +132,27 @@ describe("SegmentService: making segments", () => {
     expect(free.repo.delete).toHaveBeenCalledWith(1);
   });
 
+  it("lists the automations that use it, with what each does", async () => {
+    const steps = (id: number, nodes: unknown[], live: unknown[] | null = null) =>
+      ({ id, name: `A${id}`, status: live ? "ACTIVE" : "DRAFT", draft: { nodes, settings: {} }, live: live && { nodes: live, settings: {} } }) as unknown as WorkflowSteps;
+    const start = (event: string, segmentId: number) => ({ id: "t", type: "trigger", data: { event, segmentId } });
+    const asks = { id: "c", type: "condition", data: { conditions: { op: "and", rules: [{ source: "segment", segmentId: 1, in: true }] } } };
+    const { service } = setup({
+      segments: [segment()],
+      usedBy: [
+        steps(3, [start("segment_exited", 1), asks]),
+        steps(4, [start("segment_entered", 2)]),
+        // The draft has left the segment, the live version has not.
+        steps(5, [start("segment_entered", 2)], [start("segment_entered", 1)]),
+      ],
+    });
+    expect(await service.uses("alice", 1)).toEqual([
+      { workflowId: 3, name: "A3", status: "DRAFT", roles: ["exited", "condition"] },
+      { workflowId: 5, name: "A5", status: "ACTIVE", roles: ["entered"] },
+    ]);
+    await expect(service.uses("mallory", 1)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
   it("says how many are in it", async () => {
     expect(await setup({ segments: [segment()] }).service.get("alice", 1)).toMatchObject({ name: "On trial", memberCount: 12 });
   });

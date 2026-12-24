@@ -42,6 +42,7 @@ export const queryKeys = {
     all: ["segments"] as const,
     byProject: (projectId: number) => [...queryKeys.segments.all, "project", projectId] as const,
     detail: (id: number) => [...queryKeys.segments.all, "detail", id] as const,
+    uses: (id: number) => [...queryKeys.segments.all, "uses", id] as const,
     preview: (projectId: number, rules: unknown) => [...queryKeys.segments.all, "preview", projectId, rules] as const,
   },
   suppressions: {

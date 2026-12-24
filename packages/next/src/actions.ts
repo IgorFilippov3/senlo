@@ -223,6 +223,7 @@ const handlers: HandlerTable<SenloServerActions> = {
 
   "segments.list": read((s, userId, projectId: number) => s.segment.list(userId, validateId(projectId, "projectId"))),
   "segments.get": read((s, userId, segmentId: number) => s.segment.get(userId, validateId(segmentId, "segmentId"))),
+  "segments.uses": read((s, userId, segmentId: number) => s.segment.uses(userId, validateId(segmentId, "segmentId"))),
   "segments.create": form((s, userId, projectId: number, values) =>
     s.segment.create(userId, validateId(projectId, "projectId"), values),
   ),
@@ -296,8 +297,8 @@ const handlers: HandlerTable<SenloServerActions> = {
   "lifecyclePlan.hide": write((s, userId, projectId: number) => s.lifecyclePlan.hide(userId, validateId(projectId, "projectId")), false),
 
   "workflows.list": read((s, userId, projectId: number) => s.workflow.listForProject(userId, projectId)),
-  "workflows.create": write((s, userId, projectId: number, name: string) =>
-    s.workflow.create(userId, projectId, { name }),
+  "workflows.create": write((s, userId, projectId: number, name: string, segmentId?: number) =>
+    s.workflow.create(userId, projectId, { name, segmentId }),
   ),
   // The editor keeps its own canvas; refreshing the page under it would reset it.
   "workflows.saveGraph": write(async (s, userId, workflowId: number, { nodes, edges }) => {

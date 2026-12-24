@@ -9,6 +9,7 @@ import type {
   Segment,
   SegmentPreview,
   SegmentSummary,
+  SegmentUse,
   ContactTimelinePage,
   DashboardActivity,
   DashboardEvent,
@@ -174,6 +175,8 @@ export interface SenloActions {
   segments: {
     list(projectId: number): Promise<ActionResult<SegmentSummary[]>>;
     get(segmentId: number): Promise<ActionResult<SegmentSummary>>;
+    /** The automations that use it. */
+    uses(segmentId: number): Promise<ActionResult<SegmentUse[]>>;
     /** Who belongs in it is found by the worker: it comes back `building`. */
     create(projectId: number, values: SegmentValues): Promise<FormActionResult<Segment>>;
     update(segmentId: number, values: SegmentValues): Promise<FormActionResult<Segment>>;
@@ -226,7 +229,8 @@ export interface SenloActions {
   };
   workflows: {
     list(projectId: number): Promise<ActionResult<Workflow[]>>;
-    create(projectId: number, name: string): Promise<ActionResult<Workflow>>;
+    /** With `segmentId` it starts when a contact enters that segment. */
+    create(projectId: number, name: string, segmentId?: number): Promise<ActionResult<Workflow>>;
     saveGraph(
       workflowId: number,
       graph: { nodes: unknown[]; edges: unknown[] },
