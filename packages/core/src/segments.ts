@@ -14,6 +14,7 @@ import type { Contact } from "./domain";
 import {
   conditionContactOf,
   evaluateConditions,
+  isConditionGroup,
   lookupKey,
   lookupsOf,
   validateConditionGroup,
@@ -149,3 +150,17 @@ export const SegmentRulesSchema = z.unknown().transform((value, ctx): ConditionG
 const name = z.string().trim().min(1, "Give the segment a name").max(MAX_SEGMENT_NAME_LENGTH);
 
 export const CreateSegmentSchema = z.object({ name, rules: SegmentRulesSchema });
+
+/** Contact fields that every contact has, set or not; anything else is an attribute somebody has to send. */
+const OWN_FIELDS = new Set(["email", "name", "phone", "unsubscribed", "smsOptedOut", "tags"]);
+
+/** The attributes the rules read, by their top-level key. */
+export function segmentAttributes(rules: ConditionGroup): string[] {
+  const keys = rules.rules.flatMap((rule) => {
+    if (isConditionGroup(rule)) return segmentAttributes(rule);
+    if (rule.source !== "contact") return [];
+    const key = rule.path.replace(/^meta\./, "").split(".")[0];
+    return OWN_FIELDS.has(key) ? [] : [key];
+  });
+  return [...new Set(keys)];
+}

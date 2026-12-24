@@ -75,7 +75,9 @@ function setup({ segments = [] as SegmentSummary[], contacts = 0, queued = true,
     {
       segments: repo,
       workflows: { findStepsByProject: async () => usedBy },
-      contactEvents: { listSince: async () => Array.from({ length: recent }, () => ({ payload: { segment_id: 1 } }) as never) },
+      eventDefinitions: { findByProject: async () => [] },
+      contacts: { attributeKeys: async () => ["billing_status"] },
+      contactEvents: { eventStats: async () => [{ name: "logged_in", count: 1, lastSeenAt: NOW }], listSince: async () => Array.from({ length: recent }, () => ({ payload: { segment_id: 1 } }) as never) },
     },
     queued ? { add: add as never } : undefined,
     access,
@@ -292,5 +294,39 @@ describe("SegmentService: telling automations", () => {
     expect(await setup({ segments: [segment()], contacts: 4 }).service.includes(1, 4)).toBe(true);
     expect(await setup({ segments: [segment()], contacts: 5 }).service.includes(1, 5)).toBe(false);
     await expect(setup().service.includes(1, 5)).rejects.toThrow(/does not exist/);
+  });
+});
+
+describe("SegmentService.createFromApi", () => {
+  it("answers a dry run with how many match, and stores nothing", async () => {
+    const { service, repo } = setup({ contacts: 10 });
+    expect(await service.createFromApi("alice", 1, { name: "On trial", rules: TRIAL }, { dryRun: true })).toEqual({
+      segment: null,
+      preview: { matching: 5, checked: 10, complete: true },
+      warnings: [],
+    });
+    expect(repo.create).not.toHaveBeenCalled();
+  });
+
+  it("creates it, and warns of names the workspace has never seen", async () => {
+    const { service } = setup();
+    const rules: ConditionGroup = {
+      op: "and",
+      rules: [
+        { source: "history", event: "logged_in", did: true },
+        { source: "history", event: "loged_in", did: false, withinDays: 14 },
+        { op: "or", rules: [{ source: "contact", path: "meta.plann", operator: "exists" }, { source: "contact", path: "email", operator: "exists" }] },
+      ],
+    };
+    const { segment: created, warnings } = await service.createFromApi("alice", 1, { name: "Quiet", rules });
+    expect(created).toMatchObject({ name: "Quiet", status: "building" });
+    expect(warnings).toEqual([expect.stringContaining('"loged_in"'), expect.stringContaining('"plann"')]);
+  });
+
+  it("refuses a taken name with a hint, fields it does not know, and other people", async () => {
+    const { service } = setup({ segments: [segment()] });
+    await expect(service.createFromApi("alice", 1, { name: "On trial", rules: TRIAL })).rejects.toMatchObject({ code: "DUPLICATE_ENTRY" });
+    await expect(service.createFromApi("alice", 1, { name: "x", rules: TRIAL, colour: "red" })).rejects.toBeInstanceOf(ValidationError);
+    await expect(service.createFromApi("mallory", 1, { name: "x", rules: TRIAL })).rejects.toBeInstanceOf(NotFoundError);
   });
 });

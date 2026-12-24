@@ -4,11 +4,12 @@
 
 import type { Queue } from "bullmq";
 import { AccessGuard } from "../access";
+import { parseApiInput } from "../api-issues";
 import { auditActor, type Caller } from "../caller";
-import { FormValidationError, NotFoundError, QuotaExceededError, ValidationError } from "../errors";
+import { AppError, FormValidationError, NotFoundError, QuotaExceededError, ValidationError } from "../errors";
 import { ServiceHooks } from "../hooks";
 import { consoleLogger, logError, type Logger } from "../logger";
-import type { ContactChangeListener, IContactEventRepository, ISegmentRepository, IWorkflowRepository } from "../ports";
+import type { ContactChangeListener, ContactRepository, IContactEventRepository, IEventDefinitionRepository, ISegmentRepository, IWorkflowRepository } from "../ports";
 import type { SegmentJobData } from "../queue/types";
 import {
   CreateSegmentSchema,
@@ -16,6 +17,7 @@ import {
   SegmentRulesSchema,
   daysBefore,
   matchesSegment,
+  segmentAttributes,
   segmentEvents,
   segmentWindows,
   type Segment,
@@ -24,8 +26,12 @@ import {
   type SegmentSummary,
 } from "../segments";
 import { parseInput } from "../validation";
+import type { ConditionGroup } from "../workflow-conditions";
 import { segmentIdsOf } from "../workflow-segments";
 import type { AutomationService } from "./automationService";
+
+/** Contacts whose attributes are looked at to tell whether a name is known. */
+const ATTRIBUTE_SAMPLE = 500;
 
 /** Contacts checked in one transaction. */
 export const SEGMENT_BATCH = 500;
@@ -45,7 +51,9 @@ export const SEGMENT_FLAPPING_LIMIT = 10;
 export interface SegmentRepositories {
   segments: ISegmentRepository;
   workflows: Pick<IWorkflowRepository, "findStepsByProject">;
-  contactEvents: Pick<IContactEventRepository, "listSince">;
+  contactEvents: Pick<IContactEventRepository, "listSince" | "eventStats">;
+  eventDefinitions: Pick<IEventDefinitionRepository, "findByProject">;
+  contacts: Pick<ContactRepository, "attributeKeys">;
 }
 
 /**
@@ -109,6 +117,57 @@ export class SegmentService {
     await this.queueBuild(segment);
     await this.audit(caller, "created", segment);
     return segment;
+  }
+
+  /**
+   * A segment through the API. `dryRun` stores nothing and says how many
+   * contacts match. `warnings`: what the rules read that this workspace has
+   * never seen, probably a wrong name.
+   */
+  async createFromApi(
+    caller: Caller,
+    projectId: number,
+    rawInput: unknown,
+    { dryRun = false }: { dryRun?: boolean } = {},
+  ): Promise<{ segment: SegmentSummary | null; preview: SegmentPreview | null; warnings: string[] }> {
+    await this.access.requireProject(caller, projectId, "write");
+    const input = parseApiInput(CreateSegmentSchema.strict(), rawInput);
+    if ((await this.repos.segments.findByProject(projectId)).some((s) => s.name === input.name)) {
+      throw new AppError(
+        "DUPLICATE_ENTRY",
+        `There is a segment named "${input.name}" in this workspace already.`,
+        { name: input.name },
+        undefined,
+        "Read it (list the segments): it may be the one you need. If not, choose another name. The user changes segments in Senlo.",
+      );
+    }
+    const warnings = await this.warnings(projectId, input.rules);
+    if (dryRun) return { segment: null, preview: await this.preview(caller, projectId, input.rules), warnings };
+    return { segment: { ...(await this.create(caller, projectId, input)), memberCount: 0 }, preview: null, warnings };
+  }
+
+  private async warnings(projectId: number, rules: ConditionGroup): Promise<string[]> {
+    const events = segmentEvents(rules);
+    const attributes = segmentAttributes(rules);
+    const [stats, definitions, known] = await Promise.all([
+      events.length > 0 ? this.repos.contactEvents.eventStats(projectId, { names: events, limit: events.length }) : [],
+      events.length > 0 ? this.repos.eventDefinitions.findByProject(projectId) : [],
+      attributes.length > 0 ? this.repos.contacts.attributeKeys(projectId, ATTRIBUTE_SAMPLE) : [],
+    ]);
+    const attributesSeen = new Set<string>(known);
+    const seen = new Set<string>([...stats.map((s) => s.name), ...definitions.filter((d) => d.lastSeenAt).map((d) => d.name)]);
+    return [
+      ...events
+        .filter((name) => !seen.has(name))
+        .map((name) => `The event "${name}" has not come to this workspace, as far as its event log goes back. Check the name with the user; if it is right, their code must send it.`),
+      ...attributes.map((key) => {
+        // The language is stored, but does not reach the rules yet.
+        if (key === "locale") return `The contact's language ("locale") cannot be checked in a segment yet: such a rule finds nobody.`;
+        return attributesSeen.has(key)
+          ? ""
+          : `None of the latest ${ATTRIBUTE_SAMPLE} contacts has the attribute "${key}". Check the name with the user; if it is right, their code sends it in "metadata" of an event, and billing_* attributes come once Stripe or Paddle is connected.`;
+      }),
+    ].filter(Boolean);
   }
 
   /** Other rules build it anew, silently; a new name does not. */

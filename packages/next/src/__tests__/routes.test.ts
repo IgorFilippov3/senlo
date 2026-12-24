@@ -1075,6 +1075,31 @@ describe("API v1 automations", () => {
     expect(await checked.json()).toEqual({ data: { valid: true, warnings: [] } });
   });
 
+  it("lists, reads and creates segments, and says on a dry run how many match", async () => {
+    const segment = { id: 5, projectId: 7, name: "On trial", rules: { op: "and", rules: [] }, status: "ready", memberCount: 12, createdAt: at, updatedAt: at };
+    const asJson = { id: 5, name: "On trial", status: "ready", contacts: 12, rules: segment.rules, createdAt: at.toISOString(), updatedAt: at.toISOString() };
+    const list = vi.fn(async () => [segment]);
+    const get = vi.fn(async () => segment);
+    const createFromApi = vi.fn(async (_c: unknown, _p: number, _b: unknown, o: { dryRun: boolean }) =>
+      o.dryRun
+        ? { segment: null, preview: { matching: 3, checked: 9, complete: true }, warnings: ["w"] }
+        : { segment: { ...segment, status: "building", memberCount: 0 }, preview: null, warnings: ["w"] },
+    );
+    const { routes } = host({ segment: { list, get, createFromApi } });
+
+    expect(await (await routes.v1Segments.GET(call("GET", "/api/v1/segments"))).json()).toEqual({ data: { items: [asJson] } });
+    expect(list).toHaveBeenCalledWith(principal, 7);
+    expect(await (await routes.v1Segment.GET(call("GET", "/api/v1/segments/5"), params({ id: "5" }))).json()).toEqual({ data: asJson });
+    expect(get).toHaveBeenCalledWith(principal, 5);
+
+    const created = await routes.v1Segments.POST(call("POST", "/api/v1/segments", { name: "On trial" }));
+    expect(created.status).toBe(201);
+    expect((await created.json()).data).toMatchObject({ status: "building", contacts: null, warnings: ["w"] });
+    const checked = await routes.v1Segments.POST(call("POST", "/api/v1/segments?dryRun=true", { name: "On trial" }));
+    expect(checked.status).toBe(200);
+    expect(await checked.json()).toEqual({ data: { valid: true, warnings: ["w"], matching: 3, checked: 9, complete: true } });
+  });
+
   it("answers a draft that cannot go live with 409 and the reasons", async () => {
     const { NotPublishableError } = await import("@senlo/core");
     const publish = vi.fn(async () => {

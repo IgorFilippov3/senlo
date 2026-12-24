@@ -22,13 +22,14 @@ extendZodWithOpenApi(z);
  */
 
 /** Bumped when the guide changes in a way a client may want to notice. */
-export const API_GUIDE_VERSION = 20;
+export const API_GUIDE_VERSION = 21;
 
 export const AUTOMATION_STEP_TYPES: Array<{ type: string; summary: string; data: string }> = [
   {
     type: "trigger",
-    summary: "Starts a run when the contact does an event. Exactly one per automation, with no incoming edge.",
-    data: '{ event: "signed_up", filters?: ConditionGroup } — event is lowercase letters, digits and _ . : - ; contact_added fires when a contact is created.',
+    summary:
+      "Starts a run when the contact does an event, enters or leaves a segment, or stops doing something. Exactly one per automation, with no incoming edge.",
+    data: '{ event: "signed_up", filters?: ConditionGroup } — event is lowercase letters, digits and _ . : - ; contact_added fires when a contact is created. Or { event: "segment_entered" | "segment_exited", segmentRef: "<segment name>" }, or { event: "event_stopped", stoppedEvent: "logged_in", days: 14 }: 14 days since the contact last did logged_in. Your code never sends these three events; Senlo sees them itself.',
   },
   {
     type: "action",
@@ -282,15 +283,22 @@ When the user pastes an HTML email to bring into Senlo, do not send the HTML: re
 
 An automation starts on an event the user's code sends (\`POST /api/events\`). Three names are Senlo's own and change the contact too: \`contact_added\` (Senlo also fires it whenever a contact is created), \`contact_updated\` and \`tag_added\`. Any event may carry the contact's \`name\`, \`locale\`, \`metadata\` (attributes) \`smsOptedOut\` (true when the contact does not want SMS, false when they want it again) and \`phone\` (E.164 such as \`+14155552671\`; a number in another form is not saved and the answer lists it under \`warnings\`, the event still goes through). \`GET /api/v1/events\` lists the events of this workspace, each with its \`kind\`: \`described\` (somebody wrote down what it means), \`discovered\` (it came, nobody described it), \`expected\` (an automation names it, but nobody described it and none has come: maybe a typo) or \`system\`; its \`description\`, its payload \`fields\` with their types, when the last one came (\`lastSeenAt\`, null when none has) and the automations that use it. Take event names and fields from there, or from the user's code. A name not on the list is unknown to this workspace: do not invent one. Ask the user what their code sends, or agree on a new name, describe it with \`POST /api/v1/events\` (\`name\`, \`description\`, \`fields\`: what it means and what its payload will carry) and give them the code that sends it. Describing an event does not send it. The same goes for fields (\`{{event.reason}}\`) and their values (\`"too_expensive"\`). An event nobody described is listed only while the workspace's log retention has it.
 
+## Segments
+
+A segment is a group of contacts that keeps itself up to date: \`{ "name", "rules": ConditionGroup }\` with two kinds of rules, \`contact\` (a field or attribute, such as \`billing_status\`) and \`history\` (did or did not do an event, ever, in the last \`withinDays\` days, or at least \`times\` times). \`GET /api/v1/segments\` lists them with how many contacts each has; look there before you make one. \`POST /api/v1/segments?dryRun=true\` says how many contacts match: tell the user that number before you create it. Event and attribute names come from the user or from the workspace, as everywhere. \`did: false\` also matches people who never did it.
+
+Which one to use: a moment (a payment failed) is an event trigger; a state that several conditions make up (on Pro, and used feature X three times) is a segment with \`segment_entered\`; "has not logged in for 14 days" is \`event_stopped\`, which needs no segment and starts once each time someone goes quiet. None of the three starts for people who were in that state before the automation went live. The API shows counts, never who is in a segment: the user sees that in the app.
+
 ## Automations
 
 An automation is exchanged as an export: \`{ "format": "senlo.workflow", "version": 1, "name", "description"?, "settings", "nodes": [{ "id", "type", "data" }], "edges": [{ "id", "source", "target", "sourceHandle" }] }\`.
 
 - Node ids are yours: short strings unique in the export. On create Senlo gives them new ids; on PUT it keeps the ones the automation already has. Errors name your ids.
 - Email steps (\`action\`) name a trigger with \`data.emailRef\` (its name), or pass \`emails: { "<emailRef>": <trigger id> }\` next to \`workflow\`. Every email must resolve to a trigger of the project.
+- A trigger or a rule names a segment with \`segmentRef\` (its name), which must exist in the project: create it first.
 - \`condition\` and \`wait_event\` have two outgoing edges, with \`sourceHandle\` \`"yes"\` and \`"no"\`. Every other step has at most one, with \`sourceHandle\` null.
 - \`settings\`: \`kind\` (\`"transactional"\`, default, or \`"lifecycle"\` for marketing mail, which respects unsubscribes), \`goal: { event, filters? }\` (see Goals), \`entry: { mode: "once" | "after_exit" | "restart" }\`.
-- A ConditionGroup is \`{ "op": "and" | "or", "rules": [Rule or ConditionGroup, ...] }\`. A Rule is one of: \`{ "source": "contact" | "event", "path", "operator", "value"? }\`, \`{ "source": "step", "nodeId", "path", "operator", "value"? }\`, \`{ "source": "history", "event", "did": true | false, "withinDays"? }\`, \`{ "source": "email", "nodeId", "state": "opened" | "not_opened" | "clicked" | "not_clicked" }\`. Operators: eq, neq, contains, not_contains, gt, gte, lt, lte, exists, not_exists, in.
+- A ConditionGroup is \`{ "op": "and" | "or", "rules": [Rule or ConditionGroup, ...] }\`. A Rule is one of: \`{ "source": "contact" | "event", "path", "operator", "value"? }\`, \`{ "source": "step", "nodeId", "path", "operator", "value"? }\`, \`{ "source": "history", "event", "did": true | false, "withinDays"? }\`, \`{ "source": "segment", "segmentRef": "<segment name>", "in": true | false }\` (conditions only, not trigger filters), \`{ "source": "email", "nodeId", "state": "opened" | "not_opened" | "clicked" | "not_clicked" }\`. Operators: eq, neq, contains, not_contains, gt, gte, lt, lte, exists, not_exists, in.
 
 **Goals.** When the contact does the goal's event (and its \`filters\` hold), every run of theirs in this automation ends at once, wherever it is: during a delay, a wait or before the next email. So the goal already stops the sequence. Do not also wait for the goal's event with \`wait_event\`, or check it with a \`history\` rule: those steps never change the outcome. Use \`wait_event\` for an event that leads somewhere else in the graph, and a \`history\` rule for what happened before the run started.
 

@@ -43,6 +43,27 @@ Operations need a key with `manage`. See [the overview](./v1.mdx) for errors, `d
 | `GET /api/v1/automation-runs/{id}` | A run, its steps, and the SMS it sent (`messages`) with their status now. |
 | `GET /api/v1/events` | The project's events: `kind` (`described`, `discovered`, `expected` or `system`), `description`, `source`, payload `fields` with types, `lastSeenAt`, how many came in 7 and 30 days, and `usedBy`. Of the events nobody described, the latest 50. |
 | `POST /api/v1/events` | Describes an event: `{ name, description?, fields?: [{ name, type?, description? }] }`. `201`. It does not send the event. `409 CONFLICT` when it is already described. Takes `dryRun` and `Idempotency-Key`. |
+| `GET /api/v1/segments` | The project's [segments](../concepts/contacts.mdx#segments): `name`, `rules`, `status` (`building` or `ready`) and how many `contacts` are in each. Not who they are: that is in the app. |
+| `GET /api/v1/segments/{id}` | One segment. |
+| `POST /api/v1/segments` | A segment from `{ name, rules }`. `201`, `building` at first; it starts no automation for those who match already. `dryRun` answers how many contacts match (`matching`, `checked`, `complete`). `409 DUPLICATE_ENTRY` for a taken name. Takes `Idempotency-Key`. |
+
+A segment's `rules` are the rule groups of a condition, `{ op: "and" | "or", rules: [...] }`, with two kinds of rules:
+
+```json
+{
+  "name": "Paid and went quiet",
+  "rules": {
+    "op": "and",
+    "rules": [
+      { "source": "contact", "path": "billing_status", "operator": "eq", "value": "active" },
+      { "source": "history", "event": "logged_in", "did": true, "times": 3 },
+      { "source": "history", "event": "logged_in", "did": false, "withinDays": 14 }
+    ]
+  }
+}
+```
+
+In an automation, the trigger names a segment in `data.segmentRef`: `{ "event": "segment_entered", "segmentRef": "Paid and went quiet" }` (or `segment_exited`). A condition rule does too: `{ "source": "segment", "segmentRef": "...", "in": true }`. The trigger for someone who stopped doing something is `{ "event": "event_stopped", "stoppedEvent": "logged_in", "days": 14 }`.
 
 Reading, creating or replacing one automation also answers `warnings` ([what they cover](./v1.mdx#warnings)). Take event names and `{{event.*}}` fields from `GET /api/v1/events`: a name not listed is unknown to the project, and `lastSeenAt: null` means none has come. An event nobody described is listed only while the log retention has it.
 

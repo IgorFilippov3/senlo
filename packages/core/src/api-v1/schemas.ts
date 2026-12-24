@@ -10,6 +10,8 @@ import type { Campaign, Workflow, WorkflowAbTestReport, WorkflowReport, Workflow
 import { EVENT_FIELD_TYPES, EVENT_SOURCES } from "../domain";
 import { CreateEventDefinitionSchema } from "../event-definition-schema";
 import type { RegistryEvent } from "../event-registry";
+import { MAX_SEGMENT_NAME_LENGTH, type SegmentSummary } from "../segments";
+import { RULE_OPERATORS } from "../workflow-conditions";
 
 /**
  * Request and response shapes of API v1. The routes answer with these and
@@ -280,6 +282,64 @@ export function toApiEvent(e: RegistryEvent): ApiEvent {
 
 /** Body of `POST /api/v1/events`. No source: what an agent adds is sent by the user's server. */
 export const ApiCreateEventSchema = CreateEventDefinitionSchema.omit({ source: true }).strict();
+
+// ----------------------------------------------------------------- segments
+
+const SegmentRuleDocSchema = z.union([
+  z.object({
+    source: z.literal("contact"),
+    path: z.string().describe("email, name, phone, unsubscribed, smsOptedOut, tags, or an attribute such as plan or billing_status."),
+    operator: z.enum(RULE_OPERATORS),
+    value: z.unknown().optional().describe("Left out for exists and not_exists; a list, or text split on commas, for in."),
+  }),
+  z.object({
+    source: z.literal("history"),
+    event: z.string(),
+    did: z.boolean().describe("false also matches people who never did it: add a rule with did true to find those who stopped."),
+    withinDays: z.number().int().optional().describe("In the last so many days; left out: ever."),
+    times: z.number().int().optional().describe("At least so often, ever. Not together with withinDays."),
+  }),
+]);
+/** A segment's rules as the spec shows them; `SegmentRulesSchema` checks them. */
+const SegmentRulesDocSchema = z.object({
+  op: z.enum(["and", "or"]),
+  rules: z
+    .array(z.union([SegmentRuleDocSchema, z.object({ op: z.enum(["and", "or"]), rules: z.array(SegmentRuleDocSchema) })]))
+    .describe("Rules, and one level of groups of rules; up to 30 rules in all."),
+});
+
+export const ApiSegmentSchema = z.object({
+  id: z.number().int(),
+  name: z.string(),
+  status: z.enum(["building", "ready"]).describe("building: who matches is being worked out, for a new segment or new rules; read it again in a moment."),
+  contacts: z.number().int().nullable().describe("How many contacts are in it now; null while it is building."),
+  rules: SegmentRulesDocSchema,
+  createdAt: isoDate,
+  updatedAt: isoDate,
+});
+export type ApiSegment = z.infer<typeof ApiSegmentSchema>;
+
+export const ApiSegmentWithWarningsSchema = ApiSegmentSchema.extend({ warnings: z.array(z.string()) });
+
+export const ApiSegmentCheckSchema = ApiValidationResultSchema.extend({
+  matching: z.number().int().describe("How many contacts match the rules now."),
+  checked: z.number().int().describe("How many contacts were looked at, the newest first."),
+  complete: z.boolean().describe("false: the workspace has more contacts than were looked at."),
+});
+
+export const ApiCreateSegmentDocSchema = z.object({ name: z.string().max(MAX_SEGMENT_NAME_LENGTH), rules: SegmentRulesDocSchema }).strict();
+
+export function toApiSegment(s: SegmentSummary): ApiSegment {
+  return {
+    id: s.id,
+    name: s.name,
+    status: s.status,
+    contacts: s.status === "building" ? null : s.memberCount,
+    rules: s.rules as ApiSegment["rules"],
+    createdAt: new Date(s.createdAt).toISOString(),
+    updatedAt: new Date(s.updatedAt).toISOString(),
+  };
+}
 
 export type ApiValidationResult = z.infer<typeof ApiValidationResultSchema>;
 

@@ -12,6 +12,10 @@ import {
   ApiAutomationWithExportSchema,
   ApiAutomationWithWarningsSchema,
   ApiCreateEventSchema,
+  ApiCreateSegmentDocSchema,
+  ApiSegmentCheckSchema,
+  ApiSegmentSchema,
+  ApiSegmentWithWarningsSchema,
   ApiEventSchema,
   ApiTemplateWithWarningsSchema,
   ApiImportAutomationDocSchema,
@@ -61,6 +65,9 @@ export const API_V1_OPERATIONS = [
   "GET /api/v1/automation-runs/{id}",
   "GET /api/v1/events",
   "POST /api/v1/events",
+  "GET /api/v1/segments",
+  "POST /api/v1/segments",
+  "GET /api/v1/segments/{id}",
   "GET /api/v1/guide",
 ] as const;
 
@@ -528,6 +535,57 @@ function buildRegistry(): OpenAPIRegistry {
       409: errorResponse(
         "CONFLICT: the event is already described. LIMIT_REACHED: the workspace has 500 described events. Or Idempotency-Key reused for another request, or the first one is still running.",
       ),
+      ...commonErrors,
+    },
+  });
+
+  const segment = registry.register("Segment", ApiSegmentSchema);
+
+  registry.registerPath({
+    method: "get",
+    path: "/api/v1/segments",
+    operationId: "listSegments",
+    summary: "List segments",
+    description:
+      "The segments of this workspace, by name: groups of contacts by rules on their fields and on what they did, kept up to date by themselves. Each with its rules and how many contacts are in it. An automation can start when someone enters or leaves one, and a condition can ask whether they are in one. Who is in a segment is shown in the app, not here.",
+    security,
+    responses: {
+      200: { description: "The segments.", ...json(dataEnvelope(z.object({ items: z.array(segment) }))) },
+      ...commonErrors,
+    },
+  });
+
+  registry.registerPath({
+    method: "post",
+    path: "/api/v1/segments",
+    operationId: "createSegment",
+    summary: "Create a segment",
+    description:
+      "Creates a segment. It sends nothing and starts no automation: whoever matches at first counts as having been in it. Check the rules with dryRun, which answers how many contacts match. The user changes and deletes segments in the app.",
+    security,
+    request: { query: dryRunQuery, headers: idempotencyHeader, body: json(ApiCreateSegmentDocSchema) },
+    responses: {
+      201: { description: "The segment, building.", ...json(dataEnvelope(registry.register("SegmentWithWarnings", ApiSegmentWithWarningsSchema))) },
+      200: { description: "dryRun: the rules are valid, and how many contacts match.", ...json(dataEnvelope(registry.register("SegmentCheck", ApiSegmentCheckSchema))) },
+      ...invalid,
+      409: errorResponse(
+        "DUPLICATE_ENTRY: the workspace has a segment of this name. Or Idempotency-Key reused for another request, or the first one is still running.",
+      ),
+      ...commonErrors,
+    },
+  });
+
+  registry.registerPath({
+    method: "get",
+    path: "/api/v1/segments/{id}",
+    operationId: "getSegment",
+    summary: "Get a segment",
+    description: "One segment: its rules and how many contacts are in it.",
+    security,
+    request: { params: idParam },
+    responses: {
+      200: { description: "The segment.", ...json(dataEnvelope(segment)) },
+      ...notFound,
       ...commonErrors,
     },
   });

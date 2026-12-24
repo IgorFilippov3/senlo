@@ -14,6 +14,8 @@ import {
   ApiAutomationRunSchema,
   ApiErrorSchema,
   ApiEventSchema,
+  ApiSegmentSchema,
+  toApiSegment,
   ApiMeSchema,
   toApiAutomationRun,
   toApiEvent,
@@ -197,6 +199,26 @@ describe("API v1 OpenAPI document", () => {
       usedBy: [{ automationId: 5, name: "Receipt", status: "ACTIVE", roles: ["trigger"] }],
     });
     expect(ApiEventSchema.strict().safeParse(event).success).toBe(true);
+  });
+
+  it("shows a segment with how many are in it, never who", () => {
+    const at = new Date("2026-12-24T10:00:00Z");
+    const stored = {
+      id: 5,
+      projectId: 1,
+      name: "On trial",
+      rules: { op: "and" as const, rules: [{ source: "contact" as const, path: "billing_status", operator: "eq" as const, value: "trialing" }] },
+      status: "ready" as const,
+      revision: 1,
+      buildProgressAt: at,
+      checkedAt: at,
+      createdAt: at,
+      updatedAt: at,
+      memberCount: 12,
+    };
+    expect(ApiSegmentSchema.strict().parse(toApiSegment(stored))).toMatchObject({ id: 5, contacts: 12 });
+    expect(toApiSegment({ ...stored, status: "building", memberCount: 3 }).contacts).toBeNull();
+    expect(JSON.stringify(doc.paths?.["/api/v1/segments"]?.post?.responses?.["200"])).toContain("#/components/schemas/SegmentCheck");
   });
 
   it("schemas accept what the routes send", () => {

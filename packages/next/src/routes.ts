@@ -21,6 +21,7 @@ import {
   toApiAutomationStats,
   toApiAutomationAbTests,
   toApiEvent,
+  toApiSegment,
   toApiTrigger,
   toApiTemplate,
   toApiTemplateSummary,
@@ -339,6 +340,27 @@ export function createSenloRoutes(host: SenloHost) {
         if ("valid" in created) return { data: created };
         return { data: toApiEvent(created), status: 201 };
       }),
+    },
+
+    /** `/api/v1/segments`: the project's segments with their size; creating one. Never who is in them. */
+    v1Segments: {
+      GET: v1Route("listSegments", { permission: "manage" }, async ({ principal }) => ({
+        data: { items: (await services().segment.list(principal, principal.projectId)).map(toApiSegment) },
+      })),
+      POST: v1Route("createSegment", { permission: "manage", idempotent: true }, async ({ principal, req, body }) => {
+        const { segment, preview, warnings } = await services().segment.createFromApi(principal, principal.projectId, body, {
+          dryRun: isDryRun(req),
+        });
+        if (!segment) return { data: { valid: true, warnings, ...preview } };
+        return { data: { ...toApiSegment(segment), warnings }, status: 201 };
+      }),
+    },
+
+    /** `/api/v1/segments/[id]`: one segment. */
+    v1Segment: {
+      GET: v1Route<{ id: string }>("getSegment", { permission: "manage" }, async ({ principal, params }) => ({
+        data: toApiSegment(await services().segment.get(principal, pathId(params.id, "Segment"))),
+      })),
     },
 
     /** `GET /api/v1/automations/[id]/stats`: runs, steps and the chart over the last days. */

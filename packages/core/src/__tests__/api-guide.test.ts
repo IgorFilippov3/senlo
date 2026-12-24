@@ -62,7 +62,7 @@ describe("API v1 guide", () => {
   // Lessons from the first runs through MCP (2026-11-29): each rule below is
   // something an agent got wrong without it.
   it("says templates and triggers are never published, and automations only with the user's go-ahead", () => {
-    expect(guide.version).toBe(20);
+    expect(guide.version).toBe(21);
     expect(guide.guide).toContain("Templates and triggers are never published");
     expect(guide.guide).toContain("only when the user asked for it or agrees");
   });
@@ -75,6 +75,13 @@ describe("API v1 guide", () => {
     expect(guide.guide).toContain("`GET /api/v1/events` lists the events of this workspace");
     expect(guide.guide).toContain("A name not on the list is unknown to this workspace: do not invent one.");
     expect(guide.guide).toContain("describe it with `POST /api/v1/events`");
+  });
+
+  it("says when to use a segment, and that silence needs none", () => {
+    expect(guide.guide).toContain("## Segments");
+    expect(guide.guide).toContain("tell the user that number before you create it");
+    expect(guide.guide).toContain("which needs no segment");
+    expect(AUTOMATION_STEP_TYPES.find((s) => s.type === "trigger")?.data).toContain("event_stopped");
   });
 
   it("explains the goal, fallbacks and warnings", () => {

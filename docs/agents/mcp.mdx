@@ -19,6 +19,7 @@ Senlo has an [MCP](https://modelcontextprotocol.io) server, so a coding agent ca
 - **Templates:** list, read, create and change them; preview the rendered email; send a test.
 - **Triggers:** list, read, create and change the trigger your code sends.
 - **Automations:** list, read, create and change drafts; run a test; go live or pause.
+- **Segments:** list them, and create one from rules, after telling you how many contacts match. It sees counts, not who is in a segment.
 - **Events:** list the events your workspace receives and the fields they carry.
 - **Code:** write the call that sends a trigger or an event, in JavaScript, Python, PHP or curl.
 
@@ -86,6 +87,7 @@ Good first requests, with your own product in them:
 
 - *"Add password reset to this app. The email goes through Senlo: create the template and trigger, add the send call, and send me a test."*
 - *"Bring this email into Senlo"*, with the HTML pasted. The agent rebuilds it as an editable template rather than storing HTML.
+- *"Write to customers who have not logged in for two weeks."* The agent uses the automation's own trigger for that; for a group with several conditions it makes a segment first.
 - *"Build a welcome series: an email when a user signs up, a tip two days later if they haven't created a project. Ask me what you need first."*
 
 For an automation, the agent needs your real event names and the fields they carry. It looks them up with `list_events`, and asks you when the workspace does not know an event. Once you agree on a new one, it writes the event down with `create_event`, so it shows on your **Events** page with its fields, and gives you the code that sends it. If you tell it to go ahead without answers, it ends with a list of everything it assumed, so you can check each one.
