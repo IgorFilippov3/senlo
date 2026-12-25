@@ -256,6 +256,59 @@ describe("invoices", () => {
   });
 });
 
+describe("single purchases in Checkout", () => {
+  const session = (over: Record<string, unknown> = {}) => ({
+    mode: "payment",
+    payment_status: "paid",
+    customer: null,
+    customer_details: { email: "ann@x.co", name: "Ann" },
+    currency: "usd",
+    amount_total: 9900,
+    invoice: null,
+    invoice_creation: { enabled: false },
+    ...over,
+  });
+  const SALE = { ...PRO, amount: 99, amount_formatted: "$99.00", plan: null, interval: null, interval_count: null };
+
+  it("one is a payment without a plan, the buyer known by what they typed", async () => {
+    const { read, fetch } = setup();
+    expect(await read("checkout.session.completed", session())).toEqual({
+      customer: { email: "ann@x.co", name: "Ann" },
+      event: { name: "payment_succeeded", payload: SALE },
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("goes to the customer's own email when Stripe has a customer, and leaves their billing alone", async () => {
+    const update = await setup().read("checkout.session.completed", session({ customer: "cus_1" }));
+    expect(update?.customer).toEqual({ email: "bob@x.co", name: "Bob" });
+    expect(update?.attributes).toBeUndefined();
+    const deleted = await setup({ customer: { id: "cus_1", deleted: true } }).read("checkout.session.completed", session({ customer: "cus_1" }));
+    expect(deleted?.customer).toEqual({ email: "ann@x.co", name: "Ann" });
+  });
+
+  it("counts a bank debit when the money has come, not before", async () => {
+    const { read } = setup();
+    expect(await read("checkout.session.completed", session({ payment_status: "unpaid" }))).toBeNull();
+    expect((await read("checkout.session.async_payment_succeeded", session()))?.event).toEqual({ name: "payment_succeeded", payload: SALE });
+  });
+
+  it("is left to its invoice when it has one, so no payment counts twice", async () => {
+    const { read, fetch } = setup();
+    expect(await read("checkout.session.completed", session({ mode: "subscription", invoice: "in_1" }))).toBeNull();
+    expect(await read("checkout.session.completed", session({ invoice: "in_1", customer: "cus_1" }))).toBeNull();
+    // The invoice may not be there yet.
+    expect(await read("checkout.session.completed", session({ invoice_creation: { enabled: true } }))).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("is nothing when nothing was paid", async () => {
+    const { read } = setup();
+    expect(await read("checkout.session.completed", session({ mode: "setup", payment_status: "no_payment_required", amount_total: null }))).toBeNull();
+    expect(await read("checkout.session.completed", session({ payment_status: "no_payment_required", amount_total: 0 }))).toBeNull();
+  });
+});
+
 describe("refunds", () => {
   const charge = (over: Record<string, unknown> = {}) => ({ customer: "cus_1", currency: "usd", amount_refunded: 2900, ...over });
 

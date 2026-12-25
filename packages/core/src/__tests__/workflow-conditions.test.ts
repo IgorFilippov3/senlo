@@ -193,6 +193,13 @@ describe("trigger filters", () => {
     expect(triggerAccepts(large, failed({ provider: "paddle", amount: 150 }), contact)).toBe(false);
   });
 
+  it("a single purchase is told from a renewal by its empty interval", () => {
+    const once = { event: "payment_succeeded", filters: { op: "and", rules: [{ source: "event", path: "interval", operator: "not_exists" }] } };
+    const paid = (interval: string | null) => triggerAccepts(once, { name: "payment_succeeded", payload: { interval } }, contact);
+    expect(paid(null)).toBe(true);
+    expect(paid("month")).toBe(false);
+  });
+
   it("a custom event is taken wherever it comes from", () => {
     for (const payload of [{ provider: "stripe" }, { provider: "paddle" }, {}]) {
       expect(triggerAccepts({ event: "payment_failed" }, { name: "payment_failed", payload }, contact)).toBe(true);

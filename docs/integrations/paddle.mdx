@@ -52,7 +52,7 @@ The fields are the same as [Stripe's](./stripe.mdx#events), so to move an automa
 | `amount` | `29.5` | A number in the currency's main unit, for filters. Which amount depends on the event: the price, what was paid, what is due, what was refunded. |
 | `amount_formatted` | `$29.50` | The same, for emails: `{{event.amount_formatted}}`. |
 | `currency` | `USD` | The currency the customer pays in. |
-| `plan` | `Pro` | The product's name in Paddle. Empty for a payment without a subscription. |
+| `plan` | `Pro` | The product's name in Paddle. Empty for a payment without a subscription: a single purchase, whose `interval` is empty too. |
 | `interval`, `interval_count` | `month`, `1` | The billing period: `month` and `3` is quarterly. |
 | `provider` | `paddle` | |
 

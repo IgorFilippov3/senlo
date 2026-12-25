@@ -9,7 +9,7 @@ import { stripeGet, stripeRequest, type StripeGet } from "./stripeApi";
 import { billingOf, cachedProductName, canceledBilling, isoDate, mainItem, sameItems, subscriptionPrice, type ProductName } from "./stripeBilling";
 import { stripeCustomers } from "./stripeImport";
 import { connectStripe, disconnectStripe, type StripeConfig } from "./stripeConnection";
-import type { StripeCharge, StripeCustomer, StripeEvent, StripeInvoice, StripeItem, StripeList, StripeSubscription } from "./types";
+import type { StripeCharge, StripeCheckoutSession, StripeCustomer, StripeEvent, StripeInvoice, StripeItem, StripeList, StripeSubscription } from "./types";
 
 /** What the webhook endpoint subscribes to. */
 export const STRIPE_WEBHOOK_EVENTS = [
@@ -20,6 +20,8 @@ export const STRIPE_WEBHOOK_EVENTS = [
   "customer.subscription.deleted",
   "invoice.paid",
   "invoice.payment_failed",
+  "checkout.session.completed",
+  "checkout.session.async_payment_succeeded",
   "charge.refunded",
 ] as const;
 type StripeEventType = (typeof STRIPE_WEBHOOK_EVENTS)[number];
@@ -106,6 +108,9 @@ class StripeReader {
       case "invoice.paid":
       case "invoice.payment_failed":
         return this.invoice(type, event.data.object as StripeInvoice);
+      case "checkout.session.completed":
+      case "checkout.session.async_payment_succeeded":
+        return this.purchase(event.data.object as StripeCheckoutSession);
       case "charge.refunded":
         return this.refund(event.data.object as StripeCharge, event.data.previous_attributes);
       default:
@@ -200,6 +205,25 @@ class StripeReader {
         ? { name: "payment_succeeded", payload }
         : { name: "payment_failed", payload: { ...payload, update_url: invoice.hosted_invoice_url ?? null } },
       attributes: (await billingOf(customer, subscriptions, this.productName)) ?? undefined,
+    };
+  }
+
+  /**
+   * A single purchase in Checkout. Only one without an invoice: with one,
+   * and for a subscription, `invoice.paid` tells the same payment. The
+   * session does not name the product, so there is no plan in the payload.
+   */
+  private async purchase(session: StripeCheckoutSession): Promise<BillingUpdate | null> {
+    if (session.mode !== "payment" || session.invoice || session.invoice_creation?.enabled) return null;
+    // Unpaid: the money is on its way, `async_payment_succeeded` comes with it.
+    if (session.payment_status !== "paid" || !session.amount_total) return null;
+    const customer = session.customer ? await this.get<StripeCustomer>("customers", session.customer) : null;
+    return {
+      customer: {
+        email: customer?.email ?? session.customer_details?.email ?? null,
+        name: customer?.name ?? session.customer_details?.name ?? null,
+      },
+      event: { name: "payment_succeeded", payload: { ...billingMoney(session.amount_total, session.currency), ...NO_PLAN, provider } },
     };
   }
 

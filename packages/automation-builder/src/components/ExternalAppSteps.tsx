@@ -13,7 +13,7 @@ import {
   type IntegrationProvider,
 } from "@senlo/core";
 import { Button, ProviderIcon } from "@senlo/ui";
-import { appsToOffer, type ExternalStep } from "../triggers/apps";
+import { appsBySection, appsToOffer, type ExternalStep } from "../triggers/apps";
 import { useBuilderContext } from "./BuilderContext";
 import { CardHeading, ChoiceList, ChoiceRow } from "./TriggerList";
 
@@ -65,22 +65,29 @@ export function ExternalAppSteps({ step, onStep, current, onChoose, onBack, onCa
       <CardHeading ref={headingRef} onBack={onBack} onCancel={onCancel}>
         Choose an app
       </CardHeading>
-      <ChoiceList>
-        {appsToOffer(connectedApps, step.all).map((app) => {
-          const open = () => onStep({ at: "events", app, chosen: true });
-          const connected = connectedApps.includes(app);
-          return (
-            <ChoiceRow
-              key={app}
-              icon={<ProviderIcon type={app} size={36} />}
-              label={PROVIDER_NAMES[app]}
-              description={connected ? "Connected" : "Connect it with an API key"}
-              chosen={current?.provider === app}
-              onClick={() => (connected || !onConnectApp ? open() : onConnectApp(app, open))}
-            />
-          );
-        })}
-      </ChoiceList>
+      <div className="space-y-4">
+        {appsBySection(appsToOffer(connectedApps, step.all)).map(({ section, apps }) => (
+          <section key={section}>
+            <h4 className="mb-1 text-xs font-medium text-gray-500">{section}</h4>
+            <ChoiceList>
+              {apps.map((app) => {
+                const open = () => onStep({ at: "events", app, chosen: true });
+                const connected = connectedApps.includes(app);
+                return (
+                  <ChoiceRow
+                    key={app}
+                    icon={<ProviderIcon type={app} size={36} />}
+                    label={PROVIDER_NAMES[app]}
+                    description={connected ? "Connected" : "Connect it with an API key"}
+                    chosen={current?.provider === app}
+                    onClick={() => (connected || !onConnectApp ? open() : onConnectApp(app, open))}
+                  />
+                );
+              })}
+            </ChoiceList>
+          </section>
+        ))}
+      </div>
     </div>
   );
 }

@@ -157,7 +157,7 @@ const INFO: { [T in BillingEventType]: { description: string; fields: FieldsOf<T
     },
   },
   payment_succeeded: {
-    description: "A customer's payment went through, the first one or a renewal.",
+    description: "A customer's payment went through: the first one of a subscription, a renewal or a single purchase.",
     fields: common("What was paid"),
   },
   payment_failed: {

@@ -53,6 +53,20 @@ export interface StripeInvoice {
   parent?: { subscription_details?: { subscription?: string | null } | null } | null;
 }
 
+/** A visit to Stripe Checkout, or to a payment link. */
+export interface StripeCheckoutSession {
+  mode: "payment" | "setup" | "subscription";
+  /** `unpaid`: finished, but a bank debit or the like is still on its way. */
+  payment_status: "paid" | "unpaid" | "no_payment_required";
+  /** Null for a guest: Stripe makes a customer only when a subscription or an invoice needs one. */
+  customer?: string | null;
+  customer_details?: { email?: string | null; name?: string | null } | null;
+  currency?: string | null;
+  amount_total?: number | null;
+  invoice?: string | null;
+  invoice_creation?: { enabled?: boolean } | null;
+}
+
 export interface StripeCharge {
   customer?: string | null;
   currency: string;

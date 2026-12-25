@@ -37,7 +37,7 @@ You can also connect Stripe from an automation: choose the trigger **External ap
 | `subscription_started` | A subscription becomes active: bought at once, or after its trial. | |
 | `subscription_updated` | The plan, the price or the quantity changes. Renewals are not updates. | `previous_plan`, `previous_amount` |
 | `subscription_canceled` | A subscription ends. | `reason`: what the customer chose (`too_expensive`), otherwise Stripe's reason (`payment_failed`) |
-| `payment_succeeded` | An invoice is paid. A trial's invoice of 0 is not a payment. | |
+| `payment_succeeded` | An invoice is paid, or a single purchase in Stripe Checkout or through a payment link. A trial's invoice of 0 is not a payment, and a bank debit counts once the money has come. | |
 | `payment_failed` | A renewal is declined. A card declined at checkout is left out: the customer sees it there. | `update_url`: the invoice page where the customer pays or changes the card |
 | `refund_issued` | A payment is refunded, all of it or a part. | |
 
@@ -48,11 +48,17 @@ Every event carries the same fields as [Paddle's](./paddle.mdx), so to move an a
 | `amount` | `29.5` | A number in the currency's main unit, for filters. Which amount depends on the event: the price, what was paid, what is due, what was refunded. |
 | `amount_formatted` | `$29.50` | The same, for emails: `{{event.amount_formatted}}`. |
 | `currency` | `USD` | |
-| `plan` | `Pro` | The product's name in Stripe. Empty for a refund and for a one-off invoice. |
+| `plan` | `Pro` | The product's name in Stripe. Empty for a refund and for a single purchase. |
 | `interval`, `interval_count` | `month`, `1` | The billing period: `month` and `3` is quarterly. |
 | `provider` | `stripe` | |
 
 A field Stripe does not say is `null`, never left out. Prices are before discounts and tax; the amount of a payment is what was paid.
+
+### Single purchases
+
+A purchase without a subscription, such as lifetime access, sends `payment_succeeded` with `plan` and `interval` empty. To start an automation on those only, not on renewals, choose **Payment succeeded** and add the filter "`interval` is not set". Tell products apart by `amount`.
+
+Payments taken with your own form, without Checkout, a payment link or an invoice, send nothing. Send [an event from your app](../api/events.mdx) for those.
 
 ## Contacts
 
@@ -72,7 +78,7 @@ Your app's own attributes, such as `plan`, are left alone.
 
 ### Import
 
-When Stripe is connected, Senlo also imports everyone who has or had a subscription as contacts with these attributes. Nobody gets an email and no automation starts. The **Customers** block on the Integrations page shows how far it got; **Import again** refreshes the attributes later.
+When Stripe is connected, Senlo also imports everyone who has or had a subscription as contacts with these attributes. Someone who only made single purchases is not imported: they become a contact with their next one. Nobody gets an email and no automation starts. The **Customers** block on the Integrations page shows how far it got; **Import again** refreshes the attributes later.
 
 ## Build on it
 
