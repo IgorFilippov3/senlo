@@ -43,6 +43,78 @@
   justify-content: center;
 }
 
+/* A long menu: titled sections in columns. It scrolls when the window is lower than it. */
+.sl-dropdown-content--columns {
+  display: flex;
+  max-width: var(--radix-dropdown-menu-content-available-width);
+  max-height: var(--radix-dropdown-menu-content-available-height);
+  overflow-y: auto;
+  border-radius: var(--sl-radius-lg);
+  padding: var(--sl-space-2);
+}
+
+.sl-dropdown-column {
+  width: 17rem;
+}
+
+.sl-dropdown-column + .sl-dropdown-column {
+  margin-left: var(--sl-space-2);
+  border-left: 1px solid var(--sl-color-border);
+  padding-left: var(--sl-space-2);
+}
+
+.sl-dropdown-section-label {
+  padding: var(--sl-space-2) var(--sl-space-2) var(--sl-space-1);
+  color: var(--sl-color-text-secondary);
+  font-size: var(--sl-font-size-xs);
+  font-weight: var(--sl-font-weight-medium);
+}
+
+.sl-dropdown-item--described {
+  cursor: pointer;
+  gap: var(--sl-space-3);
+  border-radius: var(--sl-radius-md);
+  padding: 0.375rem var(--sl-space-2);
+}
+
+.sl-dropdown-item--described .sl-dropdown-item-icon {
+  width: auto;
+  height: auto;
+  flex-shrink: 0;
+}
+
+.sl-dropdown-item-text {
+  min-width: 0;
+}
+
+.sl-dropdown-item-label,
+.sl-dropdown-item-description {
+  display: block;
+  line-height: 1.25rem;
+}
+
+.sl-dropdown-item-label {
+  font-weight: var(--sl-font-weight-medium);
+}
+
+.sl-dropdown-item-description {
+  color: var(--sl-color-text-secondary);
+  font-size: var(--sl-font-size-xs);
+  line-height: 1rem;
+}
+
+@media (max-width: 640px) {
+  .sl-dropdown-content--columns {
+    flex-direction: column;
+  }
+
+  .sl-dropdown-column + .sl-dropdown-column {
+    margin-left: 0;
+    border-left: 0;
+    padding-left: 0;
+  }
+}
+
 /* Animations - these usually require a plugin or raw CSS for Radix */
 .sl-dropdown-content[data-state="open"] {
   animation: sl-fade-in 0.15s ease-out, sl-zoom-in 0.15s ease-out;

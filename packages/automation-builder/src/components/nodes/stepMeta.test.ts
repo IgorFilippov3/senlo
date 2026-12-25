@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { ADDABLE_TYPES, STEP_META } from "./stepMeta";
+import { ADDABLE_TYPES, STEP_META, stepMenu } from "./stepMeta";
 import { INSERTABLE_TYPES } from "../../store/graphOps";
 
 describe("HTTP request step card", () => {
@@ -117,5 +117,24 @@ describe("Send SMS step card", () => {
   it("can be added and inserted", () => {
     expect(ADDABLE_TYPES).toContain("send_sms");
     expect(INSERTABLE_TYPES).toContain("send_sms");
+  });
+});
+
+describe("the add menu", () => {
+  const typesIn = (types: readonly string[]) => stepMenu(types).flat().flatMap((section) => section.types);
+
+  it("has every step once, each with what it does", () => {
+    expect(typesIn(ADDABLE_TYPES).sort()).toEqual([...ADDABLE_TYPES].sort());
+    for (const type of ADDABLE_TYPES) expect(STEP_META[type].description, type).toBeTruthy();
+  });
+
+  it("offers only what fits the place, without empty sections", () => {
+    expect(typesIn(INSERTABLE_TYPES)).not.toContain("exit");
+    expect(stepMenu(["action", "delay"])).toEqual([
+      [
+        { label: "Messages", types: ["action"] },
+        { label: "Timing", types: ["delay"] },
+      ],
+    ]);
   });
 });

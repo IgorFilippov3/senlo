@@ -1,7 +1,8 @@
 import React from "react";
 import { DropdownMenu } from "@senlo/ui";
-import { STEP_META } from "./nodes/stepMeta";
+import { STEP_META, stepMenu } from "./nodes/stepMeta";
 import { useBuilderContext } from "./BuilderContext";
+import { TriggerTile } from "./TriggerList";
 
 interface AddStepMenuProps {
   types: readonly string[];
@@ -10,22 +11,24 @@ interface AddStepMenuProps {
   children: React.ReactElement;
 }
 
+/** The steps to add, in sections, each with a line on what it does. */
 export const AddStepMenu = ({ types, onSelect, children }: AddStepMenuProps) => {
   const { hiddenStepTypes = [] } = useBuilderContext();
+  const columns = stepMenu(types.filter((type) => !hiddenStepTypes.includes(type)));
   return (
-  <DropdownMenu
-    align="center"
-    side="bottom"
-    trigger={children}
-    items={types.filter((type) => !hiddenStepTypes.includes(type)).map((type) => {
-      const meta = STEP_META[type];
-      const Icon = meta.icon;
-      return {
-        label: meta.kind,
-        icon: <Icon size={14} className={meta.tone} />,
-        onClick: () => onSelect(type),
-      };
-    })}
-  />
+    <DropdownMenu
+      align="center"
+      side="bottom"
+      trigger={children}
+      columns={columns.map((sections) =>
+        sections.map((section) => ({
+          label: section.label,
+          items: section.types.map((type) => {
+            const { kind, description, icon, tone } = STEP_META[type];
+            return { label: kind, description, icon: <TriggerTile icon={icon} tone={tone} />, onClick: () => onSelect(type) };
+          }),
+        })),
+      )}
+    />
   );
 };

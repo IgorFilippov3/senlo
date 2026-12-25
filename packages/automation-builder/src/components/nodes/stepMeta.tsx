@@ -15,6 +15,8 @@ export interface StepSummary {
 export interface StepMeta {
   /** What the step is, as the card's small top line and in the add menu. */
   kind: string;
+  /** What it does, in the add menu. The trigger is not added. */
+  description?: string;
   icon: LucideIcon;
   /** Tailwind text color class for the icon. */
   tone: string;
@@ -105,6 +107,7 @@ export const STEP_META: Record<string, StepMeta> = {
   },
   action: {
     kind: "Send email",
+    description: "Send an email to the contact",
     icon: Mail,
     tone: "text-zinc-800",
     summary: (data, { triggers }) => {
@@ -119,6 +122,7 @@ export const STEP_META: Record<string, StepMeta> = {
   },
   ab_test: {
     kind: "A/B test",
+    description: "Find out which email works best",
     icon: FlaskConical,
     tone: "text-violet-600",
     summary: (data) => {
@@ -131,6 +135,7 @@ export const STEP_META: Record<string, StepMeta> = {
   },
   delay: {
     kind: "Wait",
+    description: "For some time, or until a date",
     icon: Clock,
     tone: "text-violet-600",
     summary: (data) => {
@@ -145,18 +150,21 @@ export const STEP_META: Record<string, StepMeta> = {
   },
   condition: {
     kind: "Condition",
+    description: "Go one of two ways, by rules",
     icon: Split,
     tone: "text-emerald-600",
     summary: (data, { segments }) => conditionSummary(data, segments),
   },
   wait_event: {
     kind: "Wait for event",
+    description: "Until it comes, or time runs out",
     icon: Hourglass,
     tone: "text-sky-600",
     summary: (data) => waitEventSummary(data),
   },
   update_contact: {
     kind: "Update contact",
+    description: "Set attributes, tags or the phone",
     icon: UserCog,
     tone: "text-orange-600",
     summary: (data) => {
@@ -168,6 +176,7 @@ export const STEP_META: Record<string, StepMeta> = {
   },
   http_request: {
     kind: "HTTP request",
+    description: "Call an API and use its answer",
     icon: Globe,
     tone: "text-teal-600",
     summary: (data) => {
@@ -179,24 +188,28 @@ export const STEP_META: Record<string, StepMeta> = {
   },
   send_slack: {
     kind: "Slack message",
+    description: "Alert your team in a channel",
     icon: MessageSquare,
     tone: "text-fuchsia-700",
     summary: (data) => webhookMessageSummary(data),
   },
   send_discord: {
     kind: "Discord message",
+    description: "Alert your team on your server",
     icon: MessagesSquare,
     tone: "text-indigo-600",
     summary: (data) => webhookMessageSummary(data),
   },
   send_teams: {
     kind: "Teams message",
+    description: "Alert your team in a channel",
     icon: MessageSquareText,
     tone: "text-violet-700",
     summary: (data) => webhookMessageSummary(data),
   },
   send_telegram: {
     kind: "Telegram message",
+    description: "Alert your team through a bot",
     icon: Send,
     tone: "text-sky-600",
     summary: (data) => {
@@ -213,6 +226,7 @@ export const STEP_META: Record<string, StepMeta> = {
   },
   send_sms: {
     kind: "Send SMS",
+    description: "Text the contact's phone",
     icon: Smartphone,
     tone: "text-teal-700",
     summary: (data) => {
@@ -224,11 +238,32 @@ export const STEP_META: Record<string, StepMeta> = {
   },
   exit: {
     kind: "End",
+    description: "Finish the automation here",
     icon: LogOut,
     tone: "text-gray-600",
     summary: () => ({ text: "End" }),
   },
 };
 
-/** The order steps appear in the add menus. */
+/** The steps that can be added at an open end; where each is in the menu says `STEP_MENU`. */
 export const ADDABLE_TYPES = ["action", "ab_test", "delay", "condition", "wait_event", "update_contact", "http_request", "send_slack", "send_discord", "send_teams", "send_telegram", "send_sms", "exit"] as const;
+
+/** The add menu: its columns, each of titled sections. */
+const STEP_MENU: ReadonlyArray<ReadonlyArray<{ label: string; types: readonly (typeof ADDABLE_TYPES)[number][] }>> = [
+  [
+    { label: "Messages", types: ["action", "send_sms", "ab_test"] },
+    { label: "Timing", types: ["delay", "wait_event"] },
+    { label: "Logic", types: ["condition", "exit"] },
+  ],
+  [
+    { label: "Actions", types: ["update_contact", "http_request"] },
+    { label: "Team alerts", types: ["send_slack", "send_discord", "send_teams", "send_telegram"] },
+  ],
+];
+
+/** The menu with only the `types` that can be added at this place; a section left empty is not shown. */
+export function stepMenu(types: readonly string[]): Array<Array<{ label: string; types: string[] }>> {
+  return STEP_MENU.map((column) =>
+    column.map((section) => ({ label: section.label, types: section.types.filter((type) => types.includes(type)) })).filter((s) => s.types.length > 0),
+  ).filter((column) => column.length > 0);
+}
