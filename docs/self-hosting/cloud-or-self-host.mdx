@@ -12,13 +12,14 @@ Senlo is one product in two places: [Senlo Cloud](https://senlo.io), hosted by u
 | Sending email | Senlo sends it from your verified domain | Through your own provider: Amazon SES, Postmark, Resend, SendGrid, Mailgun, SMTP and others, see [Amazon SES](/docs/providers/ses) or [SMTP](/docs/providers/smtp) |
 | Domain setup | Add your domain, paste its DNS records; Senlo checks them for you | Set up the domain with your provider |
 | Bounces, complaints, suppressions | Handled by Senlo | Reported by your provider's events into Senlo |
+| Sending limits | New senders are reviewed by hand, then have a daily cap for the first 30 days, see [pricing](https://senlo.io/pricing) | Your provider's |
 | SMS | Later, sent by Senlo | Your own Twilio account, see [SMS](/docs/concepts/sms) |
 | Price | Plans by messages a month, see [pricing](https://senlo.io/pricing) | Free; you pay your servers and your provider |
 
 ## Pick Senlo Cloud when
 
 - You want the automations running today, without a server or a sending provider to set up.
-- Nobody on the team wants to look after deliverability: DNS, bounces, suppressions and warm-up are part of the service.
+- Nobody on the team wants to look after deliverability: bounces, complaints and suppressions are part of the service.
 
 ## Self-host when
 
