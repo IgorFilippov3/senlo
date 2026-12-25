@@ -323,6 +323,12 @@ export function WorkflowEditorScreen({
     );
   }, [savedNodes, savedEdges, setNodes, setEdges]);
 
+  // A new automation: what starts it is the first thing to choose, so its panel is open. Once, not after each save.
+  const [startWith] = useState(() => savedNodes.find((n) => n.type === "trigger" && !n.data.event)?.id);
+  useEffect(() => {
+    if (startWith) setSelectedNodeId(startWith);
+  }, [startWith, setSelectedNodeId]);
+
   /**
    * Going live saves first: the server checks the stored graph, so it must be
    * the one on screen. The same rules run here first for instant feedback.

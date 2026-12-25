@@ -1,35 +1,21 @@
-import React, { useId } from "react";
-import { isReservedEvent, isSegmentEvent, isSystemEvent, isValidEventName, type ConditionGroup } from "@senlo/core";
+import React, { useEffect, useId, useRef, useState } from "react";
 import {
-  FormField,
-  Input,
-  Label,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@senlo/ui";
-import { Button } from "@senlo/ui";
+  BILLING_EVENT_INFO,
+  BILLING_EVENT_LABELS,
+  PROVIDER_NAMES,
+  isValidEventName,
+  type BillingEventType,
+  type ConditionGroup,
+  type IntegrationProvider,
+} from "@senlo/core";
+import { Button, FormField, Input, Label } from "@senlo/ui";
 import { emptyGroup, newRule } from "../conditions/rules";
+import { TRIGGER_KINDS, changeTriggerKind, triggerKindOf, type TriggerKind } from "../triggers/kinds";
 import { useBuilderContext } from "./BuilderContext";
 import { EventDescription, EventSelect } from "./EventSelect";
 import { RuleEditor } from "./RuleEditor";
 import { SegmentSelect } from "./SegmentSelect";
-
-const DEFAULT_STOPPED_DAYS = 14;
-
-/** The select's value for a custom event; not an event name (no underscore prefix is valid). */
-const CUSTOM = "__custom__";
-
-const SYSTEM_OPTIONS = [
-  { value: "contact_added", label: "Contact added" },
-  { value: "contact_updated", label: "Contact updated" },
-  { value: "tag_added", label: "Tag added" },
-  { value: "segment_entered", label: "Contact entered a segment" },
-  { value: "segment_exited", label: "Contact left a segment" },
-  { value: "event_stopped", label: "Contact stopped doing something" },
-] as const;
+import { TriggerList, TriggerTile } from "./TriggerList";
 
 interface Props {
   data: Record<string, unknown>;
@@ -37,55 +23,82 @@ interface Props {
 }
 
 /**
- * What starts the automation: one of the system events, or a custom event
- * the app sends to `POST /api/events`, picked from the workspace's events or
- * described here; or what Senlo sees by itself: a contact entered or left a
- * segment, or stopped doing something. A "Tag added" trigger can be narrowed
- * to one tag.
+ * What starts the automation, in two cards: the list of triggers, then the
+ * settings of the chosen one. "Change trigger" goes back to the list, and
+ * until another is chosen there nothing changes.
  */
 export function TriggerConfig({ data, onChange }: Props) {
+  // A custom event has no name yet right after it is chosen, and while its field is empty: the data alone would say "nothing chosen".
+  const [picked, setPicked] = useState(() => triggerKindOf(data));
+  const [changing, setChanging] = useState(false);
+  const kind = triggerKindOf(data) ?? picked;
+  const listed = changing || !kind;
+
+  // The button that was pressed is gone with its card: focus goes to the heading of the next one, but not when the panel opens.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const shown = useRef(listed);
+  useEffect(() => {
+    if (shown.current === listed) return;
+    shown.current = listed;
+    heading.current?.focus();
+  }, [listed]);
+
+  if (listed) {
+    return (
+      <TriggerList
+        headingRef={heading}
+        current={kind}
+        onCancel={kind ? () => setChanging(false) : undefined}
+        onChoose={(next) => {
+          if (next !== kind) onChange(changeTriggerKind(data, next));
+          setPicked(next);
+          setChanging(false);
+        }}
+      />
+    );
+  }
+
+  const { label, description, ...tile } = TRIGGER_KINDS[kind];
+  return (
+    <div className="space-y-4">
+      <div>
+        <div className="flex items-center gap-3">
+          <TriggerTile {...tile} />
+          <h3 ref={heading} tabIndex={-1} className="min-w-0 flex-1 text-[13px] font-semibold leading-tight text-gray-900 outline-none">
+            {label}
+          </h3>
+          <Button variant="outline" size="sm" className="shrink-0" onClick={() => setChanging(true)}>
+            Change trigger
+          </Button>
+        </div>
+        <p className="mt-2 text-xs text-gray-600">{description}.</p>
+      </div>
+
+      <KindSettings kind={kind} data={data} onChange={onChange} />
+      <TriggerFilters filters={data.filters as ConditionGroup | undefined} onChange={(filters) => onChange({ filters })} />
+      <FormField>
+        <Label>Label</Label>
+        <Input
+          value={(data.label as string) || ""}
+          onChange={(e) => onChange({ label: e.target.value })}
+          placeholder="e.g. Trial started"
+        />
+      </FormField>
+    </div>
+  );
+}
+
+/** The fields only this kind has; none for a contact added or updated. */
+function KindSettings({ kind, data, onChange }: Props & { kind: TriggerKind }) {
   const { events, segments = [], historyRetentionDays, onOpenConnect } = useBuilderContext();
   const nameId = useId();
   const event = typeof data.event === "string" ? data.event : "";
-  const mode = isSystemEvent(event) || isReservedEvent(event) ? event : CUSTOM;
-  const days = typeof data.days === "number" ? data.days : undefined;
-  const tag = typeof data.tag === "string" ? data.tag : "";
-  const filters = data.filters as ConditionGroup | undefined;
 
-  const invalid = mode === CUSTOM && event !== "" && !isValidEventName(event);
-  const known = events.find((e) => e.name === event);
-
-  const changeMode = (value: string) => {
-    onChange({
-      event: value === CUSTOM ? "" : value,
-      provider: undefined,
-      tag: value === "tag_added" ? data.tag : undefined,
-      segmentId: isSegmentEvent(value) ? data.segmentId : undefined,
-      stoppedEvent: value === "event_stopped" ? (data.stoppedEvent ?? "") : undefined,
-      days: value === "event_stopped" ? (data.days ?? DEFAULT_STOPPED_DAYS) : undefined,
-    });
-  };
-
-  return (
-    <div className="space-y-4">
-      <FormField>
-        <Label>Starts when</Label>
-        <Select value={mode} onValueChange={changeMode}>
-          <SelectTrigger>
-            <SelectValue placeholder="Choose an event" />
-          </SelectTrigger>
-          <SelectContent>
-            {SYSTEM_OPTIONS.map((o) => (
-              <SelectItem key={o.value} value={o.value}>
-                {o.label}
-              </SelectItem>
-            ))}
-            <SelectItem value={CUSTOM}>Custom event</SelectItem>
-          </SelectContent>
-        </Select>
-      </FormField>
-
-      {mode === CUSTOM && (
+  switch (kind) {
+    case "custom": {
+      const invalid = event !== "" && !isValidEventName(event);
+      const known = events.find((e) => e.name === event);
+      return (
         <FormField>
           <Label htmlFor={nameId}>Event name</Label>
           <EventSelect
@@ -109,21 +122,24 @@ export function TriggerConfig({ data, onChange }: Props) {
             </p>
           )}
         </FormField>
-      )}
-
-      {isSegmentEvent(mode) && (
+      );
+    }
+    case "segment_entered":
+    case "segment_exited":
+      return (
         <FormField>
           <Label>Segment</Label>
           <SegmentSelect segments={segments} value={data.segmentId} onChange={(segmentId) => onChange({ segmentId })} />
           <p className="text-[10px] text-gray-400 mt-1">
-            {mode === "segment_entered"
+            {kind === "segment_entered"
               ? "Starts for people who come in from now on, not for those who are in it already."
               : "Starts for people who go out from now on."}
           </p>
         </FormField>
-      )}
-
-      {mode === "event_stopped" && (
+      );
+    case "event_stopped": {
+      const days = typeof data.days === "number" ? data.days : undefined;
+      return (
         <FormField>
           <Label htmlFor={nameId}>What they stopped doing</Label>
           <EventSelect
@@ -153,13 +169,14 @@ export function TriggerConfig({ data, onChange }: Props) {
             automation went live, are left out.
           </p>
         </FormField>
-      )}
-
-      {mode === "tag_added" && (
+      );
+    }
+    case "tag_added":
+      return (
         <FormField>
           <Label>Only for tag</Label>
           <Input
-            value={tag}
+            value={typeof data.tag === "string" ? data.tag : ""}
             onChange={(e) => onChange({ tag: e.target.value || undefined })}
             placeholder="Any tag"
           />
@@ -167,31 +184,55 @@ export function TriggerConfig({ data, onChange }: Props) {
             Leave empty to start on any tag. Tags come from <code>payload.tags</code> of a <code>tag_added</code> event.
           </p>
         </FormField>
-      )}
-      <FormField>
-        <Label>Only when</Label>
-        {filters && filters.rules.length > 0 ? (
-          <RuleEditor
-            group={filters}
-            place="trigger"
-            onChange={(next) => onChange({ filters: next.rules.length > 0 ? next : undefined })}
-          />
-        ) : (
-          <div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => onChange({ filters: { ...emptyGroup(), rules: [newRule("contact")] } })}
-            >
-              Add a filter
-            </Button>
-            <p className="text-[10px] text-gray-400 mt-1">
-              Start only for some contacts or events, e.g. a contact whose plan is pro, or an order over 100.
-            </p>
-          </div>
-        )}
-      </FormField>
+      );
+    case "external":
+      return <ExternalEvent provider={data.provider as IntegrationProvider} event={event as BillingEventType} />;
+    default:
+      return null;
+  }
+}
+
+/** Which event of which service: read only, it is changed by choosing another trigger. */
+function ExternalEvent({ provider, event }: { provider: IntegrationProvider; event: BillingEventType }) {
+  const name = PROVIDER_NAMES[provider] ?? provider;
+  return (
+    <div className="rounded-lg border border-gray-200 p-3 text-xs">
+      <p className="font-semibold text-gray-900">
+        {name}: {BILLING_EVENT_LABELS[event] ?? event}
+      </p>
+      <p className="mt-1 text-gray-600">
+        {BILLING_EVENT_INFO[event]?.description} {name} sends it by itself once connected, there is no code to write.
+      </p>
     </div>
+  );
+}
+
+/** "Only when": rules on the contact and the event that narrow any trigger. */
+function TriggerFilters({ filters, onChange }: { filters?: ConditionGroup; onChange: (filters: ConditionGroup | undefined) => void }) {
+  return (
+    <FormField>
+      <Label>Only when</Label>
+      {filters && filters.rules.length > 0 ? (
+        <RuleEditor
+          group={filters}
+          place="trigger"
+          onChange={(next) => onChange(next.rules.length > 0 ? next : undefined)}
+        />
+      ) : (
+        <div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => onChange({ ...emptyGroup(), rules: [newRule("contact")] })}
+          >
+            Add a filter
+          </Button>
+          <p className="text-[10px] text-gray-400 mt-1">
+            Start only for some contacts or events, e.g. a contact whose plan is pro, or an order over 100.
+          </p>
+        </div>
+      )}
+    </FormField>
   );
 }
 

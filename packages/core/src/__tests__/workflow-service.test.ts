@@ -278,12 +278,12 @@ describe("WorkflowService", () => {
     expect(contactEvents.eventStats).not.toHaveBeenCalled();
   });
 
-  it("creates a draft with a trigger node", async () => {
+  it("creates a draft whose trigger is still to be chosen", async () => {
     const { service, workflows } = fakes();
     await expect(service.create("alice", 1, { name: " " })).rejects.toBeInstanceOf(FormValidationError);
     const w = await service.create("alice", 1, { name: " Welcome " });
     expect(w).toMatchObject({ id: 30, projectId: 1, name: "Welcome", status: "DRAFT" });
-    expect(workflows.saveGraph).toHaveBeenCalledWith(30, [expect.objectContaining({ type: "trigger", data: { event: "contact_added" } })], []);
+    expect(workflows.saveGraph).toHaveBeenCalledWith(30, [expect.objectContaining({ type: "trigger", data: { event: "" } })], []);
   });
 
   it("creates a draft that starts on a segment of the project, and on no other", async () => {

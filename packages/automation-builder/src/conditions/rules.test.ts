@@ -100,6 +100,9 @@ describe("descriptions", () => {
     expect(triggerSummary({ event: "trial_started", filters: { op: "and", rules: [rule("a"), rule("b")] } })).toEqual({
       text: "trial_started, 2 filters",
     });
+    expect(triggerSummary({ event: "" })).toEqual({ text: "Choose a trigger", incomplete: true });
+    expect(triggerSummary({ event: "payment_failed", provider: "stripe" })).toEqual({ text: "Stripe: Payment failed" });
+    expect(triggerSummary({ event: "payment_failed" })).toEqual({ text: "payment_failed" });
   });
 
   it("card line of a Wait for event step", () => {

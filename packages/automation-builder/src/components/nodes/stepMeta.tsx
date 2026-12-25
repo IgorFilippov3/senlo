@@ -1,7 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import { Clock, FlaskConical, Globe, Hourglass, LogOut, Mail, MessageSquare, MessageSquareText, MessagesSquare, Send, Smartphone, Split, UserCog, Zap } from "lucide-react";
 import type { BuilderSegment, BuilderTrigger } from "../BuilderContext";
-import { isSegmentEvent, stoppedEventOf } from "@senlo/core";
+import { BILLING_EVENT_LABELS, PROVIDER_NAMES, isSegmentEvent, stoppedEventOf, type BillingEventType, type IntegrationProvider } from "@senlo/core";
 import { countRules, describeGroup, describeUntil } from "../../conditions/rules";
 
 type Data = Record<string, any>;
@@ -45,14 +45,16 @@ const segmentNameOf =
   ({ segmentId, segmentRef }: { segmentId?: number; segmentRef?: string }) =>
     segmentRef ?? segments.find((s) => s.id === segmentId)?.name ?? (segmentId ? `segment #${segmentId}` : "a segment");
 
-/** The trigger card's line: the system event's label, the custom event's name, the segment, or what stopped. */
+/** The trigger card's line: the system event's label, the custom event's name, the service with its event, the segment, or what stopped. */
 export function triggerSummary(data: Data, segments?: BuilderSegment[]): StepSummary {
   const event = typeof data.event === "string" ? data.event : "";
-  if (event === "") return { text: "Choose an event", incomplete: true };
+  if (event === "") return { text: "Choose a trigger", incomplete: true };
   const tag = typeof data.tag === "string" && data.tag.trim() !== "" ? data.tag.trim() : null;
   if (event === "event_stopped" && !stoppedEventOf(data)) return { text: "Choose what stops", incomplete: true };
   if (isSegmentEvent(event) && !data.segmentId && !data.segmentRef) return { text: "Choose a segment", incomplete: true };
-  const base = isSegmentEvent(event)
+  const base = data.provider
+    ? `${PROVIDER_NAMES[data.provider as IntegrationProvider] ?? data.provider}: ${BILLING_EVENT_LABELS[event as BillingEventType] ?? event}`
+    : isSegmentEvent(event)
     ? `${event === "segment_entered" ? "Entered" : "Left"} ${segmentNameOf(segments)(data)}`
     : event === "event_stopped"
       ? `No ${data.stoppedEvent} for ${data.days} ${data.days === 1 ? "day" : "days"}`

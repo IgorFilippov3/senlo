@@ -114,7 +114,7 @@ export const FromTemplateSchema = z.object({
 
 export const CreateWorkflowSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(255),
-  /** Starts when a contact enters this segment, in place of `contact_added`. */
+  /** Starts when a contact enters this segment; without it the trigger is still to be chosen. */
   segmentId: z.number().int().positive().optional(),
 });
 
@@ -123,7 +123,7 @@ export function defaultTriggerNode(segmentId?: number): Omit<WorkflowNode, "work
   return {
     id: `trigger-${Date.now()}`,
     type: "trigger",
-    data: segmentId === undefined ? { event: "contact_added" } : { event: "segment_entered", segmentId },
+    data: segmentId === undefined ? { event: "" } : { event: "segment_entered", segmentId },
   };
 }
 

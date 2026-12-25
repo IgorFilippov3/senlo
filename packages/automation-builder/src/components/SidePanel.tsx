@@ -48,21 +48,7 @@ export const SidePanel = ({ triggers = [], onDelete }: Props) => {
   const renderConfig = () => {
     switch (node.type) {
       case "trigger":
-        return (
-          <div className="space-y-4">
-            <TriggerConfig data={node.data} onChange={(data) => updateNodeData(node.id, data)} />
-            <FormField>
-              <Label>Label</Label>
-              <Input
-                value={(node.data.label as string) || ""}
-                onChange={(e) =>
-                  updateNodeData(node.id, { label: e.target.value })
-                }
-                placeholder="e.g. Trial started"
-              />
-            </FormField>
-          </div>
-        );
+        return <TriggerConfig key={node.id} data={node.data} onChange={(data) => updateNodeData(node.id, data)} />;
       case "action":
         return (
           <div className="space-y-4">
