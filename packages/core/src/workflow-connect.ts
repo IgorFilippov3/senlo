@@ -8,7 +8,7 @@
  * reads the event log.
  */
 
-import type { EventFieldType, WorkflowGraphSnapshot, WorkflowSettings } from "./domain";
+import type { EventFieldType, IntegrationProvider, WorkflowGraphSnapshot, WorkflowSettings } from "./domain";
 import { isReservedEvent, isSystemEvent } from "./workflow-events";
 import { automationEventNames } from "./workflow-warnings";
 
@@ -20,6 +20,8 @@ export interface AutomationEventUse {
   /** One of Senlo's own events (`contact_added`, ...). */
   system: boolean;
   roles: AutomationEventRole[];
+  /** The one service whose event starts the automation: the user's app cannot send it instead. */
+  provider?: IntegrationProvider;
 }
 
 /** An event of the automation with what the workspace's log (within its retention) knows about it. */
@@ -43,7 +45,13 @@ export function automationEvents(graph: WorkflowGraphSnapshot, settings: Workflo
   for (const n of graph.nodes) if (n.type === "wait_event") add(nameOf(n.data?.event), "wait");
   add(nameOf(settings.goal?.event), "goal");
   for (const name of automationEventNames(graph, settings)) if (!uses.has(name)) add(name, "history");
-  return [...uses].map(([name, roles]) => ({ name, system: isSystemEvent(name), roles: [...roles] }));
+  const provider = nameOf(start?.provider) as IntegrationProvider | null;
+  return [...uses].map(([name, roles]) => ({
+    name,
+    system: isSystemEvent(name),
+    roles: [...roles],
+    ...(provider && roles.has("trigger") ? { provider } : {}),
+  }));
 }
 
 /** What an example event is written from. `types`: the fields' described types; one without a type is guessed from its name. */

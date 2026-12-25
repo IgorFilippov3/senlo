@@ -8,7 +8,7 @@
  * that what a trigger's data means here is tested on its own (`kinds.test.ts`).
  */
 
-import { isConditionGroup, isSegmentEvent, type ConditionGroup } from "@senlo/core";
+import { BILLING_EVENT_INFO, isConditionGroup, isSegmentEvent, type BillingEventType, type ConditionGroup, type IntegrationProvider } from "@senlo/core";
 import type { LucideIcon } from "lucide-react";
 import { Blocks, Hourglass, Tag, UserMinus, UserPen, UserPlus, Users, Zap } from "lucide-react";
 
@@ -45,7 +45,7 @@ export const TRIGGER_KINDS: Readonly<Record<TriggerKind, TriggerKindInfo>> = {
   external: { label: "External app", description: "When something happens in Stripe or Paddle", icon: Blocks, tone: "text-indigo-600" },
 };
 
-/** The list, in order. `external` is not chosen from it yet: a starter automation has it. */
+/** The list, in order. */
 export const OFFERED_TRIGGER_KINDS: readonly TriggerKind[] = [
   "contact_added",
   "contact_updated",
@@ -54,6 +54,7 @@ export const OFFERED_TRIGGER_KINDS: readonly TriggerKind[] = [
   "segment_exited",
   "event_stopped",
   "custom",
+  "external",
 ];
 
 const DEFAULT_STOPPED_DAYS = 14;
@@ -80,12 +81,33 @@ export function changeTriggerKind(data: Data, kind: TriggerKind): Data {
     segmentId: isSegmentEvent(kind) ? data.segmentId : undefined,
     stoppedEvent: stopped ? "" : undefined,
     days: stopped ? DEFAULT_STOPPED_DAYS : undefined,
-    filters: readsOnlyContact(data.filters) ? data.filters : undefined,
+    filters: readsOnly(data.filters) ? data.filters : undefined,
   };
 }
 
-/** The payload is another one with another event, so a rule about it would let nobody in. */
-function readsOnlyContact(filters: unknown): boolean {
+/**
+ * What to change in the data to start on an app's event. From another event
+ * of an app, filters on the fields both carry (the amount, the plan) stay.
+ */
+export function chooseAppEvent(data: Data, provider: IntegrationProvider, event: BillingEventType): Data {
+  const fields = BILLING_EVENT_INFO[event].fields.map((f) => f.name);
+  return {
+    ...changeTriggerKind(data, "external"),
+    provider,
+    event,
+    filters: readsOnly(data.filters, triggerKindOf(data) === "external" ? fields : []) ? data.filters : undefined,
+  };
+}
+
+/**
+ * Whether the rules read the contact, and of the event only `eventFields`.
+ * Another event has another payload: a rule about a field it does not carry
+ * would let nobody in.
+ */
+function readsOnly(filters: unknown, eventFields: readonly string[] = []): boolean {
   const group = filters as ConditionGroup | undefined;
-  return !!group && Array.isArray(group.rules) && group.rules.every((r) => (isConditionGroup(r) ? readsOnlyContact(r) : r.source === "contact"));
+  if (!group || !Array.isArray(group.rules)) return false;
+  return group.rules.every((r) =>
+    isConditionGroup(r) ? readsOnly(r, eventFields) : r.source === "contact" || (r.source === "event" && eventFields.includes(r.path)),
+  );
 }

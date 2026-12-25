@@ -17,16 +17,26 @@ export interface ConnectServiceDialogProps {
   /** A key is stored already: this one replaces it. */
   isReconnect: boolean;
   onClose: () => void;
+  /** After the key was accepted, once the dialog is closed. */
+  onConnected?: () => void;
 }
 
 /** Takes an API key of the service; Senlo checks it and creates the webhook there by itself. */
-export function ConnectServiceDialog({ service, projectId, isReconnect, onClose }: ConnectServiceDialogProps) {
+export function ConnectServiceDialog({ service, projectId, isReconnect, onClose, onConnected }: ConnectServiceDialogProps) {
   const connect = useConnectIntegration(projectId, service.provider);
 
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const { apiKey = "" } = readForm(e.currentTarget);
-    connect.mutate({ apiKey }, { onSuccess: onClose });
+    connect.mutate(
+      { apiKey },
+      {
+        onSuccess: () => {
+          onClose();
+          onConnected?.();
+        },
+      },
+    );
   };
 
   return (

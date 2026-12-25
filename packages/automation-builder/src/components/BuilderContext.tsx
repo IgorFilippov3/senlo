@@ -1,5 +1,5 @@
 import React, { createContext, useContext } from "react";
-import type { EventField, WorkflowNodeStats } from "@senlo/core";
+import type { EventField, IntegrationProvider, WorkflowNodeStats } from "@senlo/core";
 import type { BuilderEvent } from "../events/options";
 import { useAutomationStore } from "../store/automationStore";
 
@@ -56,6 +56,10 @@ interface BuilderContextValue {
   onCreateEmail?: (request: { name?: string; onCreated: (email: BuilderTrigger) => void }) => void;
   /** Asks the host to describe a new event (its form, then `onCreated` with the name); without it event fields offer only those there are. */
   onCreateEvent?: (request: { name?: string; onCreated: (name: string) => void }) => void;
+  /** The connected services, whose events an automation can start on; undefined while unknown: "External app" is not offered then. */
+  connectedApps?: readonly IntegrationProvider[];
+  /** Asks the host to connect a service (its form, then `onConnected`). */
+  onConnectApp?: (app: IntegrationProvider, onConnected?: () => void) => void;
 }
 
 const BuilderContext = createContext<BuilderContextValue>({

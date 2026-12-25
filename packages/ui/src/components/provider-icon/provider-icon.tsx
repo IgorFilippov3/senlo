@@ -17,6 +17,8 @@ const MONOGRAMS: Record<string, string> = {
   MAILTRAP: "MT",
   TENEO: "TN",
   TWILIO: "TW",
+  STRIPE: "ST",
+  PADDLE: "PD",
   // Senlo sending, the host's own (Senlo Cloud).
   SENLO: "S",
 };
@@ -53,7 +55,7 @@ export interface ProviderIconProps {
 }
 
 /**
- * An email provider's icon: its own mark if one is registered, a monogram
+ * The icon of an email provider or of a connected service (Stripe): its own mark if one is registered, a monogram
  * otherwise, a server glyph for plain SMTP. Decorative: always next to the
  * provider's name, so it is hidden from screen readers. No hooks, so it
  * renders in server components too (a host's marketing pages).

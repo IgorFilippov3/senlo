@@ -13,7 +13,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import "../styles.css";
-import type { WorkflowNodeStats } from "@senlo/core";
+import type { IntegrationProvider, WorkflowNodeStats } from "@senlo/core";
 import { Button, Dialog } from "@senlo/ui";
 import { useAutomationStore } from "../store/automationStore";
 import { EDGE_TYPE, PLACEHOLDER_TYPE, layoutWorkflow } from "../layout/layoutWorkflow";
@@ -52,6 +52,10 @@ interface Props {
   onCreateEmail?: (request: { name?: string; onCreated: (email: BuilderTrigger) => void }) => void;
   /** Asks the host to describe a new event (its form, then `onCreated` with the name); without it event fields offer only those there are. */
   onCreateEvent?: (request: { name?: string; onCreated: (name: string) => void }) => void;
+  /** The connected services, whose events an automation can start on; undefined while unknown: "External app" is not offered then. */
+  connectedApps?: readonly IntegrationProvider[];
+  /** Asks the host to connect a service (its form, then `onConnected`). */
+  onConnectApp?: (app: IntegrationProvider, onConnected?: () => void) => void;
 }
 
 const NO_FIELDS: BuilderFieldSuggestions = { contact: [], event: [] };
@@ -75,6 +79,8 @@ export const AutomationCanvas = ({
   renderEmail,
   onCreateEmail,
   onCreateEvent,
+  connectedApps,
+  onConnectApp,
 }: Props) => {
   const { nodes, edges, nodeStats, selectedNodeId, setSelectedNodeId, setNodeStats, validationError, setValidationError } =
     useAutomationStore();
@@ -163,7 +169,7 @@ export const AutomationCanvas = ({
   const closeError = () => setValidationError(null);
 
   return (
-    <BuilderProvider value={{ triggers, events, segments, fieldSuggestions, historyRetentionDays, abWinners, hiddenStepTypes, onOpenConnect, renderEmail, onCreateEmail, onCreateEvent }}>
+    <BuilderProvider value={{ triggers, events, segments, fieldSuggestions, historyRetentionDays, abWinners, hiddenStepTypes, onOpenConnect, renderEmail, onCreateEmail, onCreateEvent, connectedApps, onConnectApp }}>
       <div className="flex h-full w-full overflow-hidden bg-zinc-50" onKeyDown={onKeyDown}>
         <div ref={containerRef} className="relative flex-1">
           {/* Mounted once the opening viewport is known: never drawn in the wrong place first. */}

@@ -6,7 +6,7 @@
 
 import React, { useState } from "react";
 import type { PublicIntegration } from "@senlo/core";
-import { Badge, Button, Card, PageHeader } from "@senlo/ui";
+import { Badge, Button, Card, PageHeader, ProviderIcon } from "@senlo/ui";
 import { useDisconnectIntegration, useImportCustomers, useIntegrations } from "../data/integrations";
 import { useLifecyclePlan } from "../data/lifecycle-plan";
 import { useSenloNavigation } from "../layout/navigation-context";
@@ -102,6 +102,7 @@ function ServiceCard({ service, projectId, integration }: ServiceProps<PublicInt
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="max-w-2xl space-y-1">
           <div className="flex flex-wrap items-center gap-2">
+            <ProviderIcon type={provider} size={28} className="mr-1" />
             <h2 className="text-lg font-semibold text-zinc-900">{name}</h2>
             {integration && <StatusBadge integration={integration} />}
             {integration?.testMode && <Badge variant="outline">{service.testBadge}</Badge>}

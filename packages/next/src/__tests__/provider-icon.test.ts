@@ -5,6 +5,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { INTEGRATION_PROVIDERS } from "@senlo/core";
 import { EMAIL_PROVIDER_OPTIONS } from "@senlo/features";
 import { ProviderIcon, hasProviderLogo, providerMonogram } from "@senlo/ui";
 
@@ -36,12 +37,19 @@ describe("ProviderIcon", () => {
   });
 
   it("the mono mark is drawn in currentColor, with no brand colour in it", () => {
-    for (const type of ["RESEND", "MAILGUN", "POSTMARK", "CLOUDFLARE", "MAILTRAP", "SES", "TWILIO"]) {
+    for (const type of ["RESEND", "MAILGUN", "POSTMARK", "CLOUDFLARE", "MAILTRAP", "SES", "TWILIO", "STRIPE", "PADDLE"]) {
       expect(hasProviderLogo(type, "mono")).toBe(true);
       const html = render({ type, variant: "mono" });
       expect(html).toContain('data-variant="mono"');
       expect(html).toContain("currentColor");
       expect(html).not.toMatch(/fill="#/);
+    }
+  });
+
+  it("every service that can be connected has its own mark", () => {
+    for (const provider of INTEGRATION_PROVIDERS) {
+      expect(hasProviderLogo(provider), provider).toBe(true);
+      expect(render({ type: provider })).toContain("<rect");
     }
   });
 

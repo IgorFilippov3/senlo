@@ -24,6 +24,20 @@ describe("automationEvents", () => {
   });
 });
 
+describe("an external app's trigger", () => {
+  it("is marked with the app, the automation's other events are not", () => {
+    const nodes = [
+      { id: "t", type: "trigger", data: { event: "payment_failed", provider: "stripe" } },
+      { id: "w", type: "wait_event", data: { event: "card_updated" } },
+    ];
+    expect(automationEvents(graph(nodes), { goal: { event: "payment_succeeded" } })).toEqual([
+      { name: "payment_failed", system: false, roles: ["trigger"], provider: "stripe" },
+      { name: "card_updated", system: false, roles: ["wait"] },
+      { name: "payment_succeeded", system: false, roles: ["goal"] },
+    ]);
+  });
+});
+
 describe("automationEventFields", () => {
   it("names the fields the trigger's filters and the emails read", () => {
     const emails = new Map<string, AutomationEmail>([

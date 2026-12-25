@@ -5,8 +5,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import type { Workflow, WorkflowEdge, WorkflowNode, WorkflowReportPeriod, WorkflowSettings } from "@senlo/core";
-import { MESSAGE_STEP_CHANNELS, automationEvents, billingProvidersOf, billingSample, isSegmentEvent, validateWorkflowGraph } from "@senlo/core";
+import type { IntegrationProvider, Workflow, WorkflowEdge, WorkflowNode, WorkflowReportPeriod, WorkflowSettings } from "@senlo/core";
+import { MESSAGE_STEP_CHANNELS, automationEvents, billingSample, isSegmentEvent, validateWorkflowGraph } from "@senlo/core";
 import { AutomationBuilder, WorkflowSettingsForm, abTestToEmail, useAutomationStore, type BuilderEvent } from "@senlo/automation-builder";
 import { Button, Dialog } from "@senlo/ui";
 import { WorkflowEditorShell } from "../automations/WorkflowEditorShell";
@@ -15,7 +15,9 @@ import { MessagesTab, OverviewTab, RunsTab, SentTab } from "../automations/Workf
 import { AbTestsTab } from "../automations/AbTestsTab";
 import { ConnectTab, WentLiveDialog, isWaitingForFirstEvent, type ServiceOfEvent } from "../automations/ConnectTab";
 import { ConnectServiceButtons } from "../integrations/ConnectServiceButtons";
-import { eventServices } from "../integrations/billingConnection";
+import { ConnectServiceDialog } from "../integrations/ConnectServiceDialog";
+import { connectedProviders, eventServices } from "../integrations/billingConnection";
+import { INTEGRATION_SERVICES } from "../integrations/services";
 import { useIntegrations } from "../data/integrations";
 import { NewEmailDialog } from "../automations/NewEmailDialog";
 import { StepEmail } from "../automations/StepEmail";
@@ -223,11 +225,12 @@ export function WorkflowEditorScreen({
   useEffect(() => setWaiting(nowWaiting), [nowWaiting]);
   const { data: apiKeys } = useApiKeys(tab === "connect" ? workflow.projectId : 0);
   const [wentLive, setWentLive] = useState(false);
-  // Asked only for an automation that Stripe or Paddle could start or end.
-  const usesBilling = (connect.data ?? []).some((e) => billingProvidersOf(e.name).length > 0);
-  const { data: integrations } = useIntegrations(usesBilling ? workflow.projectId : 0);
-  const serviceOf: ServiceOfEvent = (eventName) => {
-    const services = eventServices(eventName, integrations);
+  const { data: integrations } = useIntegrations(workflow.projectId);
+  /** The service the trigger panel asked to connect, and what to do there once it is. */
+  const [newApp, setNewApp] = useState<{ provider: IntegrationProvider; onConnected?: () => void } | null>(null);
+  const newService = INTEGRATION_SERVICES.find((s) => s.provider === newApp?.provider);
+  const serviceOf: ServiceOfEvent = ({ name, provider }) => {
+    const services = eventServices(name, integrations, provider);
     return services && { ...services, connect: <ConnectServiceButtons projectId={workflow.projectId} services={services.available} /> };
   };
   /** The step that asked for a new email: its name to start with, and what to tell it. */
@@ -383,8 +386,8 @@ export function WorkflowEditorScreen({
   };
 
   // Compared by what each event is for, so a new step with the same event is no change.
-  const eventsKey = (events: readonly { name: string; roles: readonly string[] }[]) =>
-    events.map((e) => `${e.name}:${[...e.roles].sort().join()}`).sort().join("|");
+  const eventsKey = (events: readonly { name: string; roles: readonly string[]; provider?: string }[]) =>
+    events.map((e) => `${e.name}:${e.provider ?? ""}:${[...e.roles].sort().join()}`).sort().join("|");
   const onCanvas = automationEvents({ nodes: nodes as never, edges: edges as never }, settings);
   const hasUnsavedEvents = !!connect.data && nodes.length > 0 && eventsKey(onCanvas) !== eventsKey(connect.data);
 
@@ -485,6 +488,8 @@ export function WorkflowEditorScreen({
           onOpenConnect={() => setTab("connect")}
           onCreateEmail={setNewEmail}
           onCreateEvent={setNewEvent}
+          connectedApps={connectedProviders(integrations)}
+          onConnectApp={(provider, onConnected) => setNewApp({ provider, onConnected })}
           renderEmail={(triggerId, subject) => {
             const trigger = triggers.find((t) => t.id === triggerId);
             // Keyed: the open preview belongs to one email, not to the panel.
@@ -606,6 +611,16 @@ export function WorkflowEditorScreen({
             newEvent.onCreated(event.name);
             setNewEvent(null);
           }}
+        />
+      )}
+      {newApp && newService && (
+        <ConnectServiceDialog
+          service={newService}
+          projectId={workflow.projectId}
+          // One with a key that cannot be read any more gets a new key.
+          isReconnect={!!integrations?.some((i) => i.provider === newApp.provider)}
+          onClose={() => setNewApp(null)}
+          onConnected={newApp.onConnected}
         />
       )}
       <WentLiveDialog

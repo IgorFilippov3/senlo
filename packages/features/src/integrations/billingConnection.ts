@@ -19,9 +19,22 @@ export interface EventServices {
 
 const servicesOf = (providers: readonly IntegrationProvider[]) => INTEGRATION_SERVICES.filter((s) => providers.includes(s.provider));
 
-/** Null for an event no service sends, and while it is not known which are connected. */
-export function eventServices(eventName: string, integrations: readonly PublicIntegration[] | undefined): EventServices | null {
-  const available = servicesOf(billingProvidersOf(eventName));
+/** The connected services; undefined while it is not known. */
+export function connectedProviders(integrations: readonly PublicIntegration[] | undefined): IntegrationProvider[] | undefined {
+  return integrations?.filter(isConnected).map((i) => i.provider);
+}
+
+/**
+ * Null for an event no service sends, and while it is not known which are
+ * connected. With `provider`, only that service counts: a trigger of Paddle
+ * is not started by Stripe.
+ */
+export function eventServices(
+  eventName: string,
+  integrations: readonly PublicIntegration[] | undefined,
+  provider?: IntegrationProvider,
+): EventServices | null {
+  const available = servicesOf(billingProvidersOf(eventName).filter((p) => !provider || p === provider));
   if (available.length === 0 || !integrations) return null;
   const connected = available.find((s) => integrations.some((i) => i.provider === s.provider && isConnected(i)));
   return { connected: connected ?? null, available };

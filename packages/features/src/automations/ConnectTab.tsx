@@ -59,7 +59,7 @@ function ConnectCode({
       views={[
         { id: "curl", label: "curl", code: eventSnippet("curl", endpoint, event) },
         { id: "node", label: "Node", code: eventSnippet("node", endpoint, event) },
-        { id: "prompt", label: "Prompt for an AI agent", code: connectPrompt(automationName, endpoint, events) },
+        { id: "prompt", label: "Prompt for an AI agent", code: connectPrompt(automationName, endpoint, events.filter((e) => !e.provider)) },
       ]}
     />
   );
@@ -69,7 +69,7 @@ function ConnectCode({
 export interface EventServiceView extends EventServices {
   connect: React.ReactNode;
 }
-export type ServiceOfEvent = (eventName: string) => EventServiceView | null;
+export type ServiceOfEvent = (event: Pick<AutomationEventInfo, "name" | "provider">) => EventServiceView | null;
 const noService: ServiceOfEvent = () => null;
 
 export interface ConnectTabProps {
@@ -126,7 +126,7 @@ export function ConnectTab({
     );
   }
 
-  const service = serviceOf(event.name);
+  const service = serviceOf(event);
   const trigger = triggerEventOf(events);
 
   const seen = (e: AutomationEventInfo) => {
@@ -140,7 +140,7 @@ export function ConnectTab({
       <ConnectStatus
         status={status}
         trigger={trigger}
-        service={trigger ? serviceOf(trigger.name) : null}
+        service={trigger ? serviceOf(trigger) : null}
         waiting={isWaitingForFirstEvent(status, events, runsStarted)}
         runsStarted={runsStarted}
         onOpenRuns={onOpenRuns}
@@ -176,6 +176,9 @@ export function ConnectTab({
               <p className="text-sm font-semibold text-zinc-900">{service.connected.name} sends this event by itself</p>
               <p className="text-sm text-zinc-600">It is connected, so there is nothing to add to your app.</p>
             </div>
+          ) : event.provider ? (
+            // Only the service itself starts it: code would do nothing.
+            service && <ConnectFirst service={service} only />
           ) : (
             <>
               {service && <ConnectFirst service={service} />}
@@ -202,15 +205,15 @@ export function ConnectTab({
   );
 }
 
-/** The way without code, above the code. */
-function ConnectFirst({ service }: { service: EventServiceView }) {
+/** The way without code, above the code; `only`: there is no other way. */
+function ConnectFirst({ service, only = false }: { service: EventServiceView; only?: boolean }) {
   return (
     <div className="space-y-4">
       <div className="space-y-3 rounded-lg border border-zinc-200 bg-zinc-50 p-4">
-        <p className="text-sm text-zinc-700">Connect {serviceNames(service.available)}, and this event comes by itself, without code.</p>
+        <p className="text-sm text-zinc-700">Connect {serviceNames(service.available)}, and this event comes by itself, without code.{only && " Nothing else starts this automation."}</p>
         {service.connect}
       </div>
-      <p className="text-sm font-semibold text-zinc-900">Or send it from your own app</p>
+      {!only && <p className="text-sm font-semibold text-zinc-900">Or send it from your own app</p>}
     </div>
   );
 }
@@ -323,7 +326,7 @@ export function WentLiveDialog({
 }) {
   const trigger = triggerEventOf(events);
   if (!isOpen || !events || !trigger) return null;
-  const service = serviceOf(trigger.name);
+  const service = serviceOf(trigger);
   if (service?.connected) {
     return (
       <Dialog
@@ -362,10 +365,12 @@ export function WentLiveDialog({
         </>
       }
     >
-      {service && <ConnectFirst service={service} />}
-      <div className={service ? "mt-3" : ""}>
-        <ConnectCode automationName={automationName} endpoint={endpoint} event={trigger} events={events} />
-      </div>
+      {service && <ConnectFirst service={service} only={!!trigger.provider} />}
+      {!trigger.provider && (
+        <div className={service ? "mt-3" : ""}>
+          <ConnectCode automationName={automationName} endpoint={endpoint} event={trigger} events={events} />
+        </div>
+      )}
       {others > 0 && (
         <p className="mt-3 text-xs text-zinc-500">
           {others} more {others === 1 ? "event is" : "events are"} in the Connect tab.

@@ -1,8 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import {
-  BILLING_EVENT_INFO,
-  BILLING_EVENT_LABELS,
-  PROVIDER_NAMES,
   isValidEventName,
   type BillingEventType,
   type ConditionGroup,
@@ -10,9 +7,11 @@ import {
 } from "@senlo/core";
 import { Button, FormField, Input, Label } from "@senlo/ui";
 import { emptyGroup, newRule } from "../conditions/rules";
-import { TRIGGER_KINDS, changeTriggerKind, triggerKindOf, type TriggerKind } from "../triggers/kinds";
+import { firstExternalStep, type ExternalStep } from "../triggers/apps";
+import { TRIGGER_KINDS, chooseAppEvent, changeTriggerKind, triggerKindOf, type TriggerKind } from "../triggers/kinds";
 import { useBuilderContext } from "./BuilderContext";
 import { EventDescription, EventSelect } from "./EventSelect";
+import { ExternalAppSteps, ExternalEvent } from "./ExternalAppSteps";
 import { RuleEditor } from "./RuleEditor";
 import { SegmentSelect } from "./SegmentSelect";
 import { TriggerList, TriggerTile } from "./TriggerList";
@@ -24,39 +23,67 @@ interface Props {
 
 /**
  * What starts the automation, in two cards: the list of triggers, then the
- * settings of the chosen one. "Change trigger" goes back to the list, and
- * until another is chosen there nothing changes.
+ * settings of the chosen one. An external app has two more in between: the
+ * app and its event. "Change trigger" goes back to the list, and until
+ * another trigger is chosen nothing changes.
  */
 export function TriggerConfig({ data, onChange }: Props) {
   // A custom event has no name yet right after it is chosen, and while its field is empty: the data alone would say "nothing chosen".
   const [picked, setPicked] = useState(() => triggerKindOf(data));
-  const [changing, setChanging] = useState(false);
+  /** Where in the choosing the user is; null: not changing anything. */
+  const [choosing, setChoosing] = useState<{ at: "list" } | ExternalStep | null>(null);
+  const { connectedApps = [] } = useBuilderContext();
   const kind = triggerKindOf(data) ?? picked;
-  const listed = changing || !kind;
+  const step = choosing ?? (kind ? null : ({ at: "list" } as const));
+  const card = step?.at ?? "settings";
 
   // The button that was pressed is gone with its card: focus goes to the heading of the next one, but not when the panel opens.
   const heading = useRef<HTMLHeadingElement>(null);
-  const shown = useRef(listed);
+  const shown = useRef<string>(card);
   useEffect(() => {
-    if (shown.current === listed) return;
-    shown.current = listed;
+    if (shown.current === card) return;
+    shown.current = card;
     heading.current?.focus();
-  }, [listed]);
+  }, [card]);
 
-  if (listed) {
+  const cancel = kind ? () => setChoosing(null) : undefined;
+
+  if (step?.at === "list") {
     return (
       <TriggerList
         headingRef={heading}
         current={kind}
-        onCancel={kind ? () => setChanging(false) : undefined}
+        onCancel={cancel}
         onChoose={(next) => {
+          // Nothing is set yet: the app and its event are still to be chosen.
+          if (next === "external") return setChoosing(firstExternalStep(connectedApps));
           if (next !== kind) onChange(changeTriggerKind(data, next));
           setPicked(next);
-          setChanging(false);
+          setChoosing(null);
         }}
       />
     );
   }
+
+  if (step) {
+    return (
+      <ExternalAppSteps
+        headingRef={heading}
+        step={step}
+        onStep={setChoosing}
+        current={kind === "external" ? { provider: data.provider as IntegrationProvider, event: String(data.event) } : null}
+        onChoose={(provider, event) => {
+          onChange(chooseAppEvent(data, provider, event));
+          setPicked("external");
+          setChoosing(null);
+        }}
+        onBack={() => setChoosing({ at: "list" })}
+        onCancel={cancel}
+      />
+    );
+  }
+  // Without a kind the step is the list.
+  if (!kind) return null;
 
   const { label, description, ...tile } = TRIGGER_KINDS[kind];
   return (
@@ -67,14 +94,22 @@ export function TriggerConfig({ data, onChange }: Props) {
           <h3 ref={heading} tabIndex={-1} className="min-w-0 flex-1 text-[13px] font-semibold leading-tight text-gray-900 outline-none">
             {label}
           </h3>
-          <Button variant="outline" size="sm" className="shrink-0" onClick={() => setChanging(true)}>
+          <Button variant="outline" size="sm" className="shrink-0" onClick={() => setChoosing({ at: "list" })}>
             Change trigger
           </Button>
         </div>
         <p className="mt-2 text-xs text-gray-600">{description}.</p>
       </div>
 
-      <KindSettings kind={kind} data={data} onChange={onChange} />
+      {kind === "external" ? (
+        <ExternalEvent
+          provider={data.provider as IntegrationProvider}
+          event={data.event as BillingEventType}
+          onChange={() => setChoosing({ at: "events", app: data.provider as IntegrationProvider, chosen: false })}
+        />
+      ) : (
+        <KindSettings kind={kind} data={data} onChange={onChange} />
+      )}
       <TriggerFilters filters={data.filters as ConditionGroup | undefined} onChange={(filters) => onChange({ filters })} />
       <FormField>
         <Label>Label</Label>
@@ -185,26 +220,9 @@ function KindSettings({ kind, data, onChange }: Props & { kind: TriggerKind }) {
           </p>
         </FormField>
       );
-    case "external":
-      return <ExternalEvent provider={data.provider as IntegrationProvider} event={event as BillingEventType} />;
     default:
       return null;
   }
-}
-
-/** Which event of which service: read only, it is changed by choosing another trigger. */
-function ExternalEvent({ provider, event }: { provider: IntegrationProvider; event: BillingEventType }) {
-  const name = PROVIDER_NAMES[provider] ?? provider;
-  return (
-    <div className="rounded-lg border border-gray-200 p-3 text-xs">
-      <p className="font-semibold text-gray-900">
-        {name}: {BILLING_EVENT_LABELS[event] ?? event}
-      </p>
-      <p className="mt-1 text-gray-600">
-        {BILLING_EVENT_INFO[event]?.description} {name} sends it by itself once connected, there is no code to write.
-      </p>
-    </div>
-  );
 }
 
 /** "Only when": rules on the contact and the event that narrow any trigger. */
