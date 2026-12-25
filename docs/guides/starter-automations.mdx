@@ -7,8 +7,8 @@ description: Six ready-made automations for a subscription product, with their e
 Where:   Workspace → Automations → Starter automations
 Needs:   Stripe or Paddle connected, and a sender for real email
 Asks:    your product's name, a link to your app, a page to change the card,
-         one event of your app for Inactive customers, and Stripe or Paddle
-         unless exactly one of them is connected
+         one event of your app for Inactive customers, and where your
+         customers pay, unless exactly one of Stripe and Paddle is connected
 Gives:   drafts; nothing is sent until you go live with one
 ```
 
@@ -27,13 +27,15 @@ A subscription product needs the same few emails first: a welcome to the trial, 
 
 All but Inactive customers run on events that both [Stripe](../integrations/stripe.mdx) and [Paddle](../integrations/paddle.mdx) send, so your app needs no code. Each automation you add starts on one of the two: the service your customers pay through.
 
-If you bill another way, add them with either service, open each draft and change its trigger to **Custom event** with the name from the table. Then send that event from your app with [`POST /api/events`](../api/events.mdx).
+If you bill another way, choose **My own payment app** when adding them. They then start on a custom event with the name from the table, which your app sends with [`POST /api/events`](../api/events.mdx). The code is in each automation's **Connect** tab.
+
+The dialog does not ask when exactly one of the two services is connected. If your own app sends the events all the same, open the draft and change its trigger to **Custom event** with that name.
 
 ## Add them
 
 1. Open **Automations**. They are ticked: untick what you do not need. Open one to see why it is worth having, and click an email to read it. **Inactive customers** is ticked once your app sends events of its own.
 2. If neither service is connected, click **Connect Stripe** or **Connect Paddle** in the same block. You can also do it later.
-3. Click **Add 6 drafts** and fill in your product's name and links. They go into the emails; the name is also the sender's name. For Inactive customers, choose the event that shows someone uses your product. With both services connected, or neither, choose also where your customers pay.
+3. Click **Add 6 drafts** and fill in your product's name and links. They go into the emails; the name is also the sender's name. For Inactive customers, choose the event that shows someone uses your product. With both services connected, or neither, choose also where your customers pay: Stripe, Paddle or your own payment app.
 
 Each automation is now an ordinary draft in the list, and its emails are ordinary [templates](../concepts/templates.mdx). Change the steps, the delays and the texts as in any other.
 

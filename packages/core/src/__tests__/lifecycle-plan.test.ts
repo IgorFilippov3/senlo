@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BILLING_EVENT_INFO, triggerProviderProblem, type BillingEventType } from "../billing-events";
 import { emailDesignDocumentSchema } from "../emailDesign";
-import { LIFECYCLE_PLAN, LIFECYCLE_PLAN_ITEM_IDS, findLifecyclePlanItem, lifecyclePlanEmails, lifecyclePlanWorkflow, startsOnBilling } from "../lifecycle-plan";
+import { LIFECYCLE_PLAN, LIFECYCLE_PLAN_ITEM_IDS, findLifecyclePlanItem, lifecyclePlanEmails, lifecyclePlanWorkflow, startsOnBilling, OWN_PAYMENTS } from "../lifecycle-plan";
 import { htmlToPlainText } from "../renderer/htmlToText";
 import { renderEmailDesign } from "../renderer/renderEmailDesign";
 import { INTEGRATION_ADAPTERS } from "../services/integrations/adapters";
@@ -163,6 +163,13 @@ describe("the service customers pay through", () => {
         expect(triggerProviderProblem(data), item.id).toBeNull();
       }
     }
+  });
+
+  it("can be the user's own app: then the event starts them wherever it comes from", () => {
+    const dunning = findLifecyclePlanItem("dunning")!;
+    const data = lifecyclePlanWorkflow(dunning, { provider: OWN_PAYMENTS }).nodes.find((n) => n.type === "trigger")!.data;
+    expect(data).not.toHaveProperty("provider");
+    expect(triggerAccepts(data, { name: "payment_failed", payload: {} }, { email: "a@b.co" })).toBe(true);
   });
 
   it("is the only one that starts them", () => {

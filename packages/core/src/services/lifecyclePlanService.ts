@@ -11,6 +11,7 @@ import { ServiceHooks } from "../hooks";
 import {
   LIFECYCLE_PLAN,
   LIFECYCLE_PLAN_ITEM_IDS,
+  OWN_PAYMENTS,
   lifecyclePlanEmails,
   lifecyclePlanEvent,
   lifecyclePlanWorkflow,
@@ -77,7 +78,7 @@ export const InstallLifecyclePlanSchema = z.object({
   ),
   provider: z.preprocess(
     (v) => (v === "" ? undefined : v),
-    z.enum(INTEGRATION_PROVIDERS, { errorMap: () => ({ message: "Choose Stripe or Paddle" }) }).optional(),
+    z.enum([...INTEGRATION_PROVIDERS, OWN_PAYMENTS], { errorMap: () => ({ message: "Choose where your customers pay" }) }).optional(),
   ),
 });
 
@@ -166,7 +167,7 @@ export class LifecyclePlanService {
       throw FormValidationError.field("activityEvent", "Choose the event that shows someone uses your product");
     }
     if (!provider && wanted.some(startsOnBilling)) {
-      throw FormValidationError.field("provider", "Choose the service your customers pay through");
+      throw FormValidationError.field("provider", "Choose where your customers pay");
     }
     // The workspace's own sender. None before a domain is verified: the email then takes the domain's when it goes out.
     const { fromEmail } = await this.emails.emailDefaults(caller, projectId);

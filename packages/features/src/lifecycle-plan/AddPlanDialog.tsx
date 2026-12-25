@@ -5,7 +5,15 @@
 "use client";
 
 import React, { useState } from "react";
-import { isValidEventName, startsOnBilling, type IntegrationProvider, type LifecyclePlanItem, type RegistryEvent } from "@senlo/core";
+import {
+  OWN_PAYMENTS,
+  isValidEventName,
+  startsOnBilling,
+  type IntegrationProvider,
+  type LifecyclePlanItem,
+  type LifecyclePlanValues,
+  type RegistryEvent,
+} from "@senlo/core";
 import { SuggestInput, matchByName } from "@senlo/automation-builder/rules";
 import { Button, Dialog, FormField, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@senlo/ui";
 import { useInstallLifecyclePlan } from "../data/lifecycle-plan";
@@ -39,7 +47,7 @@ export function AddPlanDialog({ projectId, items: ticked, events, productName, p
   const asksEvent = items.some((i) => i.usesActivityEvent);
   const [activityEvent, setActivityEvent] = useState(() => brand.activityEvent || activityEventGuess(events));
   const asksProvider = !connected && items.some(startsOnBilling);
-  const [provider, setProvider] = useState<IntegrationProvider | "">(connected ?? "");
+  const [provider, setProvider] = useState<NonNullable<LifecyclePlanValues["provider"]> | "">(connected ?? "");
   const label = `Add ${items.length} ${items.length === 1 ? "draft" : "drafts"}`;
 
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
@@ -66,10 +74,18 @@ export function AddPlanDialog({ projectId, items: ticked, events, productName, p
           <Input name="appUrl" defaultValue={brand.appUrl} placeholder="app.acme.com" maxLength={500} required />
         </FormField>
         {asksProvider && (
-          <FormField label="Where your customers pay" required hint="The automations start on what happens there.">
-            <Select value={provider} onValueChange={(value) => setProvider(value as IntegrationProvider)}>
+          <FormField
+            label="Where your customers pay"
+            required
+            hint={
+              provider === OWN_PAYMENTS
+                ? "Your app sends the events, such as payment_failed. Each automation's Connect tab gives you the code."
+                : "The automations start on what happens there."
+            }
+          >
+            <Select value={provider} onValueChange={(value) => setProvider(value as NonNullable<LifecyclePlanValues["provider"]>)}>
               <SelectTrigger aria-label="Where your customers pay">
-                <SelectValue placeholder="Choose Stripe or Paddle" />
+                <SelectValue placeholder="Choose where" />
               </SelectTrigger>
               <SelectContent>
                 {INTEGRATION_SERVICES.map((service) => (
@@ -77,6 +93,7 @@ export function AddPlanDialog({ projectId, items: ticked, events, productName, p
                     {service.name}
                   </SelectItem>
                 ))}
+                <SelectItem value={OWN_PAYMENTS}>My own payment app</SelectItem>
               </SelectContent>
             </Select>
           </FormField>

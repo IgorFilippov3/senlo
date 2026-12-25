@@ -190,6 +190,14 @@ describe("LifecyclePlanService.install", () => {
     expect(await add({ provider: "" })).toEqual({ added: [] });
   });
 
+  it("adds them on a custom event for someone whose own app sends the payments", async () => {
+    const { service, nodes } = setup();
+    expect(await service.install("alice", 1, { ...VALUES, items: ["dunning"], provider: "own" })).toEqual({ added: ["dunning"] });
+    const { data } = [...nodes.values()][0]![0]!;
+    expect(data.event).toBe("payment_failed");
+    expect(data).not.toHaveProperty("provider");
+  });
+
   it("takes addresses as people type them", async () => {
     for (const [typed, link] of [["http://localhost:3000", "http://localhost:3000"], ["localhost:3000/app", "https://localhost:3000/app"], ["https://notes.com/a?b=1", "https://notes.com/a?b=1"]] as const) {
       const { service, templates } = setup();

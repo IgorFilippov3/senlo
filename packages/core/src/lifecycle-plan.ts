@@ -77,6 +77,9 @@ export interface LifecyclePlanEmail {
   design: EmailDesignDocument;
 }
 
+/** Where customers pay when it is neither Stripe nor Paddle: the user's own app sends the events. */
+export const OWN_PAYMENTS = "own";
+
 /** What the user fills in to add items of the plan. */
 export interface LifecyclePlanValues {
   items: LifecyclePlanItemId[];
@@ -87,8 +90,8 @@ export interface LifecyclePlanValues {
   billingUrl?: string;
   /** What the app sends whenever someone uses the product; asked for by items with `usesActivityEvent`. */
   activityEvent?: string;
-  /** The service the customers pay through; asked for by items that start on its events (`startsOnBilling`). */
-  provider?: IntegrationProvider;
+  /** Where the customers pay; asked for by items that start on a payment event (`startsOnBilling`). */
+  provider?: IntegrationProvider | typeof OWN_PAYMENTS;
 }
 
 /** An item as the project has it, or does not yet. What it is for is in `LIFECYCLE_PLAN`. */
@@ -312,14 +315,14 @@ export function startsOnBilling(item: LifecyclePlanItem): boolean {
   return billingProvidersOf(lifecyclePlanEvent(item)).length > 0;
 }
 
-/** The item's automation for this user: started by the service they use, or watching the event of their app. */
+/** The item's automation for this user: started by the service they use (by a custom event with `OWN_PAYMENTS`), or watching the event of their app. */
 export function lifecyclePlanWorkflow(
   item: LifecyclePlanItem,
   { activityEvent, provider }: Pick<LifecyclePlanValues, "activityEvent" | "provider"> = {},
 ): WorkflowExport {
   const own = {
     ...(item.usesActivityEvent && activityEvent ? { stoppedEvent: activityEvent } : {}),
-    ...(startsOnBilling(item) && provider ? { provider } : {}),
+    ...(startsOnBilling(item) && provider && provider !== OWN_PAYMENTS ? { provider } : {}),
   };
   if (Object.keys(own).length === 0) return item.workflow;
   return {
