@@ -45,7 +45,7 @@ Keys created before May 2025 do not start with `pdl_` and are not accepted: crea
 | `payment_failed` | A payment for a subscription is declined. A card declined at checkout is left out: the customer sees it there. | `update_url`: your payment page with this transaction, where the customer pays |
 | `refund_issued` | A refund is approved by Paddle, all of a payment or a part. | |
 
-The fields are the same as [Stripe's](./stripe.mdx#events), so an automation built on one works on the other:
+The fields are the same as [Stripe's](./stripe.mdx#events), so to move an automation from one to the other you change only its trigger:
 
 | Field | Example | |
 | --- | --- | --- |
@@ -60,7 +60,7 @@ A field Paddle does not say is `null`, never left out. The amounts of payments a
 
 ### No `trial_ending`
 
-Paddle does not tell that a trial is about to end, so this event of Stripe's does not come. Start on `trial_started` instead and wait until 3 days before `trial_ends_at`, as the **Trial ending** template does. The wait uses the date the trial had when it started: if you extend a trial, the reminder still goes out by the old date.
+Paddle does not tell that a trial is about to end, so this event of Stripe's does not come. Start on **Trial started** instead and wait until 3 days before `trial_ends_at`, as the **Trial ending** template does. The wait uses the date the trial had when it started: if you extend a trial, the reminder still goes out by the old date.
 
 ### `update_url`
 
@@ -85,6 +85,10 @@ Your app's own attributes, such as `plan`, are left alone.
 ### Import
 
 When Paddle is connected, Senlo also imports everyone who has or had a subscription as contacts with these attributes. Nobody gets an email and no automation starts. The **Customers** block on the Integrations page shows how far it got; **Import again** refreshes the attributes later. Paddle limits how fast customers can be read, so an account with many customers takes a while.
+
+## Build on it
+
+The quickest start is [Starter automations](../guides/starter-automations.mdx). To build your own, choose the trigger **External app**, then **Paddle** and the event. In the list the events have plain names: `payment_failed` is **Payment failed**. If Paddle is not connected yet, you connect it right there. The automation starts on Paddle only, not on the same event from Stripe or from your app.
 
 ## Check what came
 

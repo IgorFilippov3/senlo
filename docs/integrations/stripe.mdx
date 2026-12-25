@@ -20,7 +20,9 @@ Connect Stripe to a workspace, and what happens to your customers' subscriptions
 
 Senlo checks the key, names any permission it lacks, and creates its own webhook in your Stripe (**Developers → Webhooks**: an endpoint at `.../api/integrations/stripe/<id>`). The key is stored encrypted. A key from a Stripe sandbox works too, to try everything without real payments; the page then marks the connection **Test mode**.
 
-When connected, the eight billing events below appear on the **Events** page, so you can build an automation on them before the first one comes.
+When connected, the eight billing events below appear on the **Events** page and in the list of triggers, so you can build an automation on them before the first one comes.
+
+You can also connect Stripe from an automation: choose the trigger **External app**, then **Stripe**.
 
 <Callout type="info" title="Self-hosted">
   Stripe sends webhooks only to a public `https` address. Senlo gives Stripe your `APP_URL`, so it must be reachable from the internet; `localhost` will not work. For a local try, put a tunnel such as ngrok or cloudflared in front and set `APP_URL` to its address.
@@ -39,7 +41,7 @@ When connected, the eight billing events below appear on the **Events** page, so
 | `payment_failed` | A renewal is declined. A card declined at checkout is left out: the customer sees it there. | `update_url`: the invoice page where the customer pays or changes the card |
 | `refund_issued` | A payment is refunded, all of it or a part. | |
 
-Every event carries the same fields, so an automation built on Stripe works on [Paddle](./paddle.mdx) too:
+Every event carries the same fields as [Paddle's](./paddle.mdx), so to move an automation from one to the other you change only its trigger:
 
 | Field | Example | |
 | --- | --- | --- |
@@ -74,11 +76,13 @@ When Stripe is connected, Senlo also imports everyone who has or had a subscript
 
 ## Build on it
 
-The quickest start is [Starter automations](../guides/starter-automations.mdx): trial, new customer, failed payment and win-back flows with their emails written. To build your own:
+The quickest start is [Starter automations](../guides/starter-automations.mdx): trial, new customer, failed payment and win-back flows with their emails written.
 
-- **Failed payment (dunning).** The automation template of that name starts on `payment_failed` and stops at `payment_succeeded`. Put `{{event.update_url}}` behind the button of each email.
-- **Trial ending.** Start on `trial_started` and wait until `trial_ends_at` minus a few days, or start on `trial_ending`. Set the goal to `subscription_started`.
-- **Win-back after cancel.** Start on `subscription_canceled`; a condition on `reason` picks the email.
+To build your own, choose the trigger **External app**, then **Stripe** and the event. In the list the events have plain names: `payment_failed` is **Payment failed**. The automation starts on Stripe only, not on the same event from Paddle or from your app.
+
+- **Failed payment (dunning).** Start on **Payment failed** and set the goal to `payment_succeeded`, so the reminders stop when the customer pays. Put `{{event.update_url}}` behind the button of each email.
+- **Trial ending.** Start on **Trial started** and wait until `trial_ends_at` minus a few days, or start on **Trial ending**. Set the goal to `subscription_started`.
+- **Win-back after cancel.** Start on **Subscription canceled**; a condition on `reason` picks the email.
 
 ## Check what came
 

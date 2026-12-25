@@ -63,7 +63,7 @@ A segment's `rules` are the rule groups of a condition, `{ op: "and" | "or", rul
 }
 ```
 
-In an automation, the trigger names a segment in `data.segmentRef`: `{ "event": "segment_entered", "segmentRef": "Paid and went quiet" }` (or `segment_exited`). A condition rule does too: `{ "source": "segment", "segmentRef": "...", "in": true }`. The trigger for someone who stopped doing something is `{ "event": "event_stopped", "stoppedEvent": "logged_in", "days": 14 }`.
+In an automation, the trigger names a segment in `data.segmentRef`: `{ "event": "segment_entered", "segmentRef": "Paid and went quiet" }` (or `segment_exited`). A condition rule does too: `{ "source": "segment", "segmentRef": "...", "in": true }`. The trigger for someone who stopped doing something is `{ "event": "event_stopped", "stoppedEvent": "logged_in", "days": 14 }`. One that starts on Stripe or Paddle only is `{ "event": "payment_failed", "provider": "stripe" }` (or `paddle`); an event that service does not send is refused.
 
 Reading, creating or replacing one automation also answers `warnings` ([what they cover](./v1.mdx#warnings)). Take event names and `{{event.*}}` fields from `GET /api/v1/events`: a name not listed is unknown to the project, and `lastSeenAt: null` means none has come. An event nobody described is listed only while the log retention has it.
 

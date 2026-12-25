@@ -7,7 +7,8 @@ description: Six ready-made automations for a subscription product, with their e
 Where:   Workspace → Automations → Starter automations
 Needs:   Stripe or Paddle connected, and a sender for real email
 Asks:    your product's name, a link to your app, a page to change the card,
-         and one event of your app for Inactive customers
+         one event of your app for Inactive customers, and Stripe or Paddle
+         unless exactly one of them is connected
 Gives:   drafts; nothing is sent until you go live with one
 ```
 
@@ -24,13 +25,15 @@ A subscription product needs the same few emails first: a welcome to the trial, 
 | **Failed payment** | `payment_failed` | Days 0, 3 and 7 | When they pay |
 | **Win-back** | `subscription_canceled` | One question a week later: what made you leave? | When they subscribe again |
 
-All but Inactive customers run on events that both [Stripe](../integrations/stripe.mdx) and [Paddle](../integrations/paddle.mdx) send, so your app needs no code. If you bill another way, send the same events from your app with [`POST /api/events`](../api/events.mdx).
+All but Inactive customers run on events that both [Stripe](../integrations/stripe.mdx) and [Paddle](../integrations/paddle.mdx) send, so your app needs no code. Each automation you add starts on one of the two: the service your customers pay through.
+
+If you bill another way, add them with either service, open each draft and change its trigger to **Custom event** with the name from the table. Then send that event from your app with [`POST /api/events`](../api/events.mdx).
 
 ## Add them
 
 1. Open **Automations**. They are ticked: untick what you do not need. Open one to see why it is worth having, and click an email to read it. **Inactive customers** is ticked once your app sends events of its own.
 2. If neither service is connected, click **Connect Stripe** or **Connect Paddle** in the same block. You can also do it later.
-3. Click **Add 6 drafts** and fill in your product's name and links. They go into the emails; the name is also the sender's name. For Inactive customers, choose the event that shows someone uses your product.
+3. Click **Add 6 drafts** and fill in your product's name and links. They go into the emails; the name is also the sender's name. For Inactive customers, choose the event that shows someone uses your product. With both services connected, or neither, choose also where your customers pay.
 
 Each automation is now an ordinary draft in the list, and its emails are ordinary [templates](../concepts/templates.mdx). Change the steps, the delays and the texts as in any other.
 
@@ -44,6 +47,7 @@ An automation starts with the next event. Customers who are in a trial already, 
 
 ## Good to know
 
+- **Moving to another service.** An automation started by Stripe does not start on Paddle. Open it, click **Change trigger** and choose the same event of the other app.
 - **Short trials.** With a trial of three days or less, the "ends in 3 days" date has passed when the trial starts, so the first reminder goes out together with the welcome, and the help email comes close to the last reminder. Go live with one of the two trial automations, or shorten the waits.
 - **A trial canceled halfway.** Before each later trial email Senlo checks the contact's `billing_status` and stops if it is `canceled`. A cancellation planned for the end of the trial keeps the status `trialing`, so the reminders still come. That is why their texts do not promise a charge.
 - **Inactive customers.** Stripe and Paddle do not know who uses your product, so your app has to say it: send one event every time, for example `logged_in` at each login. The code is in the automation's **Connect** tab. The email goes out within an hour after 14 days without the event, not more than once in 60 days, and only to people who go quiet after you went live. Someone whose `billing_status` is `canceled` is left to Win-back.

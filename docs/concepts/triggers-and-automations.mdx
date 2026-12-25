@@ -29,7 +29,7 @@ Use a trigger when your code knows exactly which email to send and when: passwor
 
 ## Automations
 
-An **automation** is a workflow drawn in the automation builder. It starts with a trigger node that listens for one event name from [`POST /api/events`](../api/events.mdx), and runs for one contact. The run keeps a copy of the event that started it. For ready-made ones with their emails written, see [Starter automations](../guides/starter-automations.mdx).
+An **automation** is a workflow drawn in the automation builder. It starts with one trigger: an event your app sends to [`POST /api/events`](../api/events.mdx), an event of a connected service, or a change Senlo sees by itself. It runs for one contact. The run keeps a copy of the event that started it. For ready-made ones with their emails written, see [Starter automations](../guides/starter-automations.mdx).
 
 | Step | What it does |
 | --- | --- |
@@ -46,20 +46,25 @@ An **automation** is a workflow drawn in the automation builder. It starts with 
 | **Telegram message** | The same, through your own Telegram bot to a group or channel. See [Team alerts](./team-alerts.mdx#telegram). |
 | **Exit** | Ends the run. |
 
-Events an automation can start on:
+### What starts it
 
-| Event | Sent when |
+A new automation opens with the list of triggers. Choose one and its own settings open; **Change trigger** goes back to the list, and nothing changes until you choose another.
+
+| Trigger | Starts when |
 | --- | --- |
-| `contact_added` | A contact is created. |
-| `contact_updated` | Your app updates a contact. |
-| `tag_added` | Your app tags a contact. The trigger can be limited to one tag. |
+| Contact added | A contact is created (`contact_added`). |
+| Contact updated | Your app updates a contact (`contact_updated`). |
+| Tag added | Your app tags a contact (`tag_added`). The trigger can be limited to one tag. |
 | Contact entered a segment, Contact left a segment | Someone comes into or goes out of a [segment](./contacts.mdx#segments). Senlo sees it by itself. Those who are in it when you go live start nothing, and neither does a change of the segment's rules or an import. |
 | Contact stopped doing something | Someone has not done an event for the number of days you set: 14 days without `logged_in`. Send the event every time they do it. It starts once each time they go quiet, within the hour. People who never did it, or went quiet before the automation went live, are left out. |
-| any name of your own | Whatever your app reports: `trial_started`, `invoice_failed`, `project_created`. Pick it from the workspace's [events](./events.mdx), create it there, or type the name. |
+| Custom event | Your app reports something: `project_created`, `order_shipped`. Pick the event from the workspace's [events](./events.mdx), create it there, or type its name. |
+| External app | Something happens in [Stripe](../integrations/stripe.mdx) or [Paddle](../integrations/paddle.mdx): a trial starts, a payment fails. Choose the app, then the event. An app that is not connected yet is connected right there. |
 
-An automation starts only on its own event name: an automation on `trial_started` ignores `invoice_failed`.
+An automation has one trigger and starts only on that: one on `trial_started` ignores `invoice_failed`. To start the same emails on something else too, make a second automation.
 
-A trigger can also have **filters** ("Only when"): rules on the contact or the event's payload, such as "the contact's plan is pro" or "the order total is at least 100". The run starts only when they hold. This is how `contact_updated` watches one field.
+An **External app** trigger starts on that app only. With both connected, "Stripe: Payment failed" ignores a failed payment in Paddle, and a `payment_failed` that your own app sends. For an event from your app use **Custom event**, which takes the name wherever it comes from.
+
+A trigger can also have **filters** ("Only when"): rules on the contact or the event's payload, such as "the contact's plan is pro" or "the order total is at least 100". The run starts only when they hold. This is how **Contact updated** watches one field. When you change the trigger, rules on the contact stay; a filter with a rule on the event goes, unless the new event is of an app too and carries the same field.
 
 ### Condition rules
 
@@ -91,7 +96,7 @@ A run that is no longer wanted (the invoice got paid, the user left) is ended wi
 
 ### Runs and test runs
 
-**Connect**, the automation's last tab, lists every event your app has to send for it: the one that starts it, those its steps wait for and the goal, each with when it last came. It has the request in curl and Node with the event's described fields and those the automation reads, and a prompt that gives the whole job to a coding agent. An event that [Stripe](../integrations/stripe.mdx) or [Paddle](../integrations/paddle.mdx) sends needs no code: connect the service, from here or on **Integrations**, and the tab says that it comes by itself.
+**Connect**, the automation's last tab, lists every event your app has to send for it: the one that starts it, those its steps wait for and the goal, each with when it last came. It has the request in curl and Node with the event's described fields and those the automation reads, and a prompt that gives the whole job to a coding agent. An event that [Stripe](../integrations/stripe.mdx) or [Paddle](../integrations/paddle.mdx) sends needs no code: connect the service, from here or on **Integrations**, and the tab says that it comes by itself. For an **External app** trigger there is no code at all, since only the app starts it.
 
 **Runs** in the editor's header lists the automation's runs, newest first, filtered by status or contact. A run opens as a timeline: each step, the branch it took, why it was skipped (an unsubscribed contact, the frequency cap), its error, and the run's context (the trigger event and step outputs). **Contact history** shows one contact's runs across all automations of the workspace.
 
