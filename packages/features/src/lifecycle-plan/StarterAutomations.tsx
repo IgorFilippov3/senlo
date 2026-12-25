@@ -55,6 +55,7 @@ export function StarterAutomations({ projectId, mode = "offer", onAdded }: Start
   // An open dialog stays: it may be telling that a part of it failed.
   if (!adding && (offered.length === 0 || (mode === "offer" && plan.hidden))) return null;
 
+  const connected = (integrations ?? []).filter(isConnected);
   const events = registry?.events ?? [];
   // Everything is chosen to start with, but what needs an event of the app only once the app sends some.
   const isChosen = (item: LifecyclePlanItem) => choice.get(item.id) ?? (!item.usesActivityEvent || ownEvents(events).some((e) => e.lastSeenAt));
@@ -89,7 +90,7 @@ export function StarterAutomations({ projectId, mode = "offer", onAdded }: Start
         </div>
       )}
 
-      {integrations && !integrations.some(isConnected) && (
+      {integrations && connected.length === 0 && (
         <div className="mx-6 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
           <p className="text-sm text-zinc-700">Most of them wait for Stripe or Paddle: connect the service your customers pay through.</p>
           <ConnectServiceButtons projectId={projectId} />
@@ -110,6 +111,7 @@ export function StarterAutomations({ projectId, mode = "offer", onAdded }: Start
           items={chosen}
           events={ownEvents(events)}
           productName={plan.productName}
+          provider={connected.length === 1 ? connected[0].provider : null}
           onClose={() => setAdding(false)}
           onAdded={() => {
             setAdding(false);

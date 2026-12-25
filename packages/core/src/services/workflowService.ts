@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { triggerProviderProblem } from "../billing-events";
 import { canonical, sameJson } from "../canonical-json";
 import { requireBelowCap } from "../project-caps";
 import { z } from "zod";
@@ -391,6 +392,8 @@ export class WorkflowService {
       if (node.data.tag !== undefined && typeof node.data.tag !== "string") {
         throw new FormValidationError({ [node.id]: ["Tag must be text"] });
       }
+      const problem = triggerProviderProblem(node.data);
+      if (problem) throw new FormValidationError({ [node.id]: [problem] });
     }
 
     for (const node of graph.nodes) {

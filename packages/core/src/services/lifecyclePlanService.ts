@@ -5,7 +5,7 @@
 import { z } from "zod";
 import { AccessGuard } from "../access";
 import { auditActor, type Caller } from "../caller";
-import type { Project, Workflow } from "../domain";
+import { INTEGRATION_PROVIDERS, type Project, type Workflow } from "../domain";
 import { FormValidationError } from "../errors";
 import { ServiceHooks } from "../hooks";
 import {
@@ -14,6 +14,7 @@ import {
   lifecyclePlanEmails,
   lifecyclePlanEvent,
   lifecyclePlanWorkflow,
+  startsOnBilling,
   type LifecyclePlanBrand,
   type LifecyclePlanItem,
   type LifecyclePlanItemId,
@@ -73,6 +74,10 @@ export const InstallLifecyclePlanSchema = z.object({
       .regex(EVENT_NAME_PATTERN, "Event name: lowercase letters, digits and _ . : -, starting with a letter or digit, 64 characters at most")
       .refine((name) => !isReservedEvent(name), "Senlo sends this event itself, choose one your app sends")
       .optional(),
+  ),
+  provider: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z.enum(INTEGRATION_PROVIDERS, { errorMap: () => ({ message: "Choose Stripe or Paddle" }) }).optional(),
   ),
 });
 
@@ -154,18 +159,21 @@ export class LifecyclePlanService {
    */
   async install(caller: Caller, projectId: number, rawInput: unknown): Promise<{ added: LifecyclePlanItemId[] }> {
     const project = await this.access.requireProject(caller, projectId, "write");
-    const { items, productName, appUrl, billingUrl, activityEvent } = parseInput(InstallLifecyclePlanSchema, rawInput);
+    const { items, productName, appUrl, billingUrl, activityEvent, provider } = parseInput(InstallLifecyclePlanSchema, rawInput);
     const present = new Set((await this.repos.workflows.findByProject(projectId)).map((w) => w.planItem));
     const wanted = LIFECYCLE_PLAN.filter((item) => items.includes(item.id) && !present.has(item.id));
     if (!activityEvent && wanted.some((item) => item.usesActivityEvent)) {
       throw FormValidationError.field("activityEvent", "Choose the event that shows someone uses your product");
+    }
+    if (!provider && wanted.some(startsOnBilling)) {
+      throw FormValidationError.field("provider", "Choose the service your customers pay through");
     }
     // The workspace's own sender. None before a domain is verified: the email then takes the domain's when it goes out.
     const { fromEmail } = await this.emails.emailDefaults(caller, projectId);
 
     const added: LifecyclePlanItemId[] = [];
     for (const item of wanted) {
-      const workflow = await this.add(caller, projectId, item, lifecyclePlanWorkflow(item, activityEvent), { productName, appUrl, billingUrl }, fromEmail || null);
+      const workflow = await this.add(caller, projectId, item, lifecyclePlanWorkflow(item, { activityEvent, provider }), { productName, appUrl, billingUrl }, fromEmail || null);
       if (workflow) added.push(item.id);
     }
     await this.markHidden(project);

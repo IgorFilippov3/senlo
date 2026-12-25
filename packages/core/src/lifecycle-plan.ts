@@ -23,7 +23,8 @@
 
 import { letterDesign, plainProductName, type LetterContent, type LifecyclePlanBrand } from "./lifecycle-plan-email";
 import type { EmailDesignDocument } from "./emailDesign";
-import type { Workflow, WorkflowSettings } from "./domain";
+import { billingProvidersOf } from "./billing-events";
+import type { IntegrationProvider, Workflow, WorkflowSettings } from "./domain";
 import {
   WORKFLOW_EXPORT_FORMAT,
   WORKFLOW_EXPORT_VERSION,
@@ -86,6 +87,8 @@ export interface LifecyclePlanValues {
   billingUrl?: string;
   /** What the app sends whenever someone uses the product; asked for by items with `usesActivityEvent`. */
   activityEvent?: string;
+  /** The service the customers pay through; asked for by items that start on its events (`startsOnBilling`). */
+  provider?: IntegrationProvider;
 }
 
 /** An item as the project has it, or does not yet. What it is for is in `LIFECYCLE_PLAN`. */
@@ -304,12 +307,24 @@ export const LIFECYCLE_PLAN: readonly LifecyclePlanItem[] = [
   },
 ];
 
-/** The item's automation for this user: with the event of their app where it needs one. */
-export function lifecyclePlanWorkflow(item: LifecyclePlanItem, activityEvent?: string): WorkflowExport {
-  if (!item.usesActivityEvent || !activityEvent) return item.workflow;
+/** Whether the item starts on an event of Stripe or Paddle, so it has to know which of them. */
+export function startsOnBilling(item: LifecyclePlanItem): boolean {
+  return billingProvidersOf(lifecyclePlanEvent(item)).length > 0;
+}
+
+/** The item's automation for this user: started by the service they use, or watching the event of their app. */
+export function lifecyclePlanWorkflow(
+  item: LifecyclePlanItem,
+  { activityEvent, provider }: Pick<LifecyclePlanValues, "activityEvent" | "provider"> = {},
+): WorkflowExport {
+  const own = {
+    ...(item.usesActivityEvent && activityEvent ? { stoppedEvent: activityEvent } : {}),
+    ...(startsOnBilling(item) && provider ? { provider } : {}),
+  };
+  if (Object.keys(own).length === 0) return item.workflow;
   return {
     ...item.workflow,
-    nodes: item.workflow.nodes.map((n) => (n.type === "trigger" ? { ...n, data: { ...n.data, stoppedEvent: activityEvent } } : n)),
+    nodes: item.workflow.nodes.map((n) => (n.type === "trigger" ? { ...n, data: { ...n.data, ...own } } : n)),
   };
 }
 

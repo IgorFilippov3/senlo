@@ -9,6 +9,7 @@
  * workflow is activated.
  */
 
+import { triggerProviderProblem } from "./billing-events";
 import { isSegmentEvent, isValidEventName, stoppedEventOf } from "./workflow-events";
 import { validateConditionGroup } from "./workflow-conditions";
 import { validateHttpStep } from "./workflow-http";
@@ -346,6 +347,8 @@ export function validateWorkflowGraph(
       } else if (event === "event_stopped" && !stoppedEventOf(node.data ?? undefined)) {
         reasons.push("Choose the event people stop doing, and after how many days the automation starts.");
       }
+      const problem = triggerProviderProblem(node.data ?? {});
+      if (problem) reasons.push(problem);
       if (node.data?.filters !== undefined) {
         reasons.push(...validateConditionGroup(node.data.filters, "trigger").map((r) => `Trigger filters: ${r}`));
       }

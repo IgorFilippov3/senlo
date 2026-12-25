@@ -58,6 +58,7 @@ export function TriggerConfig({ data, onChange }: Props) {
   const changeMode = (value: string) => {
     onChange({
       event: value === CUSTOM ? "" : value,
+      provider: undefined,
       tag: value === "tag_added" ? data.tag : undefined,
       segmentId: isSegmentEvent(value) ? data.segmentId : undefined,
       stoppedEvent: value === "event_stopped" ? (data.stoppedEvent ?? "") : undefined,
@@ -90,7 +91,7 @@ export function TriggerConfig({ data, onChange }: Props) {
           <EventSelect
             id={nameId}
             value={event}
-            onChange={(name) => onChange({ event: name })}
+            onChange={(name) => onChange({ event: name, provider: undefined })}
             placeholder="e.g. trial_started"
             withSystem={false}
           />

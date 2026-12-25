@@ -36,6 +36,25 @@ export function billingProvidersOf(eventName: string): IntegrationProvider[] {
   );
 }
 
+/** The services by the names their customers know. */
+export const PROVIDER_NAMES: Readonly<Record<IntegrationProvider, string>> = { stripe: "Stripe", paddle: "Paddle" };
+
+/**
+ * What is wrong with the service a trigger names (`data.provider`: the
+ * automation starts only on that service's event); null when nothing is, or
+ * when it names none. A draft may have no event yet.
+ */
+export function triggerProviderProblem(data: Record<string, unknown>): string | null {
+  const { provider, event } = data;
+  if (provider === undefined) return null;
+  if (typeof provider !== "string" || !Object.hasOwn(BILLING_EVENTS_OF, provider)) {
+    return `The app of a trigger must be one of: ${Object.keys(BILLING_EVENTS_OF).join(", ")}.`;
+  }
+  if (event === undefined || event === "") return null;
+  const known = provider as IntegrationProvider;
+  return (BILLING_EVENTS_OF[known] as readonly unknown[]).includes(event) ? null : `${PROVIDER_NAMES[known]} does not send "${String(event)}".`;
+}
+
 export type BillingInterval = "day" | "week" | "month" | "year";
 
 /**
@@ -152,6 +171,18 @@ const INFO: { [T in BillingEventType]: { description: string; fields: FieldsOf<T
     description: "Money was returned to a customer, all of a payment or a part.",
     fields: common("What was returned"),
   },
+};
+
+/** The events as a person reads them, where the name itself (`payment_failed`) would be code. */
+export const BILLING_EVENT_LABELS: Readonly<Record<BillingEventType, string>> = {
+  trial_started: "Trial started",
+  trial_ending: "Trial ending",
+  subscription_started: "Subscription started",
+  subscription_updated: "Subscription updated",
+  subscription_canceled: "Subscription canceled",
+  payment_succeeded: "Payment succeeded",
+  payment_failed: "Payment failed",
+  refund_issued: "Refund issued",
 };
 
 /** What each event means and carries, in the shape of the event registry. */

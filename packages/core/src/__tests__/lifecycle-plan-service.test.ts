@@ -6,7 +6,7 @@ import { ServiceHooks, type AuditEntry } from "../hooks";
 import { LIFECYCLE_PLAN_ITEM_IDS, type LifecyclePlanItemId } from "../lifecycle-plan";
 import { LifecyclePlanService, type LifecyclePlanRepositories } from "../services/lifecyclePlanService";
 
-const VALUES = { items: [...LIFECYCLE_PLAN_ITEM_IDS], productName: "Notes", appUrl: "app.notes.com", billingUrl: "", activityEvent: "logged_in" };
+const VALUES = { items: [...LIFECYCLE_PLAN_ITEM_IDS], productName: "Notes", appUrl: "app.notes.com", billingUrl: "", activityEvent: "logged_in", provider: "stripe" };
 
 /** In-memory repositories; deleting a template takes its triggers along, as the database does. */
 function setup(projectName = "Workspace") {
@@ -173,6 +173,21 @@ describe("LifecyclePlanService.install", () => {
     expect([...nodes.values()].at(-1)![0].data).toMatchObject({ event: "event_stopped", stoppedEvent: "project_opened", days: 14 });
     // It is there already: nothing left to ask for.
     expect(await add({ activityEvent: "" })).toEqual({ added: [] });
+  });
+
+  it("asks for the billing service only for the automations it starts", async () => {
+    const { service, nodes, templates } = setup();
+    const add = (over: Record<string, unknown>) => service.install("alice", 1, { ...VALUES, items: ["dunning"], ...over });
+    for (const provider of ["", undefined, "gumroad"]) {
+      expect(await fieldsOf(add({ provider })), String(provider)).toEqual(["provider"]);
+    }
+    expect(templates.size).toBe(0);
+    await add({ items: ["inactive"], provider: "" });
+    expect([...nodes.values()].at(-1)![0].data).not.toHaveProperty("provider");
+    await add({ provider: "paddle" });
+    expect([...nodes.values()].at(-1)![0].data).toMatchObject({ event: "payment_failed", provider: "paddle" });
+    // It is there already: nothing left to ask for.
+    expect(await add({ provider: "" })).toEqual({ added: [] });
   });
 
   it("takes addresses as people type them", async () => {

@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from "vitest";
-import { BILLING_EVENT_INFO, BILLING_EVENT_TYPES, billingMoney, monthlyAmount, type BillingEventType, billingSample, billingProvidersOf } from "../billing-events";
+import { BILLING_EVENT_INFO, BILLING_EVENT_TYPES, billingMoney, monthlyAmount, type BillingEventType, billingSample, billingProvidersOf, triggerProviderProblem } from "../billing-events";
 import { INTEGRATION_ADAPTERS } from "../services/integrations/adapters";
 import { CreateEventDefinitionSchema } from "../event-definition-schema";
 import { WORKFLOW_TEMPLATES } from "../workflow-templates";
@@ -97,6 +97,25 @@ describe("billingSample", () => {
   it("knows nothing of other events", () => {
     expect(billingSample("signed_up")).toBeUndefined();
     expect(billingSample(null)).toBeUndefined();
+  });
+});
+
+describe("triggerProviderProblem", () => {
+  it("lets a trigger name a service that sends its event, or none", () => {
+    for (const { provider, events } of INTEGRATION_ADAPTERS) {
+      for (const event of events) expect(triggerProviderProblem({ event, provider }), `${provider}: ${event}`).toBeNull();
+    }
+    expect(triggerProviderProblem({ event: "signed_up" })).toBeNull();
+    // A draft without an event yet.
+    expect(triggerProviderProblem({ event: "", provider: "stripe" })).toBeNull();
+  });
+
+  it("refuses an event the service does not send, and a service Senlo does not know", () => {
+    expect(triggerProviderProblem({ event: "trial_ending", provider: "paddle" })).toBe('Paddle does not send "trial_ending".');
+    expect(triggerProviderProblem({ event: "signed_up", provider: "stripe" })).toBe('Stripe does not send "signed_up".');
+    for (const provider of ["gumroad", "toString", "", null, 5]) {
+      expect(triggerProviderProblem({ event: "payment_failed", provider }), String(provider)).toContain("stripe, paddle");
+    }
   });
 });
 

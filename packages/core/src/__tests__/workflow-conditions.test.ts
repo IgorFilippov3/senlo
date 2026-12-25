@@ -179,6 +179,26 @@ describe("trigger filters", () => {
     expect(triggerAccepts(data, { name: "contact_added", payload: {} }, contact)).toBe(false);
   });
 
+  it("an app's trigger takes the event from that app only, along with the user's filters", () => {
+    const failed = (payload: Record<string, unknown>) => ({ name: "payment_failed", payload });
+    const stripe = { event: "payment_failed", provider: "stripe" };
+    expect(triggerAccepts(stripe, failed({ provider: "stripe" }), contact)).toBe(true);
+    expect(triggerAccepts(stripe, failed({ provider: "paddle" }), contact)).toBe(false);
+    // Sent by the user's own code.
+    expect(triggerAccepts(stripe, failed({}), contact)).toBe(false);
+
+    const large = { ...stripe, filters: { op: "and", rules: [{ source: "event", path: "amount", operator: "gte", value: 100 }] } };
+    expect(triggerAccepts(large, failed({ provider: "stripe", amount: 150 }), contact)).toBe(true);
+    expect(triggerAccepts(large, failed({ provider: "stripe", amount: 50 }), contact)).toBe(false);
+    expect(triggerAccepts(large, failed({ provider: "paddle", amount: 150 }), contact)).toBe(false);
+  });
+
+  it("a custom event is taken wherever it comes from", () => {
+    for (const payload of [{ provider: "stripe" }, { provider: "paddle" }, {}]) {
+      expect(triggerAccepts({ event: "payment_failed" }, { name: "payment_failed", payload }, contact)).toBe(true);
+    }
+  });
+
   it("a filter on the event payload", () => {
     const data = { event: "invoice_failed", filters: { op: "and", rules: [{ source: "event", path: "amount", operator: "gte", value: 100 }] } };
     expect(triggerAccepts(data, { name: "invoice_failed", payload: { amount: 150 } }, contact)).toBe(true);

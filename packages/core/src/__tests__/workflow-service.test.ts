@@ -158,6 +158,7 @@ describe("WorkflowService", () => {
       [{}, "Choose the event that starts the automation."],
       [{ event: "" }, "Choose the event that starts the automation."],
       [{ event: "Trial Started" }, '"Trial Started" is not a valid event name.'],
+      [{ event: "trial_ending", provider: "paddle" }, 'Paddle does not send "trial_ending".'],
     ] as const) {
       const { service, workflows } = fakes({ nodes: [{ id: "t", type: "trigger", data }] });
       const e = await service.setStatus("alice", 10, "ACTIVE").catch((x) => x);
@@ -170,14 +171,21 @@ describe("WorkflowService", () => {
     const { service, workflows } = fakes();
     await service.saveGraph("alice", 10, { nodes: [{ id: "t1", type: "trigger", data: { event: "" } }], edges: [] });
     await service.saveGraph("alice", 10, { nodes: [{ id: "t1", type: "trigger", data: { event: "invoice.paid" } }], edges: [] });
-    expect(workflows.saveGraph).toHaveBeenCalledTimes(2);
+    await service.saveGraph("alice", 10, { nodes: [{ id: "t1", type: "trigger", data: { event: "trial_ending", provider: "stripe" } }], edges: [] });
+    expect(workflows.saveGraph).toHaveBeenCalledTimes(3);
 
-    for (const data of [{ event: "Bad Name" }, { event: 5 }, { event: "tag_added", tag: 5 }]) {
+    for (const data of [
+      { event: "Bad Name" },
+      { event: 5 },
+      { event: "tag_added", tag: 5 },
+      { event: "trial_ending", provider: "paddle" },
+      { event: "payment_failed", provider: "gumroad" },
+    ]) {
       const e = await service.saveGraph("alice", 10, { nodes: [{ id: "t1", type: "trigger", data }], edges: [] }).catch((x) => x);
       expect(e, JSON.stringify(data)).toBeInstanceOf(FormValidationError);
       expect(e.fieldErrors.t1).toBeDefined();
     }
-    expect(workflows.saveGraph).toHaveBeenCalledTimes(2);
+    expect(workflows.saveGraph).toHaveBeenCalledTimes(3);
   });
 
   it("suggests contact attributes and the payload keys of the trigger's event", async () => {

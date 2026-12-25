@@ -5,10 +5,11 @@
 "use client";
 
 import React, { useState } from "react";
-import { isValidEventName, type LifecyclePlanItem, type RegistryEvent } from "@senlo/core";
+import { isValidEventName, startsOnBilling, type IntegrationProvider, type LifecyclePlanItem, type RegistryEvent } from "@senlo/core";
 import { SuggestInput, matchByName } from "@senlo/automation-builder/rules";
-import { Button, Dialog, FormField, Input } from "@senlo/ui";
+import { Button, Dialog, FormField, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@senlo/ui";
 import { useInstallLifecyclePlan } from "../data/lifecycle-plan";
+import { INTEGRATION_SERVICES } from "../integrations/services";
 import { FormErrorBanner } from "../shared/FormErrorBanner";
 import { readForm } from "../shared/readForm";
 import { activityEventGuess } from "./planText";
@@ -22,12 +23,14 @@ export interface AddPlanDialogProps {
   events: RegistryEvent[];
   /** To start with, when this browser remembers none. */
   productName: string;
+  /** The service customers pay through, when exactly one is connected; else the dialog asks. */
+  provider: IntegrationProvider | null;
   onClose: () => void;
   onAdded: () => void;
 }
 
 /** Asks what the chosen automations' emails need, the product's name and links, and adds them as drafts. */
-export function AddPlanDialog({ projectId, items: ticked, events, productName, onClose, onAdded }: AddPlanDialogProps) {
+export function AddPlanDialog({ projectId, items: ticked, events, productName, provider: connected, onClose, onAdded }: AddPlanDialogProps) {
   const install = useInstallLifecyclePlan(projectId);
   // As they were when the dialog opened: after a failure half-way the list refetches under it.
   const [items] = useState(ticked);
@@ -35,13 +38,15 @@ export function AddPlanDialog({ projectId, items: ticked, events, productName, o
   const asksBilling = items.some((i) => i.usesBillingPage);
   const asksEvent = items.some((i) => i.usesActivityEvent);
   const [activityEvent, setActivityEvent] = useState(() => brand.activityEvent || activityEventGuess(events));
+  const asksProvider = !connected && items.some(startsOnBilling);
+  const [provider, setProvider] = useState<IntegrationProvider | "">(connected ?? "");
   const label = `Add ${items.length} ${items.length === 1 ? "draft" : "drafts"}`;
 
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const { productName = "", appUrl = "", billingUrl = "" } = readForm(e.currentTarget);
     install.mutate(
-      { items: items.map((i) => i.id), productName, appUrl, billingUrl, ...(asksEvent ? { activityEvent } : {}) },
+      { items: items.map((i) => i.id), productName, appUrl, billingUrl, ...(asksEvent ? { activityEvent } : {}), ...(provider ? { provider } : {}) },
       {
         onSuccess: () => {
           rememberBrand(projectId, { productName, appUrl, ...(asksBilling ? { billingUrl } : {}), ...(asksEvent ? { activityEvent } : {}) });
@@ -60,6 +65,22 @@ export function AddPlanDialog({ projectId, items: ticked, events, productName, o
         <FormField label="Link to your app" required hint="Where the buttons in the emails lead.">
           <Input name="appUrl" defaultValue={brand.appUrl} placeholder="app.acme.com" maxLength={500} required />
         </FormField>
+        {asksProvider && (
+          <FormField label="Where your customers pay" required hint="The automations start on what happens there.">
+            <Select value={provider} onValueChange={(value) => setProvider(value as IntegrationProvider)}>
+              <SelectTrigger aria-label="Where your customers pay">
+                <SelectValue placeholder="Choose Stripe or Paddle" />
+              </SelectTrigger>
+              <SelectContent>
+                {INTEGRATION_SERVICES.map((service) => (
+                  <SelectItem key={service.provider} value={service.provider}>
+                    {service.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </FormField>
+        )}
         {asksBilling && (
           <FormField label="Page where customers change their card" hint="Leave empty to use the link to your app.">
             <Input name="billingUrl" defaultValue={brand.billingUrl} placeholder="app.acme.com/billing" maxLength={500} />
@@ -91,7 +112,7 @@ export function AddPlanDialog({ projectId, items: ticked, events, productName, o
           <Button variant="secondary" onClick={onClose} disabled={install.isPending}>
             Cancel
           </Button>
-          <Button type="submit" disabled={install.isPending}>
+          <Button type="submit" disabled={install.isPending || (asksProvider && !provider)}>
             {install.isPending ? "Adding..." : label}
           </Button>
         </div>

@@ -366,14 +366,18 @@ function ruleProblems(
 }
 
 /**
- * A trigger's filters as one group: its `filters`, and for a `tag_added`
- * trigger with a `tag`, "the event's tags contain it". Null when there are
+ * A trigger's filters as one group: its `filters`, for a `tag_added`
+ * trigger with a `tag`, "the event's tags contain it", and for one of an
+ * external app (`provider`), "the event came from it". Null when there are
  * none.
  */
 export function triggerFiltersOf(data: Record<string, unknown>): ConditionGroup | null {
   const rules: Array<ConditionRule | ConditionGroup> = [];
   if (data.event === "tag_added" && typeof data.tag === "string" && data.tag.trim() !== "") {
     rules.push({ source: "event", path: "tags", operator: "contains", value: data.tag.trim() });
+  }
+  if (typeof data.provider === "string" && data.provider !== "") {
+    rules.push({ source: "event", path: "provider", operator: "eq", value: data.provider });
   }
   const filters = data.filters as ConditionGroup | undefined;
   if (filters && typeof filters === "object" && Array.isArray(filters.rules) && filters.rules.length > 0) {

@@ -22,14 +22,14 @@ extendZodWithOpenApi(z);
  */
 
 /** Bumped when the guide changes in a way a client may want to notice. */
-export const API_GUIDE_VERSION = 21;
+export const API_GUIDE_VERSION = 22;
 
 export const AUTOMATION_STEP_TYPES: Array<{ type: string; summary: string; data: string }> = [
   {
     type: "trigger",
     summary:
       "Starts a run when the contact does an event, enters or leaves a segment, or stops doing something. Exactly one per automation, with no incoming edge.",
-    data: '{ event: "signed_up", filters?: ConditionGroup } — event is lowercase letters, digits and _ . : - ; contact_added fires when a contact is created. Or { event: "segment_entered" | "segment_exited", segmentRef: "<segment name>" }, or { event: "event_stopped", stoppedEvent: "logged_in", days: 14 }: 14 days since the contact last did logged_in. Your code never sends these three events; Senlo sees them itself.',
+    data: '{ event: "signed_up", filters?: ConditionGroup } — event is lowercase letters, digits and _ . : - ; contact_added fires when a contact is created. Or { event: "segment_entered" | "segment_exited", segmentRef: "<segment name>" }, or { event: "event_stopped", stoppedEvent: "logged_in", days: 14 }: 14 days since the contact last did logged_in. Your code never sends these three events; Senlo sees them itself. Or { event: "payment_failed", provider: "stripe" | "paddle" }: an event of the billing service the workspace connected, from that service only. Leave provider out when the user\'s own code sends the event.',
   },
   {
     type: "action",

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { BILLING_EVENT_INFO, type BillingEventType } from "../billing-events";
+import { BILLING_EVENT_INFO, triggerProviderProblem, type BillingEventType } from "../billing-events";
 import { emailDesignDocumentSchema } from "../emailDesign";
-import { LIFECYCLE_PLAN, LIFECYCLE_PLAN_ITEM_IDS, findLifecyclePlanItem, lifecyclePlanEmails, lifecyclePlanWorkflow } from "../lifecycle-plan";
+import { LIFECYCLE_PLAN, LIFECYCLE_PLAN_ITEM_IDS, findLifecyclePlanItem, lifecyclePlanEmails, lifecyclePlanWorkflow, startsOnBilling } from "../lifecycle-plan";
 import { htmlToPlainText } from "../renderer/htmlToText";
 import { renderEmailDesign } from "../renderer/renderEmailDesign";
 import { INTEGRATION_ADAPTERS } from "../services/integrations/adapters";
@@ -129,7 +129,7 @@ describe("lifecycle plan", () => {
 
 describe("inactive customers", () => {
   const item = findLifecyclePlanItem("inactive")!;
-  const triggerData = (event?: string) => lifecyclePlanWorkflow(item, event).nodes.find((n) => n.type === "trigger")!.data;
+  const triggerData = (activityEvent?: string) => lifecyclePlanWorkflow(item, { activityEvent }).nodes.find((n) => n.type === "trigger")!.data;
 
   it("watch the event the user named", () => {
     expect(stoppedEventOf(triggerData("project_opened"))).toEqual({ event: "project_opened", days: 14 });
@@ -146,7 +146,30 @@ describe("inactive customers", () => {
 
   it("change nothing in an item that watches no event of the app", () => {
     const dunning = findLifecyclePlanItem("dunning")!;
-    expect(lifecyclePlanWorkflow(dunning, "project_opened")).toBe(dunning.workflow);
+    expect(lifecyclePlanWorkflow(dunning, { activityEvent: "project_opened" })).toBe(dunning.workflow);
+  });
+});
+
+describe("the service customers pay through", () => {
+  const triggerData = (item: (typeof LIFECYCLE_PLAN)[number], provider: "stripe" | "paddle") =>
+    lifecyclePlanWorkflow(item, { provider }).nodes.find((n) => n.type === "trigger")!.data;
+
+  it("starts every item but the one that watches the app", () => {
+    expect(LIFECYCLE_PLAN.filter((i) => !startsOnBilling(i)).map((i) => i.id)).toEqual(["inactive"]);
+    for (const item of LIFECYCLE_PLAN) {
+      for (const { provider } of INTEGRATION_ADAPTERS) {
+        const data = triggerData(item, provider);
+        expect(data.provider, item.id).toBe(startsOnBilling(item) ? provider : undefined);
+        expect(triggerProviderProblem(data), item.id).toBeNull();
+      }
+    }
+  });
+
+  it("is the only one that starts them", () => {
+    const data = triggerData(findLifecyclePlanItem("dunning")!, "stripe");
+    const starts = (provider: string) => triggerAccepts(data, { name: "payment_failed", payload: { provider } }, { email: "a@b.co" });
+    expect(starts("stripe")).toBe(true);
+    expect(starts("paddle")).toBe(false);
   });
 });
 
