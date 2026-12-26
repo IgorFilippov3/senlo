@@ -26,6 +26,12 @@ export interface BillingUpdate {
    * may tell of the same change.
    */
   eventKey?: string;
+  /**
+   * With a payment of kind `renewal`, when the service does not say whether
+   * it was declined before: when it was billed. A `payment_failed` of the
+   * contact since then makes it `recovered`.
+   */
+  renewalBilledAt?: Date;
 }
 
 /** The integration's subscriptions as last remembered (`BillingUpdate.subscription`), by the service's id. */

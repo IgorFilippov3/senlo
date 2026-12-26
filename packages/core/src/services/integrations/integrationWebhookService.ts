@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { BillingAttributes, BillingEventType } from "../../billing-events";
+import type { BillingAttributes, BillingEvent, BillingEventType } from "../../billing-events";
 import type { Integration, IntegrationSubscription, IntegrationWebhook } from "../../domain";
 import { QuotaExceededError } from "../../errors";
 import { consoleLogger, logError, type Logger } from "../../logger";
@@ -17,7 +17,7 @@ import { IntegrationApiError, UnusableWebhookError, type IntegrationAdapter, typ
 export interface IntegrationWebhookRepositories {
   integrations: Pick<IIntegrationRepository, "findById" | "update" | "recordWebhook" | "findSubscription" | "saveSubscription">;
   contacts: Pick<ContactRepository, "findByEmailAnyCase" | "update" | "mergeAttributes">;
-  contactEvents: Pick<IContactEventRepository, "findByIdempotencyKey">;
+  contactEvents: Pick<IContactEventRepository, "findByIdempotencyKey" | "existsSince">;
 }
 
 /** Shown in the webhook log; what exactly went wrong is in the server's log. */
@@ -94,12 +94,13 @@ export class IntegrationWebhookService {
       if (update.event) {
         // Before the event, so that its entry notes when it came.
         await this.describeEvent(projectId, update.event.name);
+        const event = await this.withRecovery(update.event, contact.id, update.renewalBilledAt);
         try {
           const { duplicate } = await this.automation.handleEvent({
             projectId,
             contactId: contact.id,
-            name: update.event.name,
-            payload: { ...update.event.payload },
+            name: event.name,
+            payload: { ...event.payload },
             idempotencyKey: update.eventKey ? `${integration.provider}:${update.eventKey}` : idempotencyKey,
           });
           if (duplicate) {
@@ -134,6 +135,17 @@ export class IntegrationWebhookService {
       await this.note(integration, webhook, { outcome: "failed", detail });
       throw error;
     }
+  }
+
+  /**
+   * A renewal that was declined first, and then paid by the customer
+   * themselves: only Senlo's own record of `payment_failed` tells. That
+   * record outlives the event log.
+   */
+  private async withRecovery(event: BillingEvent, contactId: number, billedAt: Date | undefined): Promise<BillingEvent> {
+    if (event.name !== "payment_succeeded" || event.payload.payment_kind !== "renewal" || !billedAt) return event;
+    if (!(await this.repos.contactEvents.existsSince(contactId, "payment_failed", billedAt))) return event;
+    return { ...event, payload: { ...event.payload, payment_kind: "recovered" } };
   }
 
   /** For the Events page and the builder only: a failure is logged and the event goes on. */

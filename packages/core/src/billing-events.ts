@@ -94,6 +94,13 @@ export interface BillingAttributes {
   billing_customer_since: string | null;
 }
 
+/**
+ * What a payment was for. `first`: the first one of a subscription, after a
+ * trial too; `change`: what a new plan costs on top; `recovered`: a renewal
+ * that was declined before; `renewal`: one that went through by itself.
+ */
+export type PaymentKind = "first" | "one_time" | "change" | "recovered" | "renewal";
+
 /** What some events carry on top. Dates are ISO 8601 in UTC. */
 interface BillingPayloadExtras {
   trial_started: { trial_ends_at: string | null };
@@ -101,7 +108,7 @@ interface BillingPayloadExtras {
   subscription_started: unknown;
   subscription_updated: { previous_plan: string | null; previous_amount: number | null };
   subscription_canceled: { reason: string | null };
-  payment_succeeded: unknown;
+  payment_succeeded: { payment_kind: PaymentKind | null };
   payment_failed: { update_url: string | null };
   refund_issued: unknown;
 }
@@ -158,7 +165,14 @@ const INFO: { [T in BillingEventType]: { description: string; fields: FieldsOf<T
   },
   payment_succeeded: {
     description: "A customer's payment went through: the first one of a subscription, a renewal or a single purchase.",
-    fields: common("What was paid"),
+    fields: {
+      ...common("What was paid"),
+      payment_kind: {
+        type: "string",
+        description:
+          "What it was for: first (of a subscription, after a trial too), one_time, change (of the plan), recovered (a renewal that was declined before) or renewal",
+      },
+    },
   },
   payment_failed: {
     description: "A customer's payment was declined.",
@@ -216,6 +230,7 @@ export function billingSample(eventName: string | null | undefined): Record<stri
       previous_amount: 19,
       update_url: null,
       reason: null,
+      payment_kind: "first",
     },
   };
 }

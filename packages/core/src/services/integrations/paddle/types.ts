@@ -63,6 +63,10 @@ export interface PaddleTransaction {
   currency_code: string;
   /** `grand_total`: after discount, tax and credit. `balance`: what of it is still due. */
   details: { totals: { grand_total: string; balance?: string | null } };
+  /** What a subscription's transaction is billed for. */
+  billing_period?: { starts_at: string; ends_at: string } | null;
+  /** Every attempt to pay it, by Paddle and by the customer. */
+  payments?: Array<{ status: string }> | null;
   /** The account's payment page with this transaction. */
   checkout?: { url?: string | null } | null;
 }

@@ -6,7 +6,7 @@ import { BILLING_EVENTS_OF, billingMoney, type BillingEvent, type BillingPayload
 import { constantTimeEqual, hmacHex } from "../../../signing";
 import { IntegrationApiError, type BillingUpdate, type IntegrationFetch, type IntegrationAdapter } from "../types";
 import { stripeGet, stripeRequest, type StripeGet } from "./stripeApi";
-import { billingOf, cachedProductName, canceledBilling, isoDate, mainItem, sameItems, subscriptionPrice, type ProductName } from "./stripeBilling";
+import { billingOf, cachedProductName, canceledBilling, isoDate, mainItem, paymentKind, sameItems, subscriptionPrice, type ProductName } from "./stripeBilling";
 import { stripeCustomers } from "./stripeImport";
 import { connectStripe, disconnectStripe, type StripeConfig } from "./stripeConnection";
 import type { StripeCharge, StripeCheckoutSession, StripeCustomer, StripeEvent, StripeInvoice, StripeItem, StripeList, StripeSubscription } from "./types";
@@ -199,12 +199,14 @@ class StripeReader {
       plan = { plan: await this.planName(subscription.items.data), interval, interval_count };
     }
     const payload = { ...billingMoney(paid ? invoice.amount_paid : invoice.amount_remaining, invoice.currency), ...plan, provider };
+    const kind = paid ? paymentKind(invoice, subscription) : null;
     return {
       customer: contactOf(customer),
       event: paid
-        ? { name: "payment_succeeded", payload }
+        ? { name: "payment_succeeded", payload: { ...payload, payment_kind: kind } }
         : { name: "payment_failed", payload: { ...payload, update_url: invoice.hosted_invoice_url ?? null } },
       attributes: (await billingOf(customer, subscriptions, this.productName)) ?? undefined,
+      ...(kind === "renewal" ? { renewalBilledAt: new Date(invoice.created * 1000) } : {}),
     };
   }
 
@@ -223,7 +225,10 @@ class StripeReader {
         email: customer?.email ?? session.customer_details?.email ?? null,
         name: customer?.name ?? session.customer_details?.name ?? null,
       },
-      event: { name: "payment_succeeded", payload: { ...billingMoney(session.amount_total, session.currency), ...NO_PLAN, provider } },
+      event: {
+        name: "payment_succeeded",
+        payload: { ...billingMoney(session.amount_total, session.currency), ...NO_PLAN, provider, payment_kind: "one_time" },
+      },
     };
   }
 

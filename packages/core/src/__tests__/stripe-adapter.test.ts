@@ -43,6 +43,9 @@ const subscription = (over: Record<string, unknown> = {}, items = [item()]) => (
 });
 
 const invoice = (over: Record<string, unknown> = {}) => ({
+  created: at("2026-12-20T00:00:00Z"),
+  attempt_count: 1,
+  lines: { data: [{ period: { start: at("2026-12-20T00:00:00Z"), end: at("2027-01-20T00:00:00Z") } }] },
   customer: "cus_1",
   currency: "usd",
   amount_paid: 2900,
@@ -220,9 +223,40 @@ describe("invoices", () => {
   it("a paid one is a payment with its plan", async () => {
     expect(await setup().read("invoice.paid", invoice())).toEqual({
       customer: { email: "bob@x.co", name: "Bob" },
-      event: { name: "payment_succeeded", payload: PRO },
+      event: { name: "payment_succeeded", payload: { ...PRO, payment_kind: "renewal" } },
       attributes: ACTIVE,
+      renewalBilledAt: new Date("2026-12-20T00:00:00Z"),
     });
+  });
+
+  it.each([
+    ["first", { billing_reason: "subscription_create" }],
+    ["renewal", { billing_reason: "subscription_cycle" }],
+    ["recovered", { billing_reason: "subscription_cycle", attempt_count: 2 }],
+    ["change", { billing_reason: "subscription_update" }],
+    ["renewal", { billing_reason: "subscription_threshold" }],
+    ["first", { billing_reason: "quote_accept" }],
+    ["one_time", { billing_reason: "quote_accept", parent: null }],
+    ["one_time", { billing_reason: "manual", parent: null }],
+    [null, { billing_reason: "automatic_pending_invoice_item_invoice" }],
+    [null, { billing_reason: null }],
+  ])("says what the payment was for: %s for %o", async (kind, over) => {
+    const update = await setup().read("invoice.paid", invoice(over));
+    expect(update?.event).toMatchObject({ payload: { payment_kind: kind } });
+    // Only a renewal is worth checking for an earlier decline.
+    expect(Boolean(update?.renewalBilledAt)).toBe(kind === "renewal");
+  });
+
+  it("the payment that ends a trial is the first one, the next is a renewal", async () => {
+    const { read } = setup({ subscriptions: [subscription({ trial_end: at("2026-12-20T00:00:00Z") })] });
+    const paid = async (over: Record<string, unknown>) => (await read("invoice.paid", invoice(over)))?.event?.payload;
+    expect(await paid({})).toMatchObject({ payment_kind: "first" });
+    // Declined at first, or the trial was ended early.
+    expect(await paid({ attempt_count: 3 })).toMatchObject({ payment_kind: "first" });
+    expect(await paid({ billing_reason: "subscription_update" })).toMatchObject({ payment_kind: "first" });
+    const next = { lines: { data: [{ period: { start: at("2027-01-20T00:00:00Z"), end: at("2027-02-20T00:00:00Z") } }] } };
+    expect(await paid(next)).toMatchObject({ payment_kind: "renewal" });
+    expect(await paid({ ...next, billing_reason: "subscription_update" })).toMatchObject({ payment_kind: "change" });
   });
 
   it("a declined one carries what is due and where to pay it", async () => {
@@ -268,7 +302,7 @@ describe("single purchases in Checkout", () => {
     invoice_creation: { enabled: false },
     ...over,
   });
-  const SALE = { ...PRO, amount: 99, amount_formatted: "$99.00", plan: null, interval: null, interval_count: null };
+  const SALE = { ...PRO, amount: 99, amount_formatted: "$99.00", plan: null, interval: null, interval_count: null, payment_kind: "one_time" };
 
   it("one is a payment without a plan, the buyer known by what they typed", async () => {
     const { read, fetch } = setup();

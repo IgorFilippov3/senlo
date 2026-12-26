@@ -40,6 +40,21 @@ Deleting an event removes its description only. Your app can go on sending it, a
 
 Open an event to see the request that sends it, in curl and Node, with a sample value for each field. Send events from your server, so the API key stays secret.
 
+### Payments of your own app
+
+Without Stripe or Paddle, send `payment_succeeded` yourself, with the fields they use:
+
+```json
+{
+  "event": "payment_succeeded",
+  "email": "ada@example.com",
+  "idempotencyKey": "payment-1049",
+  "payload": { "amount": 29.5, "currency": "USD", "payment_kind": "first" }
+}
+```
+
+`amount` is a number in the currency's main unit: 29.5, not 2950. `payment_kind` is `first`, `one_time`, `change`, `recovered` or `renewal`, with the same meaning as [Stripe's](../integrations/stripe.mdx#kinds-of-payment). Send `renewal` for ordinary renewals of a subscription, so they can be told from the payments an email brought.
+
 ## In automations
 
 A **Custom event** trigger, a **Wait for event** step, the goal and a history rule all pick from the same list, with each event's description. **Create event** at its end describes a new one without leaving the automation. A name can also be typed by hand.

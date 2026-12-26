@@ -48,6 +48,8 @@ const transaction = ({ total = "2900", balance = "0", ...over }: Record<string, 
   subscription_id: "sub_1",
   origin: "subscription_recurring",
   currency_code: "USD",
+  billing_period: { starts_at: "2027-01-01T00:00:00Z", ends_at: "2027-02-01T00:00:00Z" },
+  payments: [{ status: "captured" }],
   details: { totals: { grand_total: total, balance } },
   checkout: { url: "https://app.example.com/pay?_ptxn=txn_1" },
   ...over,
@@ -245,10 +247,39 @@ describe("Paddle payments and refunds", () => {
   it("a completed transaction is a payment, with tax; one of 0 is not", async () => {
     expect(await setup().read("transaction.completed", transaction({ total: "3480" }))).toEqual({
       customer: { email: "bob@x.co", name: "Bob" },
-      event: { name: "payment_succeeded", payload: { ...PRO, amount: 34.8, amount_formatted: "$34.80" } },
+      event: { name: "payment_succeeded", payload: { ...PRO, amount: 34.8, amount_formatted: "$34.80", payment_kind: "renewal" } },
       attributes: ACTIVE,
     });
     expect(await setup().read("transaction.completed", transaction({ total: "0" }))).toBeNull();
+  });
+
+  it.each([
+    ["first", { origin: "web" }],
+    ["first", { origin: "api" }],
+    ["one_time", { origin: "web", subscription_id: null }],
+    ["one_time", { origin: "api", subscription_id: null }],
+    ["one_time", { origin: "subscription_charge" }],
+    ["change", { origin: "subscription_update" }],
+    ["renewal", { origin: "subscription_recurring" }],
+    ["recovered", { origin: "subscription_recurring", payments: [{ status: "captured" }, { status: "error" }] }],
+    [null, { origin: "subscription_payment_method_change" }],
+    [null, { origin: "something_new" }],
+  ])("says what the payment was for: %s for %o", async (kind, over) => {
+    expect((await setup().read("transaction.completed", transaction(over)))?.event).toMatchObject({ payload: { payment_kind: kind } });
+  });
+
+  it("the payment that ends a trial is the first one, the next is a renewal", async () => {
+    const billing_period = { starts_at: "2026-12-20T00:00:03Z", ends_at: "2027-01-20T00:00:00Z" };
+    const paid = async (sub: unknown, over: Record<string, unknown> = {}) =>
+      (await setup({ subscriptions: [sub] }).read("transaction.completed", transaction({ billing_period, ...over })))?.event?.payload;
+    // Paddle may not have moved the subscription on yet when the webhook is read.
+    const trialing = subscription({ status: "trialing", first_billed_at: null }, [item({ trial: "2026-12-20T00:00:00Z" })]);
+    const billed = subscription({ first_billed_at: "2026-12-20T00:00:03Z" });
+    expect(await paid(trialing)).toMatchObject({ payment_kind: "first" });
+    expect(await paid(billed)).toMatchObject({ payment_kind: "first" });
+    expect(await paid(billed, { payments: [{ status: "captured" }, { status: "error" }] })).toMatchObject({ payment_kind: "first" });
+    const next = { billing_period: { starts_at: "2027-01-20T00:00:00Z", ends_at: "2027-02-20T00:00:00Z" } };
+    expect(await paid(billed, next)).toMatchObject({ payment_kind: "renewal" });
   });
 
   it("a purchase without a subscription has no plan and leaves the billing alone", async () => {

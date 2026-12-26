@@ -37,7 +37,7 @@ You can also connect Stripe from an automation: choose the trigger **External ap
 | `subscription_started` | A subscription becomes active: bought at once, or after its trial. | |
 | `subscription_updated` | The plan, the price or the quantity changes. Renewals are not updates. | `previous_plan`, `previous_amount` |
 | `subscription_canceled` | A subscription ends. | `reason`: what the customer chose (`too_expensive`), otherwise Stripe's reason (`payment_failed`) |
-| `payment_succeeded` | An invoice is paid, or a single purchase in Stripe Checkout or through a payment link. A trial's invoice of 0 is not a payment, and a bank debit counts once the money has come. | |
+| `payment_succeeded` | An invoice is paid, or a single purchase in Stripe Checkout or through a payment link. A trial's invoice of 0 is not a payment, and a bank debit counts once the money has come. | `payment_kind`: [what it was for](#kinds-of-payment) |
 | `payment_failed` | A renewal is declined. A card declined at checkout is left out: the customer sees it there. | `update_url`: the invoice page where the customer pays or changes the card |
 | `refund_issued` | A payment is refunded, all of it or a part. | |
 
@@ -54,9 +54,23 @@ Every event carries the same fields as [Paddle's](./paddle.mdx), so to move an a
 
 A field Stripe does not say is `null`, never left out. Prices are before discounts and tax; the amount of a payment is what was paid.
 
+### Kinds of payment
+
+`payment_kind` in `payment_succeeded` says what the payment was for. Use it in a filter: "`payment_kind` is `first`" starts a thank-you on the first payment and not on every renewal.
+
+| `payment_kind` | The payment |
+| --- | --- |
+| `first` | The first one of a subscription, at checkout or when its trial ends |
+| `one_time` | A single purchase, or an invoice you made by hand |
+| `change` | What a new plan or more seats cost on top |
+| `recovered` | A renewal that was declined before, whether Stripe's retry went through or the customer paid it |
+| `renewal` | A renewal that went through at once, or usage charged ahead of it |
+
+It is `null` when Stripe does not say. When a discount makes the first month free, the first payment comes with the second month and is a `renewal`.
+
 ### Single purchases
 
-A purchase without a subscription, such as lifetime access, sends `payment_succeeded` with `plan` and `interval` empty. To start an automation on those only, not on renewals, choose **Payment succeeded** and add the filter "`interval` is not set". Tell products apart by `amount`.
+A purchase without a subscription, such as lifetime access, sends `payment_succeeded` with `plan` and `interval` empty. To start an automation on those only, not on renewals, choose **Payment succeeded** and add the filter "`payment_kind` is `one_time`". Tell products apart by `amount`.
 
 Payments taken with your own form, without Checkout, a payment link or an invoice, send nothing. Send [an event from your app](../api/events.mdx) for those.
 

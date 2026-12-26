@@ -2,10 +2,10 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { billingMoney, monthlyAmount, type BillingAttributes, type BillingStatus } from "../../../billing-events";
+import { billingMoney, monthlyAmount, type BillingAttributes, type BillingStatus, type PaymentKind } from "../../../billing-events";
 import type { IntegrationSubscription } from "../../../domain";
 import type { PaddleGet } from "./paddleApi";
-import type { PaddleCustomer, PaddleItem, PaddleSubscription } from "./types";
+import type { PaddleCustomer, PaddleItem, PaddleSubscription, PaddleTransaction } from "./types";
 
 /** Of several subscriptions, the one that says most about the customer comes first. */
 export const LIVE_STATUSES: readonly BillingStatus[] = ["active", "trialing", "past_due", "paused"];
@@ -141,4 +141,28 @@ export function isFirstPeriod({ first_billed_at, current_billing_period, items }
     .map((value) => Date.parse(value ?? ""))
     .filter((time) => !Number.isNaN(time));
   return Number.isNaN(period) || starts.length === 0 || period <= Math.max(...starts) + SAME_MOMENT_MS;
+}
+
+/**
+ * What a completed transaction was for. The first payment after a trial is
+ * charged by Paddle itself, as a renewal is, so the period it pays for tells
+ * them apart. Null for an origin that does not say.
+ */
+export function paymentKind(transaction: PaddleTransaction, subscription: PaddleSubscription | null): PaymentKind | null {
+  switch (transaction.origin) {
+    case "web":
+    case "api":
+      return subscription ? "first" : "one_time";
+    case "subscription_charge":
+      return "one_time";
+    case "subscription_update":
+      return "change";
+    case "subscription_recurring": {
+      const period = transaction.billing_period ?? subscription?.current_billing_period;
+      if (subscription && period && isFirstPeriod({ ...subscription, current_billing_period: period })) return "first";
+      return transaction.payments?.some(({ status }) => status === "error") ? "recovered" : "renewal";
+    }
+    default:
+      return null;
+  }
 }

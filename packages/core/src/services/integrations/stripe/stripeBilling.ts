@@ -2,9 +2,9 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { billingMoney, monthlyAmount, type BillingAttributes, type BillingPayload, type BillingStatus } from "../../../billing-events";
+import { billingMoney, monthlyAmount, type BillingAttributes, type BillingPayload, type BillingStatus, type PaymentKind } from "../../../billing-events";
 import type { StripeGet } from "./stripeApi";
-import type { StripeCustomer, StripeItem, StripeSubscription } from "./types";
+import type { StripeCustomer, StripeInvoice, StripeItem, StripeSubscription } from "./types";
 
 /** The name of a product, by its id. */
 export type ProductName = (productId: string) => Promise<string | null>;
@@ -95,6 +95,35 @@ export async function billingOf(
 
 export function isoDate(seconds: number | null | undefined): string | null {
   return seconds === null || seconds === undefined ? null : new Date(seconds * 1000).toISOString();
+}
+
+/**
+ * What a paid invoice was for. The first payment after a trial has the
+ * `billing_reason` of a renewal: what tells it is a line that starts when
+ * the trial ends. Null for a reason that does not say.
+ */
+export function paymentKind(invoice: StripeInvoice, subscription: StripeSubscription | null): PaymentKind | null {
+  const trialEnd = subscription?.trial_end;
+  const afterTrial = !!trialEnd && !!invoice.lines?.data.some(({ period }) => period?.start === trialEnd);
+  switch (invoice.billing_reason) {
+    case "subscription_create":
+      return "first";
+    case "subscription_cycle":
+      if (afterTrial) return "first";
+      return (invoice.attempt_count ?? 0) > 1 ? "recovered" : "renewal";
+    case "subscription_update":
+      // A trial ended early is an update of the subscription.
+      return afterTrial ? "first" : "change";
+    case "subscription_threshold":
+      // Usage, charged ahead of the renewal once there is enough of it.
+      return "renewal";
+    case "quote_accept":
+      return subscription ? "first" : "one_time";
+    case "manual":
+      return "one_time";
+    default:
+      return null;
+  }
 }
 
 /** What stays on a contact whose last subscription ended: what they had, and no revenue. */

@@ -20,7 +20,7 @@ const PAID: BillingUpdate = {
   customer: { email: "Bob@X.co", name: "Bob" },
   event: {
     name: "payment_succeeded",
-    payload: { amount: 29, amount_formatted: "$29.00", currency: "USD", plan: "Pro", interval: "month", interval_count: 1, provider: "stripe" },
+    payload: { amount: 29, amount_formatted: "$29.00", currency: "USD", plan: "Pro", interval: "month", interval_count: 1, provider: "stripe", payment_kind: "first" },
   },
   attributes: { billing_status: "active", billing_mrr: 29, billing_plan: undefined },
 };
@@ -29,12 +29,14 @@ function setup({
   integration = {},
   contact = null,
   seen = false,
+  declined = false,
   read = async () => PAID,
   handleEvent = async () => ({ event: null, duplicate: false }),
 }: {
   integration?: Partial<Integration>;
   contact?: Partial<Contact> | null;
   seen?: boolean;
+  declined?: boolean;
   read?: () => Promise<BillingUpdate | null>;
   handleEvent?: () => Promise<{ event: null; duplicate: boolean }>;
 } = {}) {
@@ -52,7 +54,10 @@ function setup({
     update: vi.fn(async (id: number, data: Partial<Contact>) => ({ ...contact, id, ...data }) as Contact),
     mergeAttributes: vi.fn(async () => void order.push("attributes")),
   };
-  const contactEvents = { findByIdempotencyKey: vi.fn(async () => (seen ? ({ id: 5 } as never) : null)) };
+  const contactEvents = {
+    findByIdempotencyKey: vi.fn(async () => (seen ? ({ id: 5 } as never) : null)),
+    existsSince: vi.fn(async (_contactId: number, _name: string, _since: Date) => declined),
+  };
   const audience = {
     addContactQuietly: vi.fn(async (d: { email: string }) => {
       order.push("contact");
@@ -116,6 +121,24 @@ describe("IntegrationWebhookService", () => {
       detail: null,
     });
     expect(s.integrations.update).toHaveBeenCalledWith(42, { lastEventAt: expect.any(Date), status: "active", lastError: null });
+  });
+
+  it("a renewal the customer paid after a decline is recovered", async () => {
+    const billedAt = new Date("2026-12-20T00:00:00Z");
+    const sent = async (declined: boolean, payment_kind: "renewal" | "first", renewalBilledAt?: Date) => {
+      const event = { name: "payment_succeeded" as const, payload: { ...PAID.event!.payload, payment_kind } };
+      const s = setup({ declined, read: async () => ({ ...PAID, event, renewalBilledAt }) });
+      await s.send();
+      return { ...s, payload: s.automation.handleEvent.mock.calls[0]![0].payload };
+    };
+
+    const recovered = await sent(true, "renewal", billedAt);
+    expect(recovered.payload).toMatchObject({ amount: 29, payment_kind: "recovered" });
+    expect(recovered.contactEvents.existsSince).toHaveBeenCalledWith(7, "payment_failed", billedAt);
+    expect((await sent(false, "renewal", billedAt)).payload).toMatchObject({ payment_kind: "renewal" });
+    // The service has said it all.
+    expect((await sent(true, "renewal")).payload).toMatchObject({ payment_kind: "renewal" });
+    expect((await sent(true, "first", billedAt)).payload).toMatchObject({ payment_kind: "first" });
   });
 
   it("puts the event into the registry, and goes on when that fails", async () => {

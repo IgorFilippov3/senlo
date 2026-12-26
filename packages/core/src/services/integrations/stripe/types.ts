@@ -44,11 +44,16 @@ export interface StripeSubscription {
 }
 
 export interface StripeInvoice {
+  created: number;
   customer?: string | null;
   currency: string;
   amount_paid: number;
   amount_remaining: number;
   billing_reason?: string | null;
+  /** Grows with Stripe's own retries only: not when the customer pays by hand after a decline. */
+  attempt_count?: number;
+  /** What each line is billed for. */
+  lines?: { data: Array<{ period?: { start: number; end: number } | null }> } | null;
   hosted_invoice_url?: string | null;
   parent?: { subscription_details?: { subscription?: string | null } | null } | null;
 }

@@ -14,6 +14,7 @@ import {
   isFirstPeriod,
   itemsKey,
   LIVE_STATUSES,
+  paymentKind,
   planName,
   rememberedOf,
   trialEnd,
@@ -158,7 +159,10 @@ class PaddleReader {
     const { grand_total } = transaction.details.totals;
     // A trial starts with a transaction of 0, and so does a change of the card.
     if (!(Number(grand_total) > 0)) return null;
-    return this.money(transaction, grand_total, (payload) => ({ name: "payment_succeeded", payload }));
+    return this.money(transaction, grand_total, (payload, subscription) => ({
+      name: "payment_succeeded",
+      payload: { ...payload, payment_kind: paymentKind(transaction, subscription) },
+    }));
   }
 
   private async declined(transaction: PaddleTransaction): Promise<BillingUpdate | null> {
@@ -180,7 +184,7 @@ class PaddleReader {
   private async money(
     { customer_id, subscription_id, currency_code }: Pick<PaddleTransaction, "customer_id" | "subscription_id" | "currency_code">,
     minor: string,
-    event: (payload: BillingPayload) => BillingEvent,
+    event: (payload: BillingPayload, subscription: PaddleSubscription | null) => BillingEvent,
   ): Promise<BillingUpdate | null> {
     if (!customer_id) return null;
     const { customer, subscriptions } = await this.customer(customer_id);
@@ -189,7 +193,10 @@ class PaddleReader {
       : null;
     return {
       customer: contactOf(customer),
-      event: event({ ...billingMoney(minor, currency_code), ...(subscription ? planOf(subscription) : NO_PLAN), provider }),
+      event: event(
+        { ...billingMoney(minor, currency_code), ...(subscription ? planOf(subscription) : NO_PLAN), provider },
+        subscription,
+      ),
       attributes: (await billingOf(customer, subscriptions, this.minorOf)) ?? undefined,
     };
   }
