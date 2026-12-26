@@ -6,7 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { LIFECYCLE_PLAN, findLifecyclePlanItem, type LifecyclePlanItemId, type RegistryEvent } from "@senlo/core";
-import { StarterAutomationsList, activityEventGuess, planEmailsLabel, similarWarning } from "@senlo/features";
+import { StarterAutomationsList, activityEventGuess, planEmailsLabel, similarWarning, starterPlace } from "@senlo/features";
 
 describe("the starter automations in words", () => {
   it("says that the emails go out one after another", () => {
@@ -18,6 +18,21 @@ describe("the starter automations in words", () => {
     expect(similarWarning([])).toBeNull();
     expect(similarWarning([{ id: 1, name: "Old", status: "ARCHIVED" }])).toBeNull();
     expect(similarWarning([{ id: 1, name: "My dunning", status: "ACTIVE" }])).toContain('"My dunning"');
+  });
+});
+
+describe("starterPlace", () => {
+  const items = (added: number) =>
+    LIFECYCLE_PLAN.map((item, i) => ({ id: item.id, workflow: i < added ? { id: i + 1, name: item.name, status: "DRAFT" as const } : null, similar: [] }));
+
+  it("is the list of automations, then the page for a new one, never both", () => {
+    expect(starterPlace({ items: items(0), hidden: false })).toBe("list");
+    expect(starterPlace({ items: items(0), hidden: true })).toBe("new");
+    expect(starterPlace({ items: items(1), hidden: true })).toBe("new");
+  });
+
+  it("is nowhere once all are added", () => {
+    for (const hidden of [true, false]) expect(starterPlace({ items: items(LIFECYCLE_PLAN.length), hidden })).toBeNull();
   });
 });
 

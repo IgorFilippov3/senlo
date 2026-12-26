@@ -2,7 +2,17 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { LifecyclePlanItem, LifecyclePlanItemState, RegistryEvent } from "@senlo/core";
+import type { LifecyclePlanItem, LifecyclePlanItemState, LifecyclePlanState, RegistryEvent } from "@senlo/core";
+
+/**
+ * Where the starter automations are offered, never on two pages at once:
+ * on the list of automations until something of them is added or they are
+ * hidden, then on the page for a new one while any is left to add.
+ */
+export function starterPlace({ items, hidden }: Pick<LifecyclePlanState, "items" | "hidden">): "list" | "new" | null {
+  if (items.every((item) => item.workflow)) return null;
+  return hidden ? "new" : "list";
+}
 
 /** "3 emails over 7 days": they go out one after another, they are not a choice. */
 export function planEmailsLabel({ emails, timing }: Pick<LifecyclePlanItem, "emails" | "timing">): string {

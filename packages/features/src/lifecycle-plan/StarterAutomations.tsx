@@ -14,16 +14,16 @@ import { ConnectServiceButtons } from "../integrations/ConnectServiceButtons";
 import { isConnected } from "../integrations/billingConnection";
 import { FormErrorBanner } from "../shared/FormErrorBanner";
 import { AddPlanDialog } from "./AddPlanDialog";
-import { ownEvents } from "./planText";
+import { ownEvents, starterPlace } from "./planText";
 import { PlanEmailDialog } from "./PlanEmailDialog";
 import { StarterAutomationsList } from "./StarterAutomationsList";
 
 export interface StarterAutomationsProps {
   projectId: number;
   /**
-   * `offer` (default): shown by itself until something of it is added or
-   * the user hides it. `catalog`: on a page the user opened to add an
-   * automation, always there, with what is left to add.
+   * `offer` (default): on the list of automations, until something of it is
+   * added or the user hides it. `catalog`: on the page for a new automation,
+   * from then on, as one line that opens what is left to add.
    */
   mode?: "offer" | "catalog";
   /** After the drafts were added. */
@@ -44,6 +44,8 @@ export function StarterAutomations({ projectId, mode = "offer", onAdded }: Start
   /** What the user ticked and unticked. */
   const [choice, setChoice] = useState<ReadonlyMap<LifecyclePlanItemId, boolean>>(new Map());
   const [adding, setAdding] = useState(false);
+  /** The catalog's line was opened. */
+  const [opened, setOpened] = useState(false);
   const [email, setEmail] = useState<{ item: LifecyclePlanItem; ref: string } | null>(null);
 
   // The events decide what is ticked at first.
@@ -53,7 +55,21 @@ export function StarterAutomations({ projectId, mode = "offer", onAdded }: Start
     return state && !state.workflow ? [{ item, similar: state.similar }] : [];
   });
   // An open dialog stays: it may be telling that a part of it failed.
-  if (!adding && (offered.length === 0 || (mode === "offer" && plan.hidden))) return null;
+  if (!adding && starterPlace(plan) !== (mode === "offer" ? "list" : "new")) return null;
+
+  if (mode === "catalog" && !opened) {
+    return (
+      <Card className="flex flex-wrap items-center justify-between gap-3 border-zinc-200 px-5 py-3">
+        <p className="text-sm text-zinc-600">
+          <span className="font-semibold text-zinc-900">Starter automations:</span> {offered.length} more with{" "}
+          {offered.length === 1 ? "its emails" : "their emails"} written
+        </p>
+        <Button variant="outline" size="sm" onClick={() => setOpened(true)}>
+          Show
+        </Button>
+      </Card>
+    );
+  }
 
   const connected = (integrations ?? []).filter(isConnected);
   const events = registry?.events ?? [];
@@ -74,9 +90,13 @@ export function StarterAutomations({ projectId, mode = "offer", onAdded }: Start
           </p>
         </div>
         <div className="flex items-center gap-2">
-          {mode === "offer" && (
+          {mode === "offer" ? (
             <Button variant="ghost" onClick={() => hide.mutate()} disabled={hide.isPending} title="You will find them under Create Automation">
               Hide
+            </Button>
+          ) : (
+            <Button variant="ghost" onClick={() => setOpened(false)}>
+              Close
             </Button>
           )}
           <Button onClick={() => setAdding(true)} disabled={chosen.length === 0}>

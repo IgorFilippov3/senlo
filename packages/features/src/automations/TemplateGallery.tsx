@@ -47,15 +47,13 @@ function TemplateCard({ template, onOpen }: { template: WorkflowTemplate; onOpen
   );
 }
 
-/** Template cards, filtered by category (`showFilter`), or a fixed set without the filter. */
+/** Template cards, filtered by category. */
 export function TemplateGallery({
   templates,
   onOpen,
-  showFilter = true,
 }: {
   templates: WorkflowTemplate[];
   onOpen: (template: WorkflowTemplate) => void;
-  showFilter?: boolean;
 }) {
   const [category, setCategory] = useState<WorkflowTemplateCategory | "all">("all");
   const shown = templates
@@ -64,22 +62,20 @@ export function TemplateGallery({
 
   return (
     <div className="space-y-4">
-      {showFilter && (
-        <div className="flex flex-wrap gap-2">
-          {[{ id: "all" as const, label: "All" }, ...WORKFLOW_TEMPLATE_CATEGORIES].map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => setCategory(c.id)}
-              className={`px-3 py-1.5 rounded-full text-sm border ${
-                category === c.id ? "bg-gray-900 text-white border-gray-900" : "bg-white text-gray-600 border-gray-200 hover:border-gray-300"
-              }`}
-            >
-              {c.label}
-            </button>
-          ))}
-        </div>
-      )}
+      <div className="flex flex-wrap gap-2">
+        {[{ id: "all" as const, label: "All" }, ...WORKFLOW_TEMPLATE_CATEGORIES].map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            onClick={() => setCategory(c.id)}
+            className={`px-3 py-1.5 rounded-full text-sm border ${
+              category === c.id ? "bg-gray-900 text-white border-gray-900" : "bg-white text-gray-600 border-gray-200 hover:border-gray-300"
+            }`}
+          >
+            {c.label}
+          </button>
+        ))}
+      </div>
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {shown.map((t) => (
           <TemplateCard key={t.id} template={t} onOpen={() => onOpen(t)} />

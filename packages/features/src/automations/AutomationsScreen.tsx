@@ -6,25 +6,27 @@
 
 import React, { useState } from "react";
 import { Plus, Upload } from "lucide-react";
-import { WORKFLOW_TEMPLATES, type Workflow, type WorkflowTemplate } from "@senlo/core";
+import type { Workflow } from "@senlo/core";
 import { Button, PageHeader } from "@senlo/ui";
-import { useCreateFromTemplate, useDeleteWorkflow, useProjectWorkflows } from "../data/workflows";
+import { useLifecyclePlan } from "../data/lifecycle-plan";
+import { useDeleteWorkflow, useProjectWorkflows } from "../data/workflows";
 import { useSenloNavigation } from "../layout/navigation-context";
 import { useCurrentWorkspace } from "../workspaces/WorkspaceScope";
+import { starterPlace } from "../lifecycle-plan/planText";
 import { StarterAutomations } from "../lifecycle-plan/StarterAutomations";
 import { DeleteWorkflowDialog } from "./WorkflowDialogs";
 import { WorkflowList } from "./WorkflowList";
 import { ImportWorkflowDialog } from "./ImportWorkflowDialog";
-import { TemplateGallery, TemplatePreviewDialog } from "./TemplateGallery";
 
 /** The workspace's automations: list, delete, open one (going live and pausing are on its page). */
 export function AutomationsScreen() {
   const workspace = useCurrentWorkspace();
   const { paths, renderLink, push } = useSenloNavigation();
   const [importOpen, setImportOpen] = useState(false);
-  const [preview, setPreview] = useState<WorkflowTemplate | null>(null);
-  const fromTemplate = useCreateFromTemplate(workspace.id);
   const { data: workflows = [], isLoading } = useProjectWorkflows(workspace.id);
+  const { data: plan, isLoading: planLoading } = useLifecyclePlan(workspace.id);
+  // With no automations yet, the starter ones above say what to do; without them the empty list does.
+  const saysNone = !planLoading && (!plan || starterPlace(plan) !== "list");
   const remove = useDeleteWorkflow();
   const [toDelete, setToDelete] = useState<Workflow | null>(null);
 
@@ -63,8 +65,7 @@ export function AutomationsScreen() {
 
       <StarterAutomations projectId={workspace.id} />
 
-      {/* With none yet, the starter automations and the templates below say what to do. */}
-      {(isLoading || workflows.length > 0) && (
+      {(isLoading || workflows.length > 0 || saysNone) && (
         <section className="space-y-4">
           <h2 className="text-lg font-semibold text-gray-900">All automations</h2>
           <WorkflowList
@@ -72,43 +73,13 @@ export function AutomationsScreen() {
             isLoading={isLoading}
             busyId={busyId}
             onDelete={setToDelete}
+            emptyAction={newAutomationLink("Create Automation")}
             renderLink={(workflow, children, className) =>
               renderLink(paths.automation(workspace.id, workflow.id), children, className ?? "")
             }
           />
         </section>
       )}
-
-      {!isLoading && workflows.length === 0 && (
-        <section className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold text-gray-900">Or start from a template</h2>
-            {renderLink(paths.newAutomation(workspace.id), <span className="text-sm font-medium text-zinc-900 underline underline-offset-4">See all templates</span>, "")}
-          </div>
-          <TemplateGallery
-            templates={WORKFLOW_TEMPLATES.filter((t) => t.popular).slice(0, 3)}
-            showFilter={false}
-            onOpen={(t) => {
-              fromTemplate.reset();
-              setPreview(t);
-            }}
-          />
-        </section>
-      )}
-
-      <TemplatePreviewDialog
-        template={preview}
-        onClose={() => setPreview(null)}
-        isCreating={fromTemplate.isPending}
-        error={fromTemplate.error?.message}
-        onUse={(name) =>
-          preview &&
-          fromTemplate.mutate(
-            { templateId: preview.id, name },
-            { onSuccess: (workflow) => push(paths.automation(workspace.id, workflow.id)) },
-          )
-        }
-      />
 
       <DeleteWorkflowDialog
         isOpen={toDelete !== null}
