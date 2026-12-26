@@ -53,7 +53,9 @@ Without Stripe or Paddle, send `payment_succeeded` yourself, with the fields the
 }
 ```
 
-`amount` is a number in the currency's main unit: 29.5, not 2950. `payment_kind` is `first`, `one_time`, `change`, `recovered` or `renewal`, with the same meaning as [Stripe's](../integrations/stripe.mdx#kinds-of-payment). Send `renewal` for ordinary renewals of a subscription, so they can be told from the payments an email brought.
+`amount` is a number in the currency's main unit: 29.5, not 2950. `payment_kind` is `first`, `one_time`, `change`, `recovered` or `renewal`, with the same meaning as [Stripe's](../integrations/stripe.mdx#kinds-of-payment). Send `renewal` for ordinary renewals of a subscription: they are not counted as [revenue of an automation](./triggers-and-automations.mdx#revenue), every other payment is, also without `payment_kind`. For a refund send `refund_issued` with `amount` and `currency`: it is taken off the contact's last counted payment in that currency.
+
+Always send an `idempotencyKey` that names the payment. If Senlo answers with a `5xx`, send the event again with the same key: it is counted once.
 
 ## In automations
 

@@ -130,7 +130,7 @@ describe("what an automation earned", () => {
       sums: [sum("m1", "EUR", 90_000, 2), sum("m1", "USD", 2900, 1), sum("ab", "USD", 1000, 1, { variant: "A" }), sum("ab", "USD", 500, 2, { variant: "B" })],
     });
     const { total, byStep } = await service.ofAutomation(workflow, since);
-    expect(repo.sums).toHaveBeenCalledWith(10, { since, testProviders: [] });
+    expect(repo.sums).toHaveBeenCalledWith({ workflowId: 10 }, { since, testProviders: [] });
     expect(total).toEqual({
       amounts: [
         { currency: "USD", amountMinor: 4400, payments: 4 },
@@ -160,12 +160,22 @@ describe("what an automation earned", () => {
     expect(await seen([stripe("rk_test_1", { configUnreadable: true })])).toMatchObject({ testProviders: [], connected: false });
   });
 
+  it("adds up all automations of a workspace", async () => {
+    const { service, repo } = setup({ sums: [sum("m1", "USD", 2900), sum("m2", "USD", 100, 1, { testPayments: 1 })] });
+    expect(await service.ofProject(1, since)).toEqual({
+      amounts: [{ currency: "USD", amountMinor: 3000, payments: 2 }],
+      testMode: true,
+      connected: false,
+    });
+    expect(repo.sums).toHaveBeenCalledWith({ projectId: 1 }, { since, testProviders: [] });
+  });
+
   it("adds up the variants over the whole test", async () => {
     const { service, repo } = setup({
       sums: [sum("m1", "USD", 100), sum("ab", "USD", 1000, 1, { variant: "A" }), sum("ab", "EUR", 700, 1, { variant: "B" }), sum("ab", "USD", 500, 2, { variant: "B" })],
     });
     const variants = await service.ofVariants(workflow);
-    expect(repo.sums).toHaveBeenCalledWith(10, { testProviders: [] });
+    expect(repo.sums).toHaveBeenCalledWith({ workflowId: 10 }, { testProviders: [] });
     expect([...variants.keys()]).toEqual(["ab"]);
     expect(variants.get("ab")?.get("A")).toEqual([{ currency: "USD", amountMinor: 1000, payments: 1 }]);
     expect(variants.get("ab")?.get("B")?.map((a) => a.currency)).toEqual(["USD", "EUR"]);

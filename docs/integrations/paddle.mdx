@@ -60,7 +60,7 @@ A field Paddle does not say is `null`, never left out. The amounts of payments a
 
 ### Kinds of payment
 
-`payment_kind` in `payment_succeeded` says what the payment was for. Use it in a filter: "`payment_kind` is `first`" starts a thank-you on the first payment and not on every renewal.
+`payment_kind` in `payment_succeeded` says what the payment was for. Use it in a filter: "`payment_kind` is `first`" starts a thank-you on the first payment and not on every renewal. [Revenue in automation reports](../concepts/triggers-and-automations.mdx#revenue) counts every kind but `renewal`.
 
 | `payment_kind` | The payment |
 | --- | --- |

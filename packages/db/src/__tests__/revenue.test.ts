@@ -302,7 +302,7 @@ describe("the sums of an automation", () => {
     const other = await automation("Other");
     const repo = new RevenueRepository(db);
     const sums = async (since?: Date) =>
-      (await repo.sums(workflowId, { since, testProviders: [] })).sort((a, b) => a.nodeId.localeCompare(b.nodeId) || a.currency.localeCompare(b.currency));
+      (await repo.sums({ workflowId }, { since, testProviders: [] })).sort((a, b) => a.nodeId.localeCompare(b.nodeId) || a.currency.localeCompare(b.currency));
 
     await click(CLICK, { runId: (await other.run()).id });
     await pay(99);
@@ -325,6 +325,19 @@ describe("the sums of an automation", () => {
     expect(await sums(after(DAY + 1))).toEqual([]);
   });
 
+  it("add up to a workspace's, without another workspace's", async () => {
+    const a = await seed();
+    const b = await seed();
+    await a.click(CLICK, { runId: (await (await a.automation("One")).run()).id, nodeId: "m1" });
+    await a.pay(10);
+    await a.click(after(1000), { runId: (await (await a.automation("Two")).run()).id, nodeId: "m2" });
+    await a.pay(20);
+    await b.click(CLICK, { runId: (await (await b.automation()).run()).id });
+    await b.pay(40);
+    const sums = await new RevenueRepository(db).sums({ projectId: a.projectId }, { testProviders: [] });
+    expect(sums.map((s) => s.amountMinor).sort((x, y) => x - y)).toEqual([1000, 2000]);
+  });
+
   it("have test payments only of the services asked for", async () => {
     const { automation, click, pay } = await seed();
     const { workflowId, run } = await automation();
@@ -334,7 +347,7 @@ describe("the sums of an automation", () => {
     await pay(4, {}, from("txn_1", { provider: "paddle", testMode: true }));
     await pay(8, {}, from("in_2"));
     const sums = async (testProviders: Array<"stripe" | "paddle">) => {
-      const [row] = await new RevenueRepository(db).sums(workflowId, { testProviders });
+      const [row] = await new RevenueRepository(db).sums({ workflowId }, { testProviders });
       return [row.amountMinor, row.payments, row.testPayments];
     };
     expect(await sums([])).toEqual([900, 2, 0]);

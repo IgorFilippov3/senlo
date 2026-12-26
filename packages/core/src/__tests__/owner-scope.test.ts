@@ -92,6 +92,26 @@ describe("services in an organization scope", () => {
     await expect(service.getData("alice", 3)).rejects.toThrow(NotFoundError);
   });
 
+  it("has the checked project's revenue of the last 30 days, whatever the chart's period", async () => {
+    const dashboard = {
+      getGlobalStats: vi.fn(async () => ({ totalSent: 0, delivered: 0, bounced: 0, opened: 0, clicked: 0, savedSends: 0 })),
+      getActivityStats: vi.fn(async () => []),
+      getRecentEvents: vi.fn(async () => []),
+    };
+    const earned = { amounts: [{ currency: "USD", amountMinor: 2900, payments: 1 }], testMode: false, connected: true };
+    const ofProject = vi.fn(async (_projectId: number, _since: Date) => earned);
+    const service = new DashboardService(dashboard, projects, guard, { ofProject });
+
+    expect((await service.getData("bob", 3, { days: 7 })).revenue).toEqual(earned);
+    const [projectId, since] = ofProject.mock.calls[0]!;
+    expect(projectId).toBe(3);
+    expect(Math.round((Date.now() - since.getTime()) / 86_400_000)).toBe(30);
+
+    await expect(service.getData("alice", 3)).rejects.toThrow(NotFoundError);
+    expect(ofProject).toHaveBeenCalledTimes(1);
+    expect((await new DashboardService(dashboard, projects, guard).getData("bob", 3)).revenue).toBeNull();
+  });
+
   it("passes only whole, bounded dashboard windows and limits to the repository", async () => {
     const dashboard = {
       getGlobalStats: vi.fn(async () => ({ totalSent: 0, delivered: 0, bounced: 0, opened: 0, clicked: 0, savedSends: 0 })),

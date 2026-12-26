@@ -483,7 +483,7 @@ export interface RevenueAmount {
   payments: number;
 }
 
-/** What an automation earned. Currencies are never added up. */
+/** What an automation, or all of a workspace's, earned. Currencies are never added up. */
 export interface WorkflowRevenue {
   /** The currency with the most payments first. Empty while nothing was paid. */
   amounts: RevenueAmount[];

@@ -3,9 +3,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { AccessGuard, listInScope } from "../access";
-import type { DashboardActivity, DashboardEvent, DashboardStats } from "../domain";
+import type { DashboardActivity, DashboardEvent, DashboardStats, WorkflowRevenue } from "../domain";
 import type { IDashboardRepository, IProjectRepository } from "../ports";
+import { DASHBOARD_REVENUE_DAYS } from "../revenue";
 import { boundedInt } from "../validation";
+import type { RevenueService } from "./revenueService";
 
 /** Longest activity window and most recent events a caller can ask for. */
 const MAX_DAYS = 365;
@@ -20,6 +22,8 @@ export interface DashboardData {
   stats: DashboardStats;
   activity: DashboardActivity[];
   events: DashboardEvent[];
+  /** What the automations' emails earned in the last `DASHBOARD_REVENUE_DAYS` days; null when nothing counts it. */
+  revenue: WorkflowRevenue | null;
 }
 
 /**
@@ -34,6 +38,7 @@ export class DashboardService {
     private readonly dashboard: IDashboardRepository,
     private readonly projects: Pick<IProjectRepository, "findById" | "listForUser" | "listForOrganization">,
     access?: AccessGuard,
+    private readonly revenue: Pick<RevenueService, "ofProject"> | null = null,
   ) {
     this.access = access ?? new AccessGuard(projects);
   }
@@ -68,11 +73,13 @@ export class DashboardService {
     const days = activityDays(options.days);
     const limit = eventLimit(options.eventLimit);
     const projectIds = await this.projectIds(userId, projectId);
-    const [stats, activity, events] = await Promise.all([
+    const since = new Date(Date.now() - DASHBOARD_REVENUE_DAYS * 24 * 60 * 60 * 1000);
+    const [stats, activity, events, revenue] = await Promise.all([
       this.dashboard.getGlobalStats(projectIds),
       this.dashboard.getActivityStats(projectIds, days),
       this.dashboard.getRecentEvents(projectIds, limit),
+      this.revenue?.ofProject(projectId, since) ?? null,
     ]);
-    return { stats, activity, events };
+    return { stats, activity, events, revenue };
   }
 }

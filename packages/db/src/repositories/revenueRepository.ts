@@ -83,7 +83,10 @@ export class RevenueRepository implements IRevenueRepository {
     });
   }
 
-  async sums(workflowId: number, { since, testProviders }: Parameters<IRevenueRepository["sums"]>[1]): Promise<RevenueSum[]> {
+  async sums(
+    of: Parameters<IRevenueRepository["sums"]>[0],
+    { since, testProviders }: Parameters<IRevenueRepository["sums"]>[1],
+  ): Promise<RevenueSum[]> {
     const t = workflowRevenue;
     const count = sql<number>`count(*) FILTER (WHERE ${t.refundOf} IS NULL)::int`;
     const rows = await this.db
@@ -98,7 +101,7 @@ export class RevenueRepository implements IRevenueRepository {
       .from(t)
       .where(
         and(
-          eq(t.workflowId, workflowId),
+          "workflowId" in of ? eq(t.workflowId, of.workflowId) : eq(t.projectId, of.projectId),
           since ? gte(t.paidAt, since) : undefined,
           testProviders.length > 0 ? or(eq(t.testMode, false), inArray(t.provider, [...testProviders])) : eq(t.testMode, false),
         ),

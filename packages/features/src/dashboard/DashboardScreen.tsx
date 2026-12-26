@@ -57,7 +57,7 @@ export function DashboardScreen() {
 
           <DashboardStatsGrid stats={data?.stats} />
 
-          <EngagementStats stats={data?.stats} />
+          <EngagementStats stats={data?.stats} revenue={data?.revenue} />
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
             <div className="lg:col-span-2">

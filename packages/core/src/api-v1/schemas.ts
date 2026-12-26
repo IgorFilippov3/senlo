@@ -4,9 +4,10 @@
 
 import { z } from "zod";
 import { API_PERMISSIONS } from "../api-principal";
+import { billingMoney } from "../billing-events";
 import { emailDesignDocumentSchema } from "../emailDesign";
 import { MAX_HTML_TEMPLATE_LENGTH, isHtmlTemplate, type EmailTemplate } from "../emailTemplate";
-import type { Campaign, Workflow, WorkflowAbTestReport, WorkflowReport, WorkflowRunDetail } from "../domain";
+import type { Campaign, RevenueAmount, Workflow, WorkflowAbTestReport, WorkflowReport, WorkflowRunDetail } from "../domain";
 import { EVENT_FIELD_TYPES, EVENT_SOURCES } from "../domain";
 import { CreateEventDefinitionSchema } from "../event-definition-schema";
 import type { RegistryEvent } from "../event-registry";
@@ -546,6 +547,14 @@ const ApiMessageStatsSchema = z.object({
   unsubscribed: z.number().int().describe("Unsubscribed through the email's link or the one-click header."),
 });
 
+const ApiRevenueAmountsSchema = z.array(
+  z.object({
+    currency: z.string().describe("ISO 4217, such as USD."),
+    amount: z.number().describe("In the currency's main unit: 29.5 is $29.50. Refunds are taken off."),
+    payments: z.number().int().describe("How many payments, refunded ones too."),
+  }),
+);
+
 export const ApiAutomationStatsSchema = z.object({
   automationId: z.number().int(),
   days: z.number().int().describe("The period: the last this many days."),
@@ -581,9 +590,22 @@ export const ApiAutomationStatsSchema = z.object({
         messages: ApiMessageStatsSchema.extend({ channel: z.enum(["email", "sms"]) })
           .nullable()
           .describe("An email or SMS step: what became of its messages over the period's days. Null for other steps."),
+        revenue: ApiRevenueAmountsSchema.describe("What was paid after a click in this step's email. Empty when nothing was, and for other steps."),
       }),
     )
     .describe("Each step's passes that started in the period, by status. Match nodeId with the automation's export."),
+  revenue: z
+    .object({
+      amounts: ApiRevenueAmountsSchema.describe("One per currency, the one with the most payments first. Never add them up."),
+      testMode: z.boolean().describe("Some of it was paid with a test key of Stripe or Paddle: not real money."),
+      connected: z
+        .boolean()
+        .describe("Stripe or Paddle is connected. When not, only payment_succeeded events of the user's own app count."),
+    })
+    .nullable()
+    .describe(
+      "What contacts paid in the period within 7 days of a click in the automation's emails; a payment goes to the email clicked last. Ordinary renewals are left out. Null when channel is not email.",
+    ),
   series: z.array(
     z.object({
       timestamp: isoDate.describe("The bucket's start."),
@@ -628,6 +650,9 @@ export const ApiAutomationAbTestsSchema = z.object({
 });
 export type ApiAutomationAbTests = z.infer<typeof ApiAutomationAbTestsSchema>;
 
+const toApiRevenue = (amounts: readonly RevenueAmount[]) =>
+  amounts.map(({ currency, amountMinor, payments }) => ({ currency, amount: billingMoney(amountMinor, currency).amount ?? 0, payments }));
+
 const iso = (d: Date | string | null | undefined) => (d ? new Date(d).toISOString() : null);
 
 export function toApiAutomation(w: Workflow): ApiAutomation {
@@ -661,7 +686,9 @@ export function toApiAutomationStats(automationId: number, report: WorkflowRepor
       failed: n.failed,
       exited: n.exited ?? 0,
       messages: n.messages ?? null,
+      revenue: toApiRevenue(n.revenue ?? []),
     })),
+    revenue: report.revenue && { ...report.revenue, amounts: toApiRevenue(report.revenue.amounts) },
     series: report.series,
   };
 }

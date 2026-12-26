@@ -11,6 +11,9 @@ import type { RevenueAmount } from "./domain";
 /** How long after a click in an automation's email a payment counts for it. */
 export const REVENUE_WINDOW_DAYS = 7;
 
+/** The period of the revenue on a workspace's dashboard. */
+export const DASHBOARD_REVENUE_DAYS = 30;
+
 /** One amount per currency, the currency with the most payments first. */
 export function addUpRevenue(amounts: readonly RevenueAmount[]): RevenueAmount[] {
   const totals = new Map<string, RevenueAmount>();

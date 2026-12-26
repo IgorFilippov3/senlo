@@ -102,6 +102,34 @@ A run that is no longer wanted (the invoice got paid, the user left) is ended wi
 
 **Test run** runs the saved draft for one contact with a sample payload of the trigger event, live or not. The dialog starts with your own address: if the workspace has no contact with it yet, one is created for the test (it counts as a new contact; no `contact_added` event is fired, so no automation starts for it). A new contact can only be made for your own address or a teammate's (self-hosted: the project owner's); an existing contact can be tested whatever its address. Its emails are really sent; delays are skipped and a wait for an event lasts at most a minute. A test run is not counted as a run (on senlo.io, its emails count as emails), does not block a real run of the contact, and stays out of the statistics. Test runs show in the runs list when *Test runs* is ticked.
 
+### Revenue
+
+**Overview** shows what the automation earned in the chosen period, **Messages** how much each email did, and **A/B tests** how much each variant. The workspace's dashboard has the sum of all automations for the last 30 days.
+
+A payment counts for the automation email the contact **clicked last, up to 7 days before they paid**. Someone clicks in "Trial ending" on Monday and pays $29 on Thursday: that email earned $29.
+
+Payments come from [Stripe](../integrations/stripe.mdx) or [Paddle](../integrations/paddle.mdx) once connected, or from [your own app](./events.mdx#payments-of-your-own-app). Nothing is counted for the time before that.
+
+| Payment | Counted |
+| --- | --- |
+| The first one of a subscription, after a trial too | yes |
+| A single purchase | yes |
+| What a new plan or more seats cost on top | yes |
+| A renewal that was declined before | yes |
+| Any other renewal | no: it would have come without the email |
+
+- **Refunds** are taken off the payment they are for, on the day it was paid, so the sum of a past period can still go down. A refund of a payment that was not counted changes nothing. Chargebacks are not taken off.
+- **Currencies** are not converted. The one with the most payments is in large type, and columns sort by it.
+- **Per entered** is the period's revenue divided by the runs that started in it. Someone who entered before and paid now counts in the first number only, so look at a longer period.
+- **Test payments** show while a service is connected with a test key, marked *Test mode*, and disappear once a live key replaces it.
+- **Deleted contacts** leave their payments in the sum, without a link to the person. Deleting an automation deletes its revenue.
+
+#### Why it is less than in Stripe or Paddle
+
+The report answers "what did these emails bring", not "what did we earn". Left out are ordinary renewals, payments of people who did not click (who read the email and went to your site by themselves), payments later than 7 days after the click, clicks in the emails of a trigger, such as a receipt, and in test runs, and customers who pay with another address than the one you write to. Opens do not count: Apple Mail can load the images of an email nobody has read.
+
+It does not prove that the email caused the payment either: some of these people would have paid anyway.
+
 ### Templates
 
 **Create Automation** opens a gallery of ready-made flows: welcome, onboarding with an activation check, confirm-email reminder, invite your team, trial ending, failed payment (dunning), renewal reminder, usage limit upsell, review request, abandoned checkout, re-activation after 14 days idle, win-back after cancel, lead nurture, milestone. A template shows its flow as the editor draws it, its settings and the events your app must send, with an example request for each. **Use template** creates a draft: the steps, the goal and entry rules are set; each email step is labeled with what it should say and starts empty, unless the workspace has a trigger with that name. Choose the emails, then go live.

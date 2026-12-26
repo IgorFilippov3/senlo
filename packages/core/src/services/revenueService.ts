@@ -4,7 +4,7 @@
 
 import { minorAmount } from "../billing-events";
 import type { ContactEvent, IntegrationProvider, RevenueAmount, Workflow, WorkflowRevenue } from "../domain";
-import type { IIntegrationRepository, IRevenueRepository } from "../ports";
+import type { IIntegrationRepository, IRevenueRepository, RevenueSum } from "../ports";
 import { addUpRevenue, inCurrencyOrder, REVENUE_WINDOW_DAYS } from "../revenue";
 import { INTEGRATION_ADAPTERS } from "./integrations/adapters";
 
@@ -42,18 +42,21 @@ export class RevenueService {
     since: Date,
   ): Promise<{ total: WorkflowRevenue; byStep: Map<string, RevenueAmount[]> }> {
     const { connected, testProviders } = await this.services(projectId);
-    const sums = await this.revenue.sums(id, { since, testProviders });
-    const amounts = addUpRevenue(sums);
-    return {
-      total: { amounts, testMode: sums.some((s) => s.testPayments > 0), connected },
-      byStep: groupRevenue(sums, (s) => s.nodeId, amounts),
-    };
+    const sums = await this.revenue.sums({ workflowId: id }, { since, testProviders });
+    const total = totalOf(sums, connected);
+    return { total, byStep: groupRevenue(sums, (s) => s.nodeId, total.amounts) };
+  }
+
+  /** What all the workspace's automations earned since then. */
+  async ofProject(projectId: number, since: Date): Promise<WorkflowRevenue> {
+    const { connected, testProviders } = await this.services(projectId);
+    return totalOf(await this.revenue.sums({ projectId }, { since, testProviders }), connected);
   }
 
   /** What each variant of the automation's A/B tests earned, over the whole test: by step, then by variant. */
   async ofVariants({ id, projectId }: Pick<Workflow, "id" | "projectId">): Promise<Map<string, Map<string, RevenueAmount[]>>> {
     const { testProviders } = await this.services(projectId);
-    const sums = (await this.revenue.sums(id, { testProviders })).filter((s) => s.variant !== "");
+    const sums = (await this.revenue.sums({ workflowId: id }, { testProviders })).filter((s) => s.variant !== "");
     return new Map(
       [...new Set(sums.map((s) => s.nodeId))].map((nodeId) => {
         const ofStep = sums.filter((s) => s.nodeId === nodeId);
@@ -106,6 +109,12 @@ export class RevenueService {
     });
   }
 }
+
+const totalOf = (sums: readonly RevenueSum[], connected: boolean): WorkflowRevenue => ({
+  amounts: addUpRevenue(sums),
+  testMode: sums.some((s) => s.testPayments > 0),
+  connected,
+});
 
 function groupRevenue<T extends RevenueAmount>(
   sums: readonly T[],

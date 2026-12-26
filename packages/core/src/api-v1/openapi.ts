@@ -450,7 +450,7 @@ function buildRegistry(): OpenAPIRegistry {
     operationId: "getAutomationStats",
     summary: "Get statistics",
     description:
-      "How the automation did over the last days: runs that started, by outcome (goal = converted), messages sent, each step's passes by status and a chart. Test runs are left out. Use it to find the step where contacts drop out.",
+      "How the automation did over the last days: runs that started, by outcome (goal = converted), messages sent, each step's passes by status, what contacts paid after a click in its emails and a chart. Test runs are left out. Use it to find the step where contacts drop out.",
     security,
     request: {
       params: idParam,

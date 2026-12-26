@@ -1195,16 +1195,18 @@ describe("API v1 automations", () => {
 
   it("passes the period from the query and answers the report", async () => {
     const messages = { sent: 2, delivered: 2, bounced: 0, complained: 0, failed: 0, opened: 1, clicked: 0, uniqueOpened: 1, uniqueClicked: 0, unsubscribed: 0 };
+    const usd = [{ currency: "USD", amountMinor: 2950, payments: 1 }];
     const report = vi.fn(async () => ({
       period: { days: 7, interval: "day" },
       runs: { started: 3, running: 1, completed: 1, goal: 1, failed: 0, cancelled: 0 },
       nodes: [
-        { nodeId: "m1", total: 2, active: 0, completed: 2, failed: 0, skipped: 0, messages: { channel: "email", ...messages } },
+        { nodeId: "m1", total: 2, active: 0, completed: 2, failed: 0, skipped: 0, messages: { channel: "email", ...messages }, revenue: usd },
         { nodeId: "d1", total: 2, active: 1, completed: 1, failed: 0, skipped: 0, exited: 1 },
       ],
       series: [{ timestamp: "2026-12-11T00:00:00.000Z", entered: 3, sent: 2, converted: 1, opened: 1, clicked: 0 }],
       sent: 2,
       messages,
+      revenue: { amounts: usd, testMode: false, connected: true },
     }));
     const { routes } = host({ automationRuns: { report } });
     const response = await routes.v1AutomationStats.GET(
@@ -1221,9 +1223,10 @@ describe("API v1 automations", () => {
       sent: 2,
       messages,
       steps: [
-        { nodeId: "m1", total: 2, active: 0, completed: 2, skipped: 0, failed: 0, exited: 0, messages: { channel: "email", ...messages } },
-        { nodeId: "d1", total: 2, active: 1, completed: 1, skipped: 0, failed: 0, exited: 1, messages: null },
+        { nodeId: "m1", total: 2, active: 0, completed: 2, skipped: 0, failed: 0, exited: 0, messages: { channel: "email", ...messages }, revenue: [{ currency: "USD", amount: 29.5, payments: 1 }] },
+        { nodeId: "d1", total: 2, active: 1, completed: 1, skipped: 0, failed: 0, exited: 1, messages: null, revenue: [] },
       ],
+      revenue: { amounts: [{ currency: "USD", amount: 29.5, payments: 1 }], testMode: false, connected: true },
       series: [{ timestamp: "2026-12-11T00:00:00.000Z", entered: 3, sent: 2, converted: 1, opened: 1, clicked: 0 }],
     });
     expect(report).toHaveBeenCalledWith(principal, 30, { days: "7" });

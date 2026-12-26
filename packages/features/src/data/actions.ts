@@ -44,6 +44,7 @@ import type {
   WorkflowRunDetail,
   WorkflowRunStats,
   WorkflowReport,
+  WorkflowRevenue,
   WorkflowReportPeriod,
   WorkflowSentMessage,
   WorkflowAbTestReport,
@@ -193,7 +194,7 @@ export interface SenloActions {
       projectId: number,
       options: { days: number; eventLimit: number },
     ): Promise<
-      ActionResult<{ stats: DashboardStats; activity: DashboardActivity[]; events: DashboardEvent[] }>
+      ActionResult<{ stats: DashboardStats; activity: DashboardActivity[]; events: DashboardEvent[]; revenue: WorkflowRevenue | null }>
     >;
   };
   events: {

@@ -542,12 +542,12 @@ export interface IRevenueRepository {
     },
   ): Promise<boolean>;
   /**
-   * An automation's revenue by email step, variant and currency: what was
-   * paid at or after `since` (ever, without it). Payments in test mode only
-   * from `testProviders`.
+   * The revenue of an automation, or of all of a project's, by email step,
+   * variant and currency: what was paid at or after `since` (ever, without
+   * it). Payments in test mode only from `testProviders`.
    */
   sums(
-    workflowId: number,
+    of: { workflowId: number } | { projectId: number },
     options: { since?: Date; testProviders: readonly IntegrationProvider[] },
   ): Promise<RevenueSum[]>;
 }
