@@ -306,9 +306,11 @@ describe("the sums of an automation", () => {
 
     await click(CLICK, { runId: (await other.run()).id });
     await pay(99);
-    await click(CLICK, { runId: (await run()).id, nodeId: "ab", variant: "A" });
+    // One run, two of its emails: a contact is in an automation once at a time.
+    const { id: runId } = await run();
+    await click(CLICK, { runId, nodeId: "ab", variant: "A" });
     await pay(10, { createdAt: after(1000) });
-    await click(after(2000), { runId: (await run()).id, nodeId: "m1" });
+    await click(after(2000), { runId, nodeId: "m1" });
     await pay(29.5, {}, from("in_1"));
     await pay(20, {}, from("in_2"));
     await pay(7, { payload: { amount: 7, currency: "EUR" } });
