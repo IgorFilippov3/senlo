@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import type { Logger } from "../logger";
 import { ServiceHooks } from "../hooks";
 import { EmailWorkerProcessor } from "../queue/worker";
+import { NOT_SENT_ERROR } from "../services/webhook/webhookService";
 import { MailerFactory } from "../services/mail/index";
 import { CloudflareMailer, parseCloudflareAddress } from "../services/mail/cloudflareMailer";
 
@@ -148,6 +149,13 @@ describe("send worker: a permanent bounce in the send response", () => {
     expect((f.campaignRepo.logEvent.mock.calls[1] as any)[0].metadata).toEqual({
       cloudflare_event: { permanent_bounce: true, at: "send" },
     });
+  });
+
+  it("keeps a refusal by the provider's address check that came before the worker wrote the send", async () => {
+    const f = setup({ success: true });
+    f.logRepo.findById.mockResolvedValue({ id: 9, status: "FAILED", error: NOT_SENT_ERROR } as never);
+    await f.worker.processEmailJob(f.job);
+    expect(f.logRepo.update.mock.calls.at(-1)![1]).toMatchObject({ status: "FAILED" });
   });
 
   it("does not fail the job when recording the bounce fails, so the send is not retried", async () => {

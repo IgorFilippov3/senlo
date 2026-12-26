@@ -13,6 +13,7 @@ import {
   IEmailTemplateRepository,
 } from "../ports";
 import { MailerFactory } from "../services/mail/index";
+import { NOT_SENT_ERROR } from "../services/webhook/webhookService";
 import { buildUnsubscribeHeaders } from "../unsubscribe-token";
 import type { MailSettings } from "../config";
 import { sealTrackingToken, trackingUrls } from "../tracking-token";
@@ -355,7 +356,8 @@ export class EmailWorkerProcessor {
         // Only update to SUCCESS if it's still PENDING to avoid overwriting webhooks
         const newStatus =
           currentLog &&
-          ["DELIVERED", "BOUNCED", "COMPLAINED"].includes(currentLog.status)
+          (["DELIVERED", "BOUNCED", "COMPLAINED"].includes(currentLog.status) ||
+            (currentLog.status === "FAILED" && currentLog.error === NOT_SENT_ERROR))
             ? currentLog.status
             : "SUCCESS";
 

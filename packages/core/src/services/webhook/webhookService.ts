@@ -35,6 +35,10 @@ export interface WebhookServiceRepositories {
   suppressions: ISuppressionRepository;
 }
 
+/** The error of a send the provider's address check did not let through; people read it in the logs. */
+export const NOT_SENT_ERROR =
+  "Not sent: this address does not look able to receive email. Check it for typos.";
+
 interface EventScope {
   campaign: Campaign | null;
   logEntry: TriggeredSendLog | null;
@@ -354,6 +358,26 @@ export class WebhookService {
             event.email,
             event.type === "BOUNCE" ? "BOUNCE" : "SPAM",
           );
+        }
+        return;
+      }
+      case "NOT_SENT": {
+        // Not suppressed: the check is a guess and may pass the address next time.
+        if (logEntry) {
+          await this.repos.sendLogs.update(logEntry.id, {
+            status: "FAILED",
+            error: NOT_SENT_ERROR,
+            data: { ...logEntry.data, [rawKey]: event.raw },
+          });
+        }
+        if (campaign) {
+          await this.repos.campaigns.logEvent({
+            campaignId: campaign.id,
+            contactId,
+            email: event.email,
+            type: "FAILED",
+            metadata: { error: NOT_SENT_ERROR, [rawKey]: event.raw },
+          });
         }
         return;
       }

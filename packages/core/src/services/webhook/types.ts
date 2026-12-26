@@ -9,6 +9,12 @@ export type DeliveryEventType =
   | "DELIVERED"
   | "BOUNCE"
   | "SPAM_REPORT"
+  /**
+   * The provider took the message but never sent it on: its own check says
+   * the address cannot receive mail. A guess, not a bounce, so the address
+   * is not suppressed.
+   */
+  | "NOT_SENT"
   | "OPEN"
   | "CLICK";
 

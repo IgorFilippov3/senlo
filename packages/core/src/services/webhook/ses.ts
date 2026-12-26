@@ -66,6 +66,9 @@ function firstAddress(list: unknown, key?: string): string | null {
   return typeof item === "string" ? item : null;
 }
 
+/** `bounceSubType` of an address SES Auto Validation did not let through. */
+const VALIDATION_SUBTYPE = "EmailValidationSuppressed";
+
 /** The Senlo event type and the recipient it is about, or null when not applied. */
 function classify(event: SesEvent): { type: DeliveryEventType; email: string | null } | null {
   const fallback = firstAddress(event.mail.destination);
@@ -79,7 +82,11 @@ function classify(event: SesEvent): { type: DeliveryEventType; email: string | n
       // Transient (mailbox full, auto-reply) and Undetermined are not dead
       // addresses: suppressing them would block a good recipient for good.
       if (bounce.bounceType !== "Permanent") return null;
-      return { type: "BOUNCE", email: firstAddress(bounce.bouncedRecipients, "emailAddress") ?? fallback };
+      return {
+        // Auto Validation reports what it did not send as a permanent bounce.
+        type: bounce.bounceSubType === VALIDATION_SUBTYPE ? "NOT_SENT" : "BOUNCE",
+        email: firstAddress(bounce.bouncedRecipients, "emailAddress") ?? fallback,
+      };
     }
     case "Complaint": {
       const complaint = isRecord(event.complaint) ? event.complaint : {};

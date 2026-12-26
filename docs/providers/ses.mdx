@@ -95,3 +95,7 @@ Send a triggered email from the [Quickstart](../getting-started/quickstart.mdx) 
 | `complaint@simulator.amazonses.com` | `SPAM_REPORT` | added |
 
 Transient bounces (a full mailbox, an out-of-office reply) are ignored: they do not suppress the address.
+
+## Skip addresses that would bounce
+
+SES can check each address before it sends: turn on **Auto Validation** in the configuration set. An email it holds back shows as `FAILED` in the delivery log, with the reason. The address is not suppressed, so the next email to it is checked again. AWS charges for the check, and SES can be wrong about a working address, so look through these failures from time to time.

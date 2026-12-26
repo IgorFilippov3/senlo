@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { createSign } from "node:crypto";
-import { WebhookService } from "../services/webhook/webhookService";
+import { NOT_SENT_ERROR, WebhookService } from "../services/webhook/webhookService";
 import { createSesWebhookAdapter } from "../services/webhook/ses";
 import { snsStringToSign, type SnsEnvelope } from "../services/webhook/sns";
 import type { Logger } from "../logger";
@@ -216,6 +216,22 @@ describe("SES webhook via SNS", () => {
       await f.service.handle("SES", notification(bounce("Transient", "soft@example.com")), {}, q());
       await f.service.handle("SES", notification(bounce("Undetermined", "maybe@example.com")), {}, q());
       expect(f.suppressions.map((s) => [s.email, s.reason])).toEqual([["hard@example.com", "BOUNCE"]]);
+    });
+
+    it("marks what Auto Validation did not send as failed, with the reason, and does not suppress it", async () => {
+      f.logs.push({ id: 5, campaignId: 100, email: "made-up@example.com", status: "SUCCESS", providerMessageId: "ses-msg-1", data: {}, sentAt: new Date() });
+      const body = notification(sesEvent("Bounce", {
+        bounce: {
+          bounceType: "Permanent",
+          bounceSubType: "EmailValidationSuppressed",
+          bouncedRecipients: [{ emailAddress: "made-up@example.com" }],
+        },
+      }));
+      const r = await f.service.handle("SES", body, {}, q());
+      expect(r).toMatchObject({ status: "processed", event: { type: "NOT_SENT", email: "made-up@example.com" } });
+      expect(f.logUpdates).toMatchObject([{ id: 5, data: { status: "FAILED", error: NOT_SENT_ERROR } }]);
+      expect(f.events).toMatchObject([{ type: "FAILED", email: "made-up@example.com", metadata: { error: NOT_SENT_ERROR } }]);
+      expect(f.suppressions).toHaveLength(0);
     });
 
     it("suppresses a complaint unless the feedback says not-spam", async () => {
