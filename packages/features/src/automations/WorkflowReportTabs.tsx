@@ -67,7 +67,8 @@ function MetricCard({
       <div className="flex items-center gap-2 text-sm font-medium text-zinc-500">
         <Icon size={16} className="text-zinc-400" />
         {title}
-        {badge && <span className="ml-auto">{badge}</span>}
+        {/* Taller than the title: it must not push the value below those of the other cards. */}
+        {badge && <span className="ml-auto -my-1">{badge}</span>}
       </div>
       <div className="mt-3 text-3xl font-bold text-zinc-900 tabular-nums">{value}</div>
       {note && <div className="mt-1 text-xs text-zinc-500">{note}</div>}
