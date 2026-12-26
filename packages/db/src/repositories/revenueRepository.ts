@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { createHash } from "node:crypto";
-import { and, desc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import type { IRevenueRepository } from "@senlo/core";
+import type { IRevenueRepository, RevenueSum } from "@senlo/core";
 import * as schema from "../schema";
 import { workflowLastClicks, workflowRevenue } from "../schema";
 
@@ -81,5 +81,30 @@ export class RevenueRepository implements IRevenueRepository {
         .returning({ id: workflowRevenue.id });
       return rows.length > 0;
     });
+  }
+
+  async sums(workflowId: number, { since, testProviders }: Parameters<IRevenueRepository["sums"]>[1]): Promise<RevenueSum[]> {
+    const t = workflowRevenue;
+    const count = sql<number>`count(*) FILTER (WHERE ${t.refundOf} IS NULL)::int`;
+    const rows = await this.db
+      .select({
+        nodeId: t.nodeId,
+        variant: t.variant,
+        currency: t.currency,
+        amountMinor: sql<string>`SUM(${t.amountMinor})`,
+        payments: count,
+        testPayments: sql<number>`count(*) FILTER (WHERE ${t.refundOf} IS NULL AND ${t.testMode})::int`,
+      })
+      .from(t)
+      .where(
+        and(
+          eq(t.workflowId, workflowId),
+          since ? gte(t.paidAt, since) : undefined,
+          testProviders.length > 0 ? or(eq(t.testMode, false), inArray(t.provider, [...testProviders])) : eq(t.testMode, false),
+        ),
+      )
+      .groupBy(t.nodeId, t.variant, t.currency);
+    // The sum of a bigint is a numeric, which comes as text.
+    return rows.map((r) => ({ ...r, amountMinor: Number(r.amountMinor) }));
   }
 }

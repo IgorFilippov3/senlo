@@ -64,6 +64,7 @@ export * from "./workflow-steps";
 export * from "./workflow-warnings";
 export * from "./workflow-connect";
 export * from "./billing-events";
+export * from "./revenue";
 export * from "./event-registry";
 export * from "./event-definition-schema";
 export * from "./template-warnings";

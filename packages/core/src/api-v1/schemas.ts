@@ -676,7 +676,7 @@ export function toApiAutomationAbTests(automationId: number, tests: WorkflowAbTe
       startedAt: iso(t.state?.startedAt),
       winner: t.state?.winner ?? null,
       winnerAt: iso(t.state?.winnerAt),
-      variants: t.variants.map((v) => ({
+      variants: t.variants.map(({ revenue: _revenue, ...v }) => ({
         ...v,
         openRate: rate(v.uniqueOpened, v.delivered),
         clickRate: rate(v.uniqueClicked, v.delivered),

@@ -4,8 +4,9 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { minorAmount } from "../billing-events";
-import type { ContactEvent } from "../domain";
-import type { IRevenueRepository } from "../ports";
+import type { ContactEvent, Integration, RevenueAmount } from "../domain";
+import type { IRevenueRepository, RevenueSum } from "../ports";
+import { addUpRevenue, compareRevenue } from "../revenue";
 import { EventIngestionService } from "../services/eventIngestionService";
 import { RevenueService, type PaymentSource } from "../services/revenueService";
 
@@ -22,12 +23,13 @@ const event = (payload: Record<string, unknown>, over: Partial<ContactEvent> = {
 });
 const PAID = { amount: 29.5, currency: "USD" };
 
-function setup() {
+function setup({ sums = [] as RevenueSum[], integrations = [] as Partial<Integration>[] } = {}) {
   const repo = {
     recordPayment: vi.fn(async (_payment: Parameters<IRevenueRepository["recordPayment"]>[0]) => true),
     recordRefund: vi.fn(async (_refund: Parameters<IRevenueRepository["recordRefund"]>[0]) => true),
+    sums: vi.fn(async (..._args: Parameters<IRevenueRepository["sums"]>) => sums),
   };
-  return { repo, service: new RevenueService(repo) };
+  return { repo, service: new RevenueService(repo, { findByProject: async () => integrations as Integration[] }) };
 }
 
 describe("RevenueService", () => {
@@ -107,6 +109,82 @@ describe("RevenueService", () => {
     const { service, repo } = setup();
     await service.record(event({ amount: 5.12, currency: " kwd " }));
     expect(repo.recordPayment).toHaveBeenCalledWith(expect.objectContaining({ currency: "KWD", amountMinor: 5120 }));
+  });
+});
+
+describe("what an automation earned", () => {
+  const sum = (nodeId: string, currency: string, amountMinor: number, payments = 1, over: Partial<RevenueSum> = {}): RevenueSum => ({
+    nodeId,
+    variant: "",
+    currency,
+    amountMinor,
+    payments,
+    testPayments: 0,
+    ...over,
+  });
+  const workflow = { id: 10, projectId: 1 };
+  const since = new Date("2026-12-01T00:00:00Z");
+
+  it("adds up by step, the currency with the most payments first everywhere", async () => {
+    const { service, repo } = setup({
+      sums: [sum("m1", "EUR", 90_000, 2), sum("m1", "USD", 2900, 1), sum("ab", "USD", 1000, 1, { variant: "A" }), sum("ab", "USD", 500, 2, { variant: "B" })],
+    });
+    const { total, byStep } = await service.ofAutomation(workflow, since);
+    expect(repo.sums).toHaveBeenCalledWith(10, { since, testProviders: [] });
+    expect(total).toEqual({
+      amounts: [
+        { currency: "USD", amountMinor: 4400, payments: 4 },
+        { currency: "EUR", amountMinor: 90_000, payments: 2 },
+      ],
+      testMode: false,
+      connected: false,
+    });
+    // The step had more payments in euros, but the report leads with dollars.
+    expect(byStep.get("m1")?.map((a) => a.currency)).toEqual(["USD", "EUR"]);
+    expect(byStep.get("ab")).toEqual([{ currency: "USD", amountMinor: 1500, payments: 3 }]);
+  });
+
+  it("shows test payments only of a service that is connected with a test key", async () => {
+    const stripe = (apiKey: string, over: Partial<Integration> = {}) => ({ provider: "stripe", status: "active", config: { apiKey }, ...over }) as Partial<Integration>;
+    const paddle = { provider: "paddle", status: "error", config: { apiKey: "pdl_live_apikey_1" } } as Partial<Integration>;
+    const seen = async (integrations: Partial<Integration>[], testPayments = 0) => {
+      const { service, repo } = setup({ integrations, sums: [sum("m1", "USD", 2900, 1, { testPayments })] });
+      const { total } = await service.ofAutomation(workflow, since);
+      return { testProviders: repo.sums.mock.calls[0]![1].testProviders, connected: total.connected, testMode: total.testMode };
+    };
+    expect(await seen([stripe("rk_test_1"), paddle], 1)).toEqual({ testProviders: ["stripe"], connected: true, testMode: true });
+    expect(await seen([stripe("rk_live_1")])).toEqual({ testProviders: [], connected: true, testMode: false });
+    expect(await seen([])).toEqual({ testProviders: [], connected: false, testMode: false });
+    // Being connected, or with a key Senlo cannot read: no events come.
+    expect(await seen([stripe("rk_test_1", { status: "pending" })])).toMatchObject({ testProviders: [], connected: false });
+    expect(await seen([stripe("rk_test_1", { configUnreadable: true })])).toMatchObject({ testProviders: [], connected: false });
+  });
+
+  it("adds up the variants over the whole test", async () => {
+    const { service, repo } = setup({
+      sums: [sum("m1", "USD", 100), sum("ab", "USD", 1000, 1, { variant: "A" }), sum("ab", "EUR", 700, 1, { variant: "B" }), sum("ab", "USD", 500, 2, { variant: "B" })],
+    });
+    const variants = await service.ofVariants(workflow);
+    expect(repo.sums).toHaveBeenCalledWith(10, { testProviders: [] });
+    expect([...variants.keys()]).toEqual(["ab"]);
+    expect(variants.get("ab")?.get("A")).toEqual([{ currency: "USD", amountMinor: 1000, payments: 1 }]);
+    expect(variants.get("ab")?.get("B")?.map((a) => a.currency)).toEqual(["USD", "EUR"]);
+  });
+});
+
+describe("sorting by revenue", () => {
+  const of = (amounts: Record<string, number>): RevenueAmount[] =>
+    Object.entries(amounts).map(([currency, amountMinor]) => ({ currency, amountMinor, payments: 1 }));
+
+  it("goes by the first currency, then the next, then nothing, then what cannot earn", () => {
+    const rows = [null, of({}), of({ EUR: 99_900 }), of({ USD: 100 }), of({ USD: 200 }), of({ USD: 200, EUR: 100 })];
+    const shuffled = [rows[3], rows[0], rows[5], rows[2], rows[1], rows[4]] as Array<RevenueAmount[] | null>;
+    expect(shuffled.sort((a, b) => compareRevenue(a, b, ["USD", "EUR"]))).toEqual(rows);
+  });
+
+  it("breaks a tie of currencies the same way each time", () => {
+    expect(addUpRevenue(of({ USD: 1, EUR: 1 })).map((a) => a.currency)).toEqual(["EUR", "USD"]);
+    expect(addUpRevenue([])).toEqual([]);
   });
 });
 

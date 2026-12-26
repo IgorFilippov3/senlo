@@ -16,7 +16,9 @@ import type {
   WorkflowSentMessage,
   WorkflowAbTestReport,
   WorkflowAbTestState,
+  RevenueAmount,
   WorkflowAbVariantResult,
+  WorkflowRevenue,
 } from "../domain";
 import { NotFoundError, NotPublishableError, RecipientNotAllowedError, ValidationError } from "../errors";
 import { auditActor, isApiCaller, type Caller } from "../caller";
@@ -35,6 +37,7 @@ import { validateWorkflowSettings } from "../workflow-settings";
 import { channelSetupReasons } from "../sending-setup";
 import { isValidEventName } from "../workflow-events";
 import type { AutomationService } from "./automationService";
+import type { RevenueService } from "./revenueService";
 
 /** Runs a page of the runs list shows at most. */
 export const RUNS_PAGE_LIMIT = 100;
@@ -80,6 +83,8 @@ const EMPTY_MESSAGE_TOTALS: WorkflowReport["messages"] = {
   uniqueClicked: 0,
   unsubscribed: 0,
 };
+
+const NO_REVENUE: WorkflowRevenue = { amounts: [], testMode: false, connected: false };
 
 const REPORT_CHANNELS = [...new Set(Object.values(MESSAGE_STEP_CHANNELS))] as [string, ...string[]];
 
@@ -143,6 +148,8 @@ export class AutomationRunsService {
     private readonly hooks: ServiceHooks = ServiceHooks.none,
     /** A workspace with no provider tests through the host's sandbox (managed); see `testContact`. */
     private readonly sandbox?: TestSandbox,
+    /** What the automation's emails earned; without it the reports have none. */
+    private readonly revenue: Pick<RevenueService, "ofAutomation" | "ofVariants"> | null = null,
   ) {
     this.access = access ?? new AccessGuard(repos.projects);
   }
@@ -190,11 +197,11 @@ export class AutomationRunsService {
   /**
    * The automation's numbers over the last `days` days (test runs left
    * out): runs by outcome, steps by status, and the chart of runs started,
-   * messages sent and goals reached. An hourly chart longer than a week is
-   * daily.
+   * messages sent and goals reached, and what the emails earned. An hourly
+   * chart longer than a week is daily.
    */
   async report(caller: Caller, workflowId: number, rawPeriod: unknown): Promise<WorkflowReport> {
-    await this.requireWorkflow(caller, workflowId, "read");
+    const workflow = await this.requireWorkflow(caller, workflowId, "read");
     const input = parseInput(ReportPeriodSchema, rawPeriod ?? {});
     const period: WorkflowReportPeriod = {
       days: input.days,
@@ -206,11 +213,12 @@ export class AutomationRunsService {
       .filter(([, c]) => !channel || c === channel)
       .map(([type]) => type);
     const since = new Date(Date.now() - period.days * DAY_MS);
-    const [runs, steps, series, messages] = await Promise.all([
+    const [runs, steps, series, messages, revenue] = await Promise.all([
       this.repos.executions.getRunStats(workflowId, since),
       this.repos.executions.getNodeStats(workflowId, since),
       this.repos.executions.getReportSeries(workflowId, period, stepTypes, { engagement: !channel || channel === "email" }),
       this.repos.executions.getMessageStats(workflowId, since.toISOString().slice(0, 10)),
+      this.revenue?.ofAutomation(workflow, since),
     ]);
 
     // Each sending step gets what became of its messages; a step with
@@ -225,6 +233,10 @@ export class AutomationRunsService {
       if (channel && stats.channel !== channel) continue;
       for (const key of Object.keys(totals) as (keyof typeof totals)[]) totals[key] += stats[key];
     }
+    for (const [nodeId, amounts] of revenue?.byStep ?? []) {
+      const node = nodes.get(nodeId) ?? { nodeId, total: 0, active: 0, completed: 0, failed: 0, skipped: 0 };
+      nodes.set(nodeId, { ...node, revenue: amounts });
+    }
 
     return {
       period,
@@ -233,6 +245,8 @@ export class AutomationRunsService {
       series,
       sent: series.reduce((sum, point) => sum + point.sent, 0),
       messages: totals,
+      // Only clicks in emails are tracked.
+      revenue: channel && channel !== "email" ? null : (revenue?.total ?? NO_REVENUE),
     };
   }
 
@@ -381,23 +395,27 @@ export class AutomationRunsService {
    * A variant with no sends yet has zeros.
    */
   async abTests(caller: Caller, workflowId: number): Promise<WorkflowAbTestReport[]> {
-    await this.requireWorkflow(caller, workflowId, "read");
+    const workflow = await this.requireWorkflow(caller, workflowId, "read");
     const nodes = (await this.repos.workflows.getNodes(workflowId)).filter((n) => n.type === "ab_test");
     if (nodes.length === 0) return [];
-    const [states, results] = await Promise.all([
+    const [states, results, revenue] = await Promise.all([
       this.repos.executions.listAbTests(workflowId),
       this.repos.executions.getAbVariantResults(workflowId),
+      this.revenue?.ofVariants(workflow),
     ]);
     return nodes.map((node) => ({
       nodeId: node.id,
       state: states.find((s) => s.nodeId === node.id) ?? null,
-      variants: abVariants(node.data).map((variant): WorkflowAbVariantResult => {
+      variants: abVariants(node.data).map((variant): WorkflowAbVariantResult & { revenue: RevenueAmount[] } => {
+        const earned = revenue?.get(node.id)?.get(variant.id) ?? [];
         const found = results.find((r) => r.nodeId === node.id && r.id === variant.id);
         if (found) {
           const { nodeId: _nodeId, ...result } = found;
-          return result;
+          return { ...result, revenue: earned };
         }
-        return { id: variant.id, entered: 0, converted: 0, sent: 0, delivered: 0, uniqueOpened: 0, uniqueClicked: 0, unsubscribed: 0 };
+        return {
+          id: variant.id, entered: 0, converted: 0, sent: 0, delivered: 0, uniqueOpened: 0, uniqueClicked: 0, unsubscribed: 0, revenue: earned,
+        };
       }),
     }));
   }

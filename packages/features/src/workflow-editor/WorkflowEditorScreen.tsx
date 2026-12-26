@@ -534,6 +534,7 @@ export function WorkflowEditorScreen({
           error={report.error}
           onOpenSettings={openSettings}
           onOpenRuns={() => setTab("runs")}
+          connectLink={renderLink(paths.integrations(workflow.projectId), "Connect Stripe or Paddle", "underline underline-offset-2")}
         />
       )}
       {tab === "messages" && (

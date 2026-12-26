@@ -29,7 +29,7 @@ let revenue: RevenueService;
 
 beforeEach(async () => {
   ({ db, close } = await createTestDb());
-  revenue = new RevenueService(new RevenueRepository(db));
+  revenue = new RevenueService(new RevenueRepository(db), { findByProject: async () => [] });
 });
 
 afterEach(async () => {
@@ -292,6 +292,54 @@ describe("a refund", () => {
     await refund(5, { payload: { amount: 5, currency: "GBP" } });
     await refund(5, { createdAt: after(500) });
     expect(await rows()).toHaveLength(5);
+  });
+});
+
+describe("the sums of an automation", () => {
+  it("are by step, variant and currency, refunds taken off, in the period", async () => {
+    const { automation, click, pay, refund } = await seed();
+    const { workflowId, run } = await automation();
+    const other = await automation("Other");
+    const repo = new RevenueRepository(db);
+    const sums = async (since?: Date) =>
+      (await repo.sums(workflowId, { since, testProviders: [] })).sort((a, b) => a.nodeId.localeCompare(b.nodeId) || a.currency.localeCompare(b.currency));
+
+    await click(CLICK, { runId: (await other.run()).id });
+    await pay(99);
+    await click(CLICK, { runId: (await run()).id, nodeId: "ab", variant: "A" });
+    await pay(10, { createdAt: after(1000) });
+    await click(after(2000), { runId: (await run()).id, nodeId: "m1" });
+    await pay(29.5, {}, from("in_1"));
+    await pay(20, {}, from("in_2"));
+    await pay(7, { payload: { amount: 7, currency: "EUR" } });
+    await refund(20, {}, from("in_2"));
+
+    const m1 = [
+      { nodeId: "m1", variant: "", currency: "EUR", amountMinor: 700, payments: 1, testPayments: 0 },
+      // The refunded payment is still a payment.
+      { nodeId: "m1", variant: "", currency: "USD", amountMinor: 2950, payments: 2, testPayments: 0 },
+    ];
+    expect(await sums()).toEqual([{ nodeId: "ab", variant: "A", currency: "USD", amountMinor: 1000, payments: 1, testPayments: 0 }, ...m1]);
+    // Refunded later, and yet it is the payment's day that counts.
+    expect(await sums(after(DAY))).toEqual(m1);
+    expect(await sums(after(DAY + 1))).toEqual([]);
+  });
+
+  it("have test payments only of the services asked for", async () => {
+    const { automation, click, pay } = await seed();
+    const { workflowId, run } = await automation();
+    await click(CLICK, { runId: (await run()).id });
+    await pay(1);
+    await pay(2, {}, from("in_1", { testMode: true }));
+    await pay(4, {}, from("txn_1", { provider: "paddle", testMode: true }));
+    await pay(8, {}, from("in_2"));
+    const sums = async (testProviders: Array<"stripe" | "paddle">) => {
+      const [row] = await new RevenueRepository(db).sums(workflowId, { testProviders });
+      return [row.amountMinor, row.payments, row.testPayments];
+    };
+    expect(await sums([])).toEqual([900, 2, 0]);
+    expect(await sums(["stripe"])).toEqual([1100, 3, 1]);
+    expect(await sums(["stripe", "paddle"])).toEqual([1500, 4, 2]);
   });
 });
 

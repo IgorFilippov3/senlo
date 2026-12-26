@@ -14,6 +14,7 @@ import {
 import { Badge, Button, Card } from "@senlo/ui";
 import { FlaskConical, Mail, Trophy } from "lucide-react";
 import { useSelectAbWinner, useWorkflowAbTests } from "../data/workflows";
+import { RevenueCell } from "./revenueText";
 import type { ReportStep } from "./WorkflowReportTabs";
 
 /** Delivered a variant needs before its difference to A means anything. */
@@ -227,13 +228,14 @@ function AbTestCard({
                 <th className="text-left py-3 px-4 font-medium">Open rate</th>
                 <th className={`text-left py-3 px-4 font-medium ${!hasGoal ? "text-zinc-900" : ""}`}>Clicks</th>
                 <th className={`text-left py-3 px-4 font-medium ${hasGoal ? "text-zinc-900" : ""}`}>Conversion rate</th>
+                <th className="text-right py-3 px-4 font-medium">Revenue</th>
                 <th className="text-right py-3 px-4 font-medium">Unsub.</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-50">
               {variants.map((variant) => {
                 const r = results.get(variant.id) ?? {
-                  id: variant.id, entered: 0, converted: 0, sent: 0, delivered: 0, uniqueOpened: 0, uniqueClicked: 0, unsubscribed: 0,
+                  id: variant.id, entered: 0, converted: 0, sent: 0, delivered: 0, uniqueOpened: 0, uniqueClicked: 0, unsubscribed: 0, revenue: [],
                 };
                 const rates = ratesOf(r);
                 const compare = variant.id !== "A" && base && baseRates;
@@ -274,6 +276,9 @@ function AbTestCard({
                         <span className="text-xs text-zinc-400">No goal</span>
                       )}
                     </td>
+                    <td className="py-3 px-4 text-right font-mono text-zinc-900">
+                      <RevenueCell amounts={r.revenue} entered={r.entered} />
+                    </td>
                     <td className="py-3 px-4 text-right font-mono text-zinc-600">{formatNumber(r.unsubscribed)}</td>
                   </tr>
                 );
@@ -283,7 +288,8 @@ function AbTestCard({
         </div>
         <p className="mt-2 text-xs text-zinc-500">
           Opens and clicks are unique per address and day, as a share of delivered; conversion is the share of runs that
-          got the variant and reached the goal. A difference to A is grey until both have {AB_MIN_DELIVERED} delivered.
+          got the variant and reached the goal. Revenue is what was paid within 7 days of a click in the variant; it does
+          not decide the winner. A difference to A is grey until both have {AB_MIN_DELIVERED} delivered.
           Test runs are not counted.
         </p>
       </div>

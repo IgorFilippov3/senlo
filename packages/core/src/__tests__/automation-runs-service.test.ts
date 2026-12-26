@@ -5,6 +5,7 @@ import { AccessGuard, ownerAccessPolicy } from "../access";
 import { principalFromApiKey } from "../api-principal";
 import { ServiceHooks } from "../hooks";
 import { AutomationRunsService } from "../services/automationRunsService";
+import type { RevenueService } from "../services/revenueService";
 import { fakeExecutions } from "./fakes/executions";
 import type { IMessageLogRepository, TestSandbox } from "../ports";
 
@@ -17,6 +18,7 @@ function setup(
   draft = { nodes: [{ id: "t", workflowId: 10, type: "trigger", data: { event: "signed_up" } }], edges: [] as never[] },
   sandbox?: TestSandbox,
   messageLogs?: Pick<IMessageLogRepository, "listByExecution">,
+  revenue: Pick<RevenueService, "ofAutomation" | "ofVariants"> | null = null,
 ) {
   const workflowRows = new Map<number, Partial<Workflow>>([
     [10, { id: 10, projectId: 1, name: "Onboarding", status: "DRAFT", settings: {} }],
@@ -52,6 +54,7 @@ function setup(
     guard,
     hooks as unknown as ServiceHooks,
     sandbox,
+    revenue,
   );
   return { service, runs, seed, workflows, automation, contacts, hooks };
 }
@@ -292,6 +295,24 @@ describe("AutomationRunsService reports", () => {
     await expect(service.report("alice", 10, { channel: "fax" })).rejects.toBeInstanceOf(ValidationError);
   });
 
+  it("adds what was paid, in all and by step, except for a channel without clicks", async () => {
+    const usd = [{ currency: "USD", amountMinor: 2900, payments: 1 }];
+    const total = { amounts: usd, testMode: false, connected: true };
+    const ofAutomation = vi.fn(async (_workflow: unknown, _since: Date) => ({ total, byStep: new Map([["gone", usd]]) }));
+    const { service } = setup(undefined, undefined, undefined, { ofAutomation, ofVariants: vi.fn() });
+    const report = await service.report("alice", 10, { days: 7 });
+    expect(report.revenue).toEqual(total);
+    // A step without a pass in the period can earn: the click came before.
+    expect(report.nodes).toContainEqual({ nodeId: "gone", total: 0, active: 0, completed: 0, failed: 0, skipped: 0, revenue: usd });
+    const [workflow, since] = ofAutomation.mock.calls[0]!;
+    expect(workflow).toMatchObject({ id: 10, projectId: 1 });
+    expect(Math.round((Date.now() - since.getTime()) / 86_400_000)).toBe(7);
+
+    expect((await service.report("alice", 10, { channel: "email" })).revenue).toEqual(total);
+    expect((await service.report("alice", 10, { channel: "sms" })).revenue).toBeNull();
+    expect((await setup().service.report("alice", 10, {})).revenue).toEqual({ amounts: [], testMode: false, connected: false });
+  });
+
   it("charts by the hour only up to a week, checks the period and the project", async () => {
     const { service } = setup();
     expect((await service.report("alice", 10, { days: 1, interval: "hour" })).period).toEqual({ days: 1, interval: "hour" });
@@ -362,11 +383,20 @@ describe("AutomationRunsService A/B tests", () => {
     expect(test.nodeId).toBe("ab");
     expect(test.state).toBeNull();
     expect(test.variants).toEqual([
-      { id: "A", entered: 10, converted: 2, sent: 10, delivered: 9, uniqueOpened: 4, uniqueClicked: 1, unsubscribed: 0 },
-      { id: "B", entered: 0, converted: 0, sent: 0, delivered: 0, uniqueOpened: 0, uniqueClicked: 0, unsubscribed: 0 },
+      { id: "A", entered: 10, converted: 2, sent: 10, delivered: 9, uniqueOpened: 4, uniqueClicked: 1, unsubscribed: 0, revenue: [] },
+      { id: "B", entered: 0, converted: 0, sent: 0, delivered: 0, uniqueOpened: 0, uniqueClicked: 0, unsubscribed: 0, revenue: [] },
     ]);
     expect(await setup().service.abTests("alice", 10)).toEqual([]);
     await expect(service.abTests("alice", 20)).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("adds what each variant earned", async () => {
+    const usd = [{ currency: "USD", amountMinor: 2900, payments: 1 }];
+    const ofVariants = vi.fn(async () => new Map([["ab", new Map([["B", usd]])]]));
+    const { service } = setup(draft as never, undefined, undefined, { ofAutomation: vi.fn(), ofVariants });
+    const [test] = await service.abTests("alice", 10);
+    expect(test.variants.map((v) => [v.id, v.revenue])).toEqual([["A", []], ["B", usd]]);
+    expect(ofVariants).toHaveBeenCalledWith(expect.objectContaining({ id: 10, projectId: 1 }));
   });
 
   it("picks a winner without publishing, and clears it", async () => {

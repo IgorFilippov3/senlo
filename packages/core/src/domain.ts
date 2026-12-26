@@ -469,6 +469,28 @@ export interface WorkflowNodeStats {
   exited?: number;
   /** What became of the messages a sending step sent (email and SMS), when the report has it. */
   messages?: WorkflowMessageStats;
+  /** What was paid after a click in the step's email, when something was; the currencies in the report's order. */
+  revenue?: RevenueAmount[];
+}
+
+/** Payments in one currency, refunds taken off. */
+export interface RevenueAmount {
+  /** ISO 4217, uppercase. */
+  currency: string;
+  /** In the currency's smallest unit. */
+  amountMinor: number;
+  /** How many payments, refunded ones too. */
+  payments: number;
+}
+
+/** What an automation earned. Currencies are never added up. */
+export interface WorkflowRevenue {
+  /** The currency with the most payments first. Empty while nothing was paid. */
+  amounts: RevenueAmount[];
+  /** Some of it was paid with a service's test key. */
+  testMode: boolean;
+  /** Stripe or Paddle is connected to the workspace. */
+  connected: boolean;
 }
 
 /**
@@ -543,6 +565,8 @@ export interface WorkflowReport {
   sent: number;
   /** Delivery and engagement of email and SMS steps over the period's days (UTC), all steps together. */
   messages: Omit<WorkflowMessageStats, "channel">;
+  /** Paid in the period; null for a channel without tracked clicks. */
+  revenue: WorkflowRevenue | null;
 }
 
 /**
@@ -578,7 +602,7 @@ export interface WorkflowAbTestReport {
   nodeId: string;
   /** Null until the first real run reaches the step. */
   state: WorkflowAbTestState | null;
-  variants: WorkflowAbVariantResult[];
+  variants: Array<WorkflowAbVariantResult & { revenue: RevenueAmount[] }>;
 }
 
 /** A message an automation sent, as its send log lists it. */

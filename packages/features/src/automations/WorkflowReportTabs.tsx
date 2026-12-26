@@ -6,7 +6,10 @@
 
 import React, { useState } from "react";
 import {
+  addUpRevenue,
+  compareRevenue,
   MESSAGE_STEP_CHANNELS,
+  type RevenueAmount,
   type Workflow,
   type WorkflowNodeStats,
   type WorkflowReport,
@@ -16,11 +19,12 @@ import {
   type WorkflowStatus,
 } from "@senlo/core";
 import { Badge, Button, Card } from "@senlo/ui";
-import { ArrowDown, ArrowUp, MailOpen, MousePointerClick, Send, Target, Users } from "lucide-react";
+import { ArrowDown, ArrowUp, Coins, MailOpen, MousePointerClick, Send, Target, Users } from "lucide-react";
 import type { SentFilter } from "../data/actions";
 import { sendStatusBadge } from "../shared/sendStatus";
 import { useWorkflowSent } from "../data/workflows";
 import { CHART_COLORS, TimeSeriesChart, type TimeSeriesLine } from "../shared";
+import { otherMoneyText, perEnteredText, REVENUE_RULE, RevenueCell, shortMoneyText } from "./revenueText";
 import { ContactRunsLookup, STEP_LABELS, WorkflowRunsList } from "./RunsPanel";
 
 /** A step as the report tabs name it: the canvas's nodes. */
@@ -48,12 +52,14 @@ function MetricCard({
   value,
   note,
   icon: Icon,
+  badge,
   children,
 }: {
   title: string;
   value: React.ReactNode;
   note?: React.ReactNode;
   icon: React.ComponentType<{ size?: number; className?: string }>;
+  badge?: React.ReactNode;
   children?: React.ReactNode;
 }) {
   return (
@@ -61,11 +67,61 @@ function MetricCard({
       <div className="flex items-center gap-2 text-sm font-medium text-zinc-500">
         <Icon size={16} className="text-zinc-400" />
         {title}
+        {badge && <span className="ml-auto">{badge}</span>}
       </div>
       <div className="mt-3 text-3xl font-bold text-zinc-900 tabular-nums">{value}</div>
       {note && <div className="mt-1 text-xs text-zinc-500">{note}</div>}
       {children}
     </Card>
+  );
+}
+
+/** What the automation's emails earned in the period, or how to see it. */
+function RevenueCard({
+  revenue,
+  entered,
+  loading,
+  placeholder,
+  connectLink,
+}: {
+  /** Null for a channel without tracked clicks, undefined while it loads. */
+  revenue: WorkflowReport["revenue"] | undefined;
+  entered: number;
+  loading: boolean;
+  placeholder: React.ReactNode;
+  connectLink: React.ReactNode;
+}) {
+  const card = { title: "Revenue", icon: Coins };
+  if (revenue === null) return <MetricCard {...card} value="—" note="Email only" />;
+  if (loading) return <MetricCard {...card} value={placeholder} note={REVENUE_RULE} />;
+  const [main, ...others] = revenue?.amounts ?? [];
+  if (!main) {
+    return revenue && !revenue.connected ? (
+      <MetricCard {...card} value="—" note={<>{connectLink} to see revenue</>} />
+    ) : (
+      <MetricCard {...card} value="0" note={REVENUE_RULE} />
+    );
+  }
+  const rest = otherMoneyText(others);
+  return (
+    <MetricCard
+      {...card}
+      value={shortMoneyText(main)}
+      badge={
+        revenue?.testMode && (
+          <Badge variant="outline" title="Includes payments made with a test key">
+            Test mode
+          </Badge>
+        )
+      }
+      note={
+        <>
+          {rest && <span className="block text-zinc-700">{rest}</span>}
+          <span className="block">{perEnteredText(main, entered)}</span>
+          <span className="block mt-1">{REVENUE_RULE}</span>
+        </>
+      }
+    />
   );
 }
 
@@ -112,6 +168,8 @@ export interface OverviewTabProps {
   error?: Error | null;
   onOpenSettings: () => void;
   onOpenRuns: () => void;
+  /** "Connect Stripe or Paddle", leading to the workspace's integrations. */
+  connectLink: React.ReactNode;
 }
 
 /** Sent and Converted over the period, the chart, the runs by outcome, and what the automation is. */
@@ -126,6 +184,7 @@ export function OverviewTab({
   error,
   onOpenSettings,
   onOpenRuns,
+  connectLink,
 }: OverviewTabProps) {
   if (error) return <p className="text-sm text-red-600">{error.message}</p>;
   const runs = report?.runs;
@@ -145,7 +204,8 @@ export function OverviewTab({
         </div>
       )}
 
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+      {/* Six cards: every one of these fills its rows. */}
+      <div className="grid grid-cols-2 md:grid-cols-3 2xl:grid-cols-6 gap-4">
         <MetricCard title="Entered" icon={Users} value={loading ? placeholder : formatNumber(runs?.started ?? 0)} note="Runs that started">
           {runs && runs.running > 0 && (
             <button type="button" className="mt-2 text-xs text-zinc-600 underline underline-offset-2" onClick={onOpenRuns}>
@@ -195,6 +255,13 @@ export function OverviewTab({
             </Button>
           </MetricCard>
         )}
+        <RevenueCard
+          revenue={noEngagement ? null : report?.revenue}
+          entered={runs?.started ?? 0}
+          loading={loading}
+          placeholder={placeholder}
+          connectLink={connectLink}
+        />
       </div>
 
       <Card className="p-5 border-zinc-200">
@@ -276,6 +343,7 @@ type MessageColumn =
   | "delivered"
   | "opened"
   | "clicked"
+  | "revenue"
   | "unsubscribed"
   | "bounced"
   | "failed"
@@ -287,6 +355,7 @@ const MESSAGE_COLUMNS: { key: MessageColumn; label: string; title?: string }[] =
   { key: "delivered", label: "Delivered" },
   { key: "opened", label: "Opened", title: "Unique per address and day" },
   { key: "clicked", label: "Clicked", title: "Unique per address and day" },
+  { key: "revenue", label: "Revenue", title: "Paid after a click in this email" },
   { key: "unsubscribed", label: "Unsub.", title: "Unsubscribed through this email" },
   { key: "bounced", label: "Bounced", title: "Bounces and spam reports" },
   { key: "failed", label: "Failed" },
@@ -298,17 +367,18 @@ const MESSAGE_COLUMNS: { key: MessageColumn; label: string; title?: string }[] =
 export function MessagesTab({ steps, stats, isLoading, onOpenStep }: MessagesTabProps) {
   const [sort, setSort] = useState<{ key: MessageColumn; desc: boolean }>({ key: "sent", desc: true });
   const byId = new Map(stats.map((s) => [s.nodeId, s]));
+  const currencies = addUpRevenue(stats.flatMap((s) => s.revenue ?? [])).map((a) => a.currency);
   const known = new Set(steps.map((s) => s.id));
   const rows = [
     ...steps.filter((s) => s.type && s.type in MESSAGE_STEP_CHANNELS).map((s) => ({ step: s as ReportStep | undefined, nodeId: s.id })),
-    // Steps removed from the draft that still sent in the period. Their type is gone with them.
+    // Steps removed from the draft that still sent or earned in the period. Their type is gone with them.
     ...stats
-      .filter((s) => !known.has(s.nodeId) && (s.messages || s.completed + s.failed + s.skipped > 0))
+      .filter((s) => !known.has(s.nodeId) && (s.messages || s.revenue || s.completed + s.failed + s.skipped > 0))
       .map((s) => ({ step: undefined, nodeId: s.nodeId })),
   ].map(({ step, nodeId }) => {
     const s = byId.get(nodeId);
     const m = s?.messages;
-    const channel = step?.type ? MESSAGE_STEP_CHANNELS[step.type] : m?.channel;
+    const channel = step?.type ? MESSAGE_STEP_CHANNELS[step.type] : (m?.channel ?? (s?.revenue ? "email" : undefined));
     const isEmail = channel === "email";
     return {
       step,
@@ -317,6 +387,7 @@ export function MessagesTab({ steps, stats, isLoading, onOpenStep }: MessagesTab
       channel,
       isEmail,
       m,
+      revenue: (isEmail ? (s?.revenue ?? []) : null) as RevenueAmount[] | null,
       values: {
         // The provider's count when the step has counters; else its completed passes (team alerts).
         sent: m ? m.sent : s?.completed ?? 0,
@@ -328,12 +399,16 @@ export function MessagesTab({ steps, stats, isLoading, onOpenStep }: MessagesTab
         failed: (m?.failed ?? 0) + (s?.failed ?? 0),
         skipped: s?.skipped ?? 0,
         active: s?.active ?? 0,
-      } satisfies Record<Exclude<MessageColumn, "step">, number>,
+      } satisfies Record<Exclude<MessageColumn, "step" | "revenue">, number>,
     };
   });
   rows.sort((a, b) => {
     const order =
-      sort.key === "step" ? a.name.localeCompare(b.name) : a.values[sort.key] - b.values[sort.key];
+      sort.key === "step"
+        ? a.name.localeCompare(b.name)
+        : sort.key === "revenue"
+          ? compareRevenue(a.revenue, b.revenue, currencies)
+          : a.values[sort.key] - b.values[sort.key];
     return sort.desc ? -order : order;
   });
 
@@ -381,7 +456,7 @@ export function MessagesTab({ steps, stats, isLoading, onOpenStep }: MessagesTab
           </tr>
         </thead>
         <tbody className="divide-y divide-zinc-50">
-          {rows.map(({ step, nodeId, name, channel, m, values }) => (
+          {rows.map(({ step, nodeId, name, channel, m, revenue, values }) => (
             <tr key={nodeId} className="hover:bg-zinc-50/50">
               <td className="py-3 px-4">
                 {step ? (
@@ -397,6 +472,7 @@ export function MessagesTab({ steps, stats, isLoading, onOpenStep }: MessagesTab
               <td className={`${cell} text-zinc-600`}>{withRate(values.delivered, m?.sent)}</td>
               <td className={`${cell} text-zinc-600`}>{withRate(values.opened, m?.delivered)}</td>
               <td className={`${cell} text-zinc-600`}>{withRate(values.clicked, m?.delivered)}</td>
+              <td className={`${cell} text-zinc-900`}>{revenue ? <RevenueCell amounts={revenue} /> : dash}</td>
               <td className={`${cell} ${values.unsubscribed > 0 ? "text-amber-700" : "text-zinc-600"}`}>
                 {withRate(values.unsubscribed, m?.delivered)}
               </td>
@@ -411,7 +487,9 @@ export function MessagesTab({ steps, stats, isLoading, onOpenStep }: MessagesTab
         </tbody>
       </table>
       <p className="px-4 py-3 text-xs text-zinc-500 border-t border-zinc-100">
-        Click a column to sort. Opens and clicks are unique per address and day, as a share of delivered. Bounced
+        Click a column to sort. Opens and clicks are unique per address and day, as a share of delivered. Revenue: what
+        contacts paid within 7 days of their last click, if it was in this email; ordinary renewals are not counted.
+        {currencies.length > 1 ? ` Sorted by the amount in ${currencies[0]}, the currency of most payments.` : ""} Bounced
         includes spam reports. Failed: the provider refused the message or the step failed. Skipped: the address is
         blocked, the frequency cap was reached, or the step failed and was set to continue.
       </p>

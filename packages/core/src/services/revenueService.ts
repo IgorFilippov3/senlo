@@ -3,11 +3,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { minorAmount } from "../billing-events";
-import type { ContactEvent, IntegrationProvider } from "../domain";
-import type { IRevenueRepository } from "../ports";
+import type { ContactEvent, IntegrationProvider, RevenueAmount, Workflow, WorkflowRevenue } from "../domain";
+import type { IIntegrationRepository, IRevenueRepository } from "../ports";
+import { addUpRevenue, inCurrencyOrder, REVENUE_WINDOW_DAYS } from "../revenue";
+import { INTEGRATION_ADAPTERS } from "./integrations/adapters";
 
-/** How long after a click in an automation's email a payment counts for it. */
-export const REVENUE_WINDOW_DAYS = 7;
 const WINDOW_MS = REVENUE_WINDOW_DAYS * 24 * 60 * 60 * 1000;
 
 /** What a connected service says about a payment or a refund, besides the event's payload. */
@@ -30,7 +30,47 @@ export const isRevenueEvent = (name: string): boolean => name === "payment_succe
  * anyway and are left out; a refund is taken off the payment it is for.
  */
 export class RevenueService {
-  constructor(private readonly revenue: IRevenueRepository) {}
+  constructor(
+    private readonly revenue: IRevenueRepository,
+    /** Which services are connected, and whether with a test key. */
+    private readonly integrations: Pick<IIntegrationRepository, "findByProject">,
+  ) {}
+
+  /** What the automation earned since then, in all and by email step. */
+  async ofAutomation(
+    { id, projectId }: Pick<Workflow, "id" | "projectId">,
+    since: Date,
+  ): Promise<{ total: WorkflowRevenue; byStep: Map<string, RevenueAmount[]> }> {
+    const { connected, testProviders } = await this.services(projectId);
+    const sums = await this.revenue.sums(id, { since, testProviders });
+    const amounts = addUpRevenue(sums);
+    return {
+      total: { amounts, testMode: sums.some((s) => s.testPayments > 0), connected },
+      byStep: groupRevenue(sums, (s) => s.nodeId, amounts),
+    };
+  }
+
+  /** What each variant of the automation's A/B tests earned, over the whole test: by step, then by variant. */
+  async ofVariants({ id, projectId }: Pick<Workflow, "id" | "projectId">): Promise<Map<string, Map<string, RevenueAmount[]>>> {
+    const { testProviders } = await this.services(projectId);
+    const sums = (await this.revenue.sums(id, { testProviders })).filter((s) => s.variant !== "");
+    return new Map(
+      [...new Set(sums.map((s) => s.nodeId))].map((nodeId) => {
+        const ofStep = sums.filter((s) => s.nodeId === nodeId);
+        return [nodeId, groupRevenue(ofStep, (s) => s.variant, addUpRevenue(ofStep))];
+      }),
+    );
+  }
+
+  /**
+   * Test payments are for trying it out: they show while the service's test
+   * key is connected, and are gone from the reports with a live one.
+   */
+  private async services(projectId: number): Promise<{ connected: boolean; testProviders: IntegrationProvider[] }> {
+    const connected = (await this.integrations.findByProject(projectId)).filter((i) => i.status !== "pending" && !i.configUnreadable);
+    const inTestMode = connected.filter((i) => INTEGRATION_ADAPTERS.find((a) => a.provider === i.provider)?.describe(i.config).testMode);
+    return { connected: connected.length > 0, testProviders: inTestMode.map((i) => i.provider) };
+  }
 
   /**
    * Counts a stored event, if it is a payment or a refund that counts. Safe
@@ -65,6 +105,17 @@ export class RevenueService {
       testMode: source?.testMode ?? false,
     });
   }
+}
+
+function groupRevenue<T extends RevenueAmount>(
+  sums: readonly T[],
+  keyOf: (sum: T) => string,
+  whole: readonly RevenueAmount[],
+): Map<string, RevenueAmount[]> {
+  const order = whole.map((a) => a.currency);
+  return new Map(
+    [...new Set(sums.map(keyOf))].map((key) => [key, inCurrencyOrder(addUpRevenue(sums.filter((s) => keyOf(s) === key)), order)]),
+  );
 }
 
 /** The payload is the user's own when their app sends the event: anything may be in it. */

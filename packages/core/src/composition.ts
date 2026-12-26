@@ -263,7 +263,7 @@ export function createServices({
     customProviders,
     senders,
   );
-  const revenue = new RevenueService(r.revenue);
+  const revenue = new RevenueService(r.revenue, r.integrations);
   const automation: AutomationService = new AutomationService(
     r.workflows,
     r.executions,
@@ -302,7 +302,7 @@ export function createServices({
   return {
     trigger,
     automation,
-    automationRuns: new AutomationRunsService(r, automation, guard, hooks, sandbox),
+    automationRuns: new AutomationRunsService(r, automation, guard, hooks, sandbox, revenue),
     audience,
     events: new EventIngestionService(r.contacts, r.contactEvents, audience, automation, r.phoneSuppressions, revenue),
     eventRegistry,

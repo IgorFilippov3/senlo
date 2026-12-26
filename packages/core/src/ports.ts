@@ -21,6 +21,7 @@ import type {
   NewMessageLog,
   PhoneSuppression,
   LinkStat,
+  RevenueAmount,
   SavedRow,
   TimeSeriesData,
   Suppression,
@@ -540,6 +541,23 @@ export interface IRevenueRepository {
       of: { provider: IntegrationProvider; paymentIds: readonly string[] } | null;
     },
   ): Promise<boolean>;
+  /**
+   * An automation's revenue by email step, variant and currency: what was
+   * paid at or after `since` (ever, without it). Payments in test mode only
+   * from `testProviders`.
+   */
+  sums(
+    workflowId: number,
+    options: { since?: Date; testProviders: readonly IntegrationProvider[] },
+  ): Promise<RevenueSum[]>;
+}
+
+export interface RevenueSum extends RevenueAmount {
+  nodeId: string;
+  /** Empty for a step that is not an A/B test. */
+  variant: string;
+  /** Of `payments`, those in test mode. */
+  testPayments: number;
 }
 
 export interface PayloadFieldType {
