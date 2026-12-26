@@ -266,6 +266,11 @@ export function billingMoney(
   return { amount, amount_formatted: code && amount !== null ? formatMoney(amount, code) : null, currency: code };
 }
 
+/** The opposite of `billingMoney`: a payload's amount in the smallest unit, whole. */
+export function minorAmount(amount: number, currency: string): number {
+  return Math.round(amount * 10 ** currencyDecimals(currency));
+}
+
 /** In English whatever the contact's language: `$29.50`, `€29.50`, `UAH 29.50`. */
 function formatMoney(amount: number, currency: string): string {
   try {

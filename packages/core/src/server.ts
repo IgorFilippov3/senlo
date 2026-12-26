@@ -26,6 +26,7 @@ export * from "./services/eventIngestionService";
 export * from "./services/eventRegistryService";
 export * from "./services/logRetentionService";
 export * from "./services/projectService";
+export * from "./services/revenueService";
 export * from "./services/savedRowService";
 export * from "./services/settingsService";
 export * from "./services/storage";

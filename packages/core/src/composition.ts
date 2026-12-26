@@ -25,6 +25,7 @@ import type {
   ITemplateVersionRepository,
   IApiIdempotencyRepository,
   IProjectRepository,
+  IRevenueRepository,
   ISavedRowRepository,
   IUserRepository,
   ISuppressionRepository,
@@ -56,6 +57,7 @@ import { TemplateImportService } from "./services/templateImportService";
 import { EventIngestionService } from "./services/eventIngestionService";
 import { EventRegistryService } from "./services/eventRegistryService";
 import { ProjectService } from "./services/projectService";
+import { RevenueService } from "./services/revenueService";
 import { SavedRowService } from "./services/savedRowService";
 import { SettingsService } from "./services/settingsService";
 import { UploadService, type StoragePort } from "./services/storage";
@@ -84,6 +86,7 @@ export interface Repositories {
   segments: ISegmentRepository;
   eventDefinitions: IEventDefinitionRepository;
   integrations: IIntegrationRepository;
+  revenue: IRevenueRepository;
   dashboard: IDashboardRepository;
   executions: IWorkflowExecutionRepository;
   projects: IProjectRepository;
@@ -260,6 +263,7 @@ export function createServices({
     customProviders,
     senders,
   );
+  const revenue = new RevenueService(r.revenue);
   const automation: AutomationService = new AutomationService(
     r.workflows,
     r.executions,
@@ -287,6 +291,7 @@ export function createServices({
     r.eventDefinitions,
     segment.contactChanged,
     (segmentId, contactId) => segment.includes(segmentId, contactId),
+    revenue,
   );
 
   const audience = new AudienceService(r.suppressions, r.contacts, r.workflows, automation, r.projects, guard, hooks);
@@ -299,7 +304,7 @@ export function createServices({
     automation,
     automationRuns: new AutomationRunsService(r, automation, guard, hooks, sandbox),
     audience,
-    events: new EventIngestionService(r.contacts, r.contactEvents, audience, automation, r.phoneSuppressions),
+    events: new EventIngestionService(r.contacts, r.contactEvents, audience, automation, r.phoneSuppressions, revenue),
     eventRegistry,
     auth: new AuthService(r.apiKeys, r.projects, tokenVerifiers),
     campaign,
@@ -331,7 +336,7 @@ export function createServices({
     user: new UserService(r.users, undefined, { onUserCreated, logger }),
     webhook: new WebhookService(r, logger, undefined, automation.onContactBlocked),
     integrations: new IntegrationService(r, { registry: eventRegistry, audience, queue: queues.integration, segments: segment }, settings.appUrl, guard, hooks, logger),
-    integrationWebhooks: new IntegrationWebhookService(r, audience, automation, eventRegistry, logger, undefined, segment.contactChanged),
+    integrationWebhooks: new IntegrationWebhookService(r, audience, automation, eventRegistry, logger, undefined, segment.contactChanged, revenue),
     smsStatus: new SmsStatusService(
       { messageLogs: r.messageLogs ?? null, providers: r.providers, suppressions: r.phoneSuppressions },
       settings.appUrl,

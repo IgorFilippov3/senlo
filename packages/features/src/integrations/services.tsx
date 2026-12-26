@@ -48,6 +48,7 @@ export const INTEGRATION_SERVICES: readonly IntegrationServiceInfo[] = [
     permissions: [
       { name: "Customers", access: "Read" },
       { name: "Products", access: "Read" },
+      { name: "Invoices", access: "Read" },
       { name: "Subscriptions", access: "Read" },
       { name: "Webhook Endpoints", access: "Write" },
     ],

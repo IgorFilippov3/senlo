@@ -1,5 +1,6 @@
 import { eq, desc, and, ilike, lt, sql } from "drizzle-orm";
 import { campaigns, campaignEvents, campaignDailyStats, triggeredSendLogs } from "../schema";
+import { saveLastClick } from "../last-click";
 import { addWorkflowStats, markWorkflowDailyUnique, statTarget } from "../workflow-stats";
 import {
   addCampaignStats,
@@ -279,6 +280,7 @@ export class CampaignRepository
               ? { opened: 1, uniqueOpened: firstForStep ? 1 : 0 }
               : { clicked: 1, uniqueClicked: firstForStep ? 1 : 0 },
           );
+          if (kind === "CLICK") await saveLastClick(tx, target, row.occurredAt);
         }
       }
       return this.mapEvent(row);

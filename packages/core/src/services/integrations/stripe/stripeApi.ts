@@ -51,7 +51,7 @@ export function stripeRequest(apiKey: string, fetchImpl: IntegrationFetch = fetc
 
 /** What Senlo reads while it handles a webhook, as the user's key may read it. */
 export type StripeGet = <T>(resource: StripeResource, id?: string, params?: Record<string, string>) => Promise<T>;
-export type StripeResource = "customers" | "subscriptions" | "products";
+export type StripeResource = "customers" | "subscriptions" | "products" | "invoice_payments";
 
 /** Error messages are shown to the user who connected Stripe. */
 export function stripeGet(request: StripeRequest): StripeGet {

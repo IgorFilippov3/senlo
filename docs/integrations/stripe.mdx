@@ -6,7 +6,7 @@ description: Trials, payments, failed payments and cancellations in Stripe start
 ```text
 Where:        Workspace → Integrations → Connect Stripe
 Key:          a restricted key (rk_live_... or rk_test_...)
-Permissions:  Customers Read, Products Read, Subscriptions Read, Webhook Endpoints Write
+Permissions:  Customers Read, Products Read, Invoices Read, Subscriptions Read, Webhook Endpoints Write
 Webhook:      created in your Stripe by Senlo
 ```
 
@@ -15,7 +15,7 @@ Connect Stripe to a workspace, and what happens to your customers' subscriptions
 ## Connect
 
 1. In Stripe, open **Developers → API keys** and create a restricted key. If Stripe offers **Create secret key** instead, create one and choose custom permissions: that is a restricted key too.
-2. Give it **Read** on Customers, Products and Subscriptions, and **Write** on Webhook Endpoints. Leave everything else at **None**.
+2. Give it **Read** on Customers, Products, Invoices and Subscriptions, and **Write** on Webhook Endpoints. Leave everything else at **None**.
 3. In Senlo, open your workspace's **Integrations**, click **Connect Stripe** and paste the key.
 
 Senlo checks the key, names any permission it lacks, and creates its own webhook in your Stripe (**Developers → Webhooks**: an endpoint at `.../api/integrations/stripe/<id>`). The key is stored encrypted. A key from a Stripe sandbox works too, to try everything without real payments; the page then marks the connection **Test mode**.

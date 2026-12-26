@@ -9,7 +9,7 @@ import { stripeGet, stripeRequest, type StripeGet } from "./stripeApi";
 import { billingOf, cachedProductName, canceledBilling, isoDate, mainItem, paymentKind, sameItems, subscriptionPrice, type ProductName } from "./stripeBilling";
 import { stripeCustomers } from "./stripeImport";
 import { connectStripe, disconnectStripe, type StripeConfig } from "./stripeConnection";
-import type { StripeCharge, StripeCheckoutSession, StripeCustomer, StripeEvent, StripeInvoice, StripeItem, StripeList, StripeSubscription } from "./types";
+import type { StripeCharge, StripeCheckoutSession, StripeCustomer, StripeEvent, StripeInvoice, StripeInvoicePayment, StripeItem, StripeList, StripeSubscription } from "./types";
 
 /** What the webhook endpoint subscribes to. */
 export const STRIPE_WEBHOOK_EVENTS = [
@@ -104,15 +104,16 @@ class StripeReader {
   }
 
   async read(type: StripeEventType, event: StripeEvent): Promise<BillingUpdate | null> {
+    const at = new Date(event.created * 1000);
     switch (type) {
       case "invoice.paid":
       case "invoice.payment_failed":
-        return this.invoice(type, event.data.object as StripeInvoice);
+        return this.invoice(type, event.data.object as StripeInvoice, at);
       case "checkout.session.completed":
       case "checkout.session.async_payment_succeeded":
-        return this.purchase(event.data.object as StripeCheckoutSession);
+        return this.purchase(event.data.object as StripeCheckoutSession, at);
       case "charge.refunded":
-        return this.refund(event.data.object as StripeCharge, event.data.previous_attributes);
+        return this.refund(event.data.object as StripeCharge, at, event.data.previous_attributes);
       default:
         return this.subscription(type, event.data.object as StripeSubscription, event.data.previous_attributes);
     }
@@ -180,7 +181,11 @@ class StripeReader {
     }
   }
 
-  private async invoice(type: "invoice.paid" | "invoice.payment_failed", invoice: StripeInvoice): Promise<BillingUpdate | null> {
+  private async invoice(
+    type: "invoice.paid" | "invoice.payment_failed",
+    invoice: StripeInvoice,
+    at: Date,
+  ): Promise<BillingUpdate | null> {
     const paid = type === "invoice.paid";
     // A trial starts with a paid invoice of 0.
     if (paid && invoice.amount_paid <= 0) return null;
@@ -207,6 +212,7 @@ class StripeReader {
         : { name: "payment_failed", payload: { ...payload, update_url: invoice.hosted_invoice_url ?? null } },
       attributes: (await billingOf(customer, subscriptions, this.productName)) ?? undefined,
       ...(kind === "renewal" ? { renewalBilledAt: new Date(invoice.created * 1000) } : {}),
+      ...(paid ? { payment: { paymentIds: [invoice.id], at } } : {}),
     };
   }
 
@@ -215,7 +221,7 @@ class StripeReader {
    * and for a subscription, `invoice.paid` tells the same payment. The
    * session does not name the product, so there is no plan in the payload.
    */
-  private async purchase(session: StripeCheckoutSession): Promise<BillingUpdate | null> {
+  private async purchase(session: StripeCheckoutSession, at: Date): Promise<BillingUpdate | null> {
     if (session.mode !== "payment" || session.invoice || session.invoice_creation?.enabled) return null;
     // Unpaid: the money is on its way, `async_payment_succeeded` comes with it.
     if (session.payment_status !== "paid" || !session.amount_total) return null;
@@ -229,11 +235,12 @@ class StripeReader {
         name: "payment_succeeded",
         payload: { ...billingMoney(session.amount_total, session.currency), ...NO_PLAN, provider, payment_kind: "one_time" },
       },
+      payment: { paymentIds: session.payment_intent ? [session.payment_intent] : [], at },
     };
   }
 
   /** A charge does not say which subscription it was for, so there is no plan in the payload. */
-  private async refund(charge: StripeCharge, previous: Record<string, unknown> = {}): Promise<BillingUpdate> {
+  private async refund(charge: StripeCharge, at: Date, previous: Record<string, unknown> = {}): Promise<BillingUpdate> {
     // The charge has the total of its refunds; this one is what was added.
     const before = typeof previous.amount_refunded === "number" ? previous.amount_refunded : 0;
     const customer = charge.customer ? await this.get<StripeCustomer>("customers", charge.customer) : null;
@@ -243,7 +250,20 @@ class StripeReader {
         name: customer?.name ?? charge.billing_details?.name ?? null,
       },
       event: { name: "refund_issued", payload: { ...billingMoney(charge.amount_refunded - before, charge.currency), ...NO_PLAN, provider } },
+      payment: { paymentIds: await this.paidWith(charge.payment_intent), at },
     };
+  }
+
+  /** The ids `payment` may have had: a single purchase goes by its payment intent, an invoice by its own id. */
+  private async paidWith(paymentIntent: string | null | undefined): Promise<string[]> {
+    if (!paymentIntent) return [];
+    const { data } = await this.get<StripeList<StripeInvoicePayment>>("invoice_payments", undefined, {
+      "payment[type]": "payment_intent",
+      "payment[payment_intent]": paymentIntent,
+      status: "paid",
+      limit: "100",
+    });
+    return [paymentIntent, ...data.map(({ invoice }) => invoice)];
   }
 
   /** The customer with the subscriptions they have now, canceled ones left out (Stripe's default). */

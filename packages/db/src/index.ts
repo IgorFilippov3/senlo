@@ -13,6 +13,7 @@ export * from "./schema";
 export * from "./campaign-stats";
 export * from "./contact-event-stats";
 export * from "./workflow-stats";
+export * from "./last-click";
 export * from "./automations-upgrade";
 
 // Starter data for new accounts
@@ -36,6 +37,7 @@ export * from "./repositories/segmentRepository";
 export * from "./repositories/emailProviderRepository";
 export * from "./repositories/apiKeyRepository";
 export * from "./repositories/triggeredSendLogRepository";
+export * from "./repositories/revenueRepository";
 export * from "./repositories/savedRowRepository";
 export * from "./repositories/suppressionRepository";
 export * from "./repositories/dashboardRepository";

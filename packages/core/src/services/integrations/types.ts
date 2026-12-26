@@ -4,6 +4,7 @@
 
 import type { BillingAttributes, BillingEvent, BillingEventType } from "../../billing-events";
 import type { IntegrationProvider, IntegrationSubscription, PublicIntegration } from "../../domain";
+import type { PaymentSource } from "../revenueService";
 
 /** `fetch` as the adapters use it; tests pass their own. */
 export type IntegrationFetch = (url: string, init: RequestInit) => Promise<Response>;
@@ -32,6 +33,8 @@ export interface BillingUpdate {
    * contact since then makes it `recovered`.
    */
   renewalBilledAt?: Date;
+  /** With a payment, its ids at the service; with a refund, those of the payment it is for. And when it happened. */
+  payment?: Pick<PaymentSource, "paymentIds" | "at">;
 }
 
 /** The integration's subscriptions as last remembered (`BillingUpdate.subscription`), by the service's id. */

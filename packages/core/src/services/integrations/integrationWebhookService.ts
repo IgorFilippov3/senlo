@@ -10,9 +10,16 @@ import type { ContactChangeListener, ContactRepository, IContactEventRepository,
 import type { AudienceService } from "../audienceService";
 import type { AutomationService } from "../automationService";
 import type { EventRegistryService } from "../eventRegistryService";
+import { isRevenueEvent, type PaymentSource, type RevenueService } from "../revenueService";
 import { INTEGRATION_ADAPTERS } from "./adapters";
 import { contactForCustomer } from "./customerContact";
-import { IntegrationApiError, UnusableWebhookError, type IntegrationAdapter, type IntegrationWebhookResult } from "./types";
+import {
+  IntegrationApiError,
+  UnusableWebhookError,
+  type BillingUpdate,
+  type IntegrationAdapter,
+  type IntegrationWebhookResult,
+} from "./types";
 
 export interface IntegrationWebhookRepositories {
   integrations: Pick<IIntegrationRepository, "findById" | "update" | "recordWebhook" | "findSubscription" | "saveSubscription">;
@@ -41,6 +48,8 @@ export class IntegrationWebhookService {
     adapters: readonly IntegrationAdapter[] = INTEGRATION_ADAPTERS,
     /** Told of new billing attributes that come without an event; an event tells by itself. */
     private readonly contactChanged: ContactChangeListener | null = null,
+    /** For a payment whose first webhook failed at counting it. */
+    private readonly revenue: Pick<RevenueService, "record"> | null = null,
   ) {
     this.adapters = new Map(adapters.map((a) => [a.provider, a]));
   }
@@ -76,10 +85,17 @@ export class IntegrationWebhookService {
     const { projectId } = integration;
     // Prefixed: the project's own keys (`POST /api/events`) share the namespace.
     const idempotencyKey = `${integration.provider}:${webhook.id}`;
-    if (await this.repos.contactEvents.findByIdempotencyKey(projectId, idempotencyKey)) return { status: "duplicate" };
+    const seen = await this.repos.contactEvents.findByIdempotencyKey(projectId, idempotencyKey);
+    if (seen && !isRevenueEvent(seen.name)) return { status: "duplicate" };
 
     try {
       const update = await adapter.read(body, integration.config, (id) => this.repos.integrations.findSubscription(integration.id, id));
+      const source = paymentSource(update, integration, adapter);
+      if (seen) {
+        // The first time may have failed at this alone; counted already, it changes nothing.
+        if (source) await this.revenue?.record(seen, source);
+        return { status: "duplicate" };
+      }
       const attributes = definedOnly(update?.attributes);
       if (!update || (!update.event && !attributes)) {
         await this.note(integration, webhook, { outcome: "ignored" });
@@ -102,6 +118,7 @@ export class IntegrationWebhookService {
             name: event.name,
             payload: { ...event.payload },
             idempotencyKey: update.eventKey ? `${integration.provider}:${update.eventKey}` : idempotencyKey,
+            ...(source ? { source } : {}),
           });
           if (duplicate) {
             if (attributes) await this.contactChanged?.(projectId, contact.id);
@@ -191,6 +208,14 @@ export class IntegrationWebhookService {
       logError(this.logger, "Could not log an integration webhook", error, { integrationId: integration.id });
     }
   }
+}
+
+function paymentSource(
+  update: BillingUpdate | null,
+  { provider, config }: Integration,
+  adapter: IntegrationAdapter,
+): PaymentSource | null {
+  return update?.payment ? { provider, testMode: adapter.describe(config).testMode, ...update.payment } : null;
 }
 
 function parseJson(text: string): unknown {

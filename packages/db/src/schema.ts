@@ -4,8 +4,10 @@
 
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   pgTable,
   serial,
+  bigint,
   bigserial,
   integer,
   text,
@@ -1207,5 +1209,85 @@ export const workflowStepExecutions = pgTable(
       t.nodeId,
       t.generation,
     ),
+  }),
+);
+
+/**
+ * The automation email each contact clicked last: a payment within 7 days of
+ * it counts for that email. Kept apart from the send log and the raw clicks,
+ * which retention may delete in between. Written with the click, never for a
+ * test run (`last-click.ts`).
+ */
+export const workflowLastClicks = pgTable(
+  "workflow_last_clicks",
+  {
+    contactId: integer("contact_id")
+      .primaryKey()
+      .references(() => contacts.id, { onDelete: "cascade" }),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    workflowId: integer("workflow_id")
+      .notNull()
+      .references(() => workflows.id, { onDelete: "cascade" }),
+    nodeId: text("node_id").notNull(),
+    /** The A/B test variant (`A`…`D`); empty for a step that is not an A/B test. */
+    variant: text("variant").notNull().default(""),
+    executionId: integer("execution_id").notNull(),
+    clickedAt: timestamp("clicked_at", { withTimezone: true }).notNull(),
+  },
+  (t) => ({
+    // The foreign key when an automation is deleted.
+    workflowIdx: index("workflow_last_clicks_workflow_id_idx").on(t.workflowId),
+  }),
+);
+
+/**
+ * What automations earned: a row per payment, and one with a minus per
+ * refund. Sums of `amount_minor` are the revenue. Retention leaves it alone.
+ */
+export const workflowRevenue = pgTable(
+  "workflow_revenue",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    workflowId: integer("workflow_id")
+      .notNull()
+      .references(() => workflows.id, { onDelete: "cascade" }),
+    /** The email step, and its A/B test variant (empty when it has none). */
+    nodeId: text("node_id").notNull(),
+    variant: text("variant").notNull().default(""),
+    /** Null once the contact is deleted; the money stays in the report. */
+    contactId: integer("contact_id").references(() => contacts.id, { onDelete: "set null" }),
+    /** ISO 4217, uppercase. */
+    currency: text("currency").notNull(),
+    /** In the currency's smallest unit; below 0 for a refund. */
+    amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+    /** When it was paid. A refund has the date of its payment, so a period adds up. */
+    paidAt: timestamp("paid_at", { withTimezone: true }).notNull(),
+    /** A hash of what names the event: the user's own key may hold an email address. */
+    eventKey: text("event_key").notNull(),
+    /** `IntegrationProvider`; null for the user's own app. */
+    provider: text("provider"),
+    /** The service's id of the payment, by which its refunds find it. */
+    paymentId: text("payment_id"),
+    /** Paid with the service's test key. */
+    testMode: boolean("test_mode").notNull().default(false),
+    /** The payment a refund is taken off. */
+    refundOf: bigint("refund_of", { mode: "number" }).references((): AnyPgColumn => workflowRevenue.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    projectEventUnq: unique("workflow_revenue_project_event_key_unq").on(t.projectId, t.eventKey),
+    // An automation's report, and the workspace's dashboard.
+    workflowPaidIdx: index("workflow_revenue_workflow_paid_at_idx").on(t.workflowId, t.paidAt),
+    projectPaidIdx: index("workflow_revenue_project_paid_at_idx").on(t.projectId, t.paidAt),
+    // The payment a refund is for.
+    projectPaymentIdx: index("workflow_revenue_project_payment_id_idx").on(t.projectId, t.paymentId),
+    // An own-app refund's payment; also the foreign key when a contact is deleted.
+    contactIdx: index("workflow_revenue_contact_id_idx").on(t.contactId),
+    refundOfIdx: index("workflow_revenue_refund_of_idx").on(t.refundOf),
   }),
 );

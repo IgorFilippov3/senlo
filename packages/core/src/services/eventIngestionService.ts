@@ -16,6 +16,7 @@ import {
 } from "../workflow-events";
 import type { AudienceService } from "./audienceService";
 import type { AutomationService } from "./automationService";
+import type { RevenueService } from "./revenueService";
 
 function jsonBytes(value: unknown): number {
   return new TextEncoder().encode(JSON.stringify(value)).length;
@@ -136,6 +137,7 @@ export class EventIngestionService {
     private readonly automation: Pick<AutomationService, "handleEvent">,
     /** Numbers the provider refuses; an opt-in from the user's app lifts an opt-out block. */
     private readonly phoneSuppressions?: Pick<IPhoneSuppressionRepository, "remove">,
+    private readonly revenue: Pick<RevenueService, "record"> | null = null,
   ) {}
 
   /** `rawBody` is the request body as received; `idempotencyKey` the `Idempotency-Key` header, if any. */
@@ -158,6 +160,8 @@ export class EventIngestionService {
       if (seen) {
         const contact = await this.contacts.findById(seen.contactId);
         if (!contact) throw new NotFoundError("Contact");
+        // The first request may have failed at this alone; counted already, it changes nothing.
+        await this.revenue?.record(seen);
         return { event, contact, duplicate: true, warnings };
       }
     }

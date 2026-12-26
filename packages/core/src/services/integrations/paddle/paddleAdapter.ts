@@ -99,7 +99,7 @@ export function createPaddleAdapter({
     async read(body, config, known) {
       const event = body as PaddleEvent;
       if (!isHandled(event.event_type)) return null;
-      return new PaddleReader(paddleGet(paddleRequest(keyOf(config), fetchImpl)), known).read(event.event_type, event.data);
+      return new PaddleReader(paddleGet(paddleRequest(keyOf(config), fetchImpl)), known).read(event.event_type, event.data, new Date(event.occurred_at));
     },
   };
 }
@@ -121,15 +121,15 @@ class PaddleReader {
     this.minorOf = cachedSubscriptionMinor(get);
   }
 
-  async read(type: PaddleEventType, data: unknown): Promise<BillingUpdate | null> {
+  async read(type: PaddleEventType, data: unknown, at: Date): Promise<BillingUpdate | null> {
     switch (type) {
       case "transaction.completed":
-        return this.paid(data as PaddleTransaction);
+        return this.paid(data as PaddleTransaction, at);
       case "transaction.payment_failed":
         return this.declined(data as PaddleTransaction);
       case "adjustment.created":
       case "adjustment.updated":
-        return this.refund(data as PaddleAdjustment);
+        return this.refund(data as PaddleAdjustment, at);
       default:
         return this.subscription(type, data as PaddleSubscription);
     }
@@ -155,14 +155,15 @@ class PaddleReader {
     };
   }
 
-  private async paid(transaction: PaddleTransaction): Promise<BillingUpdate | null> {
+  private async paid(transaction: PaddleTransaction, at: Date): Promise<BillingUpdate | null> {
     const { grand_total } = transaction.details.totals;
     // A trial starts with a transaction of 0, and so does a change of the card.
     if (!(Number(grand_total) > 0)) return null;
-    return this.money(transaction, grand_total, (payload, subscription) => ({
+    const update = await this.money(transaction, grand_total, (payload, subscription) => ({
       name: "payment_succeeded",
       payload: { ...payload, payment_kind: paymentKind(transaction, subscription) },
     }));
+    return update && { ...update, payment: { paymentIds: [transaction.id], at } };
   }
 
   private async declined(transaction: PaddleTransaction): Promise<BillingUpdate | null> {
@@ -176,9 +177,10 @@ class PaddleReader {
   }
 
   /** Paddle approves most refunds later: until then no money goes back, and it may refuse. */
-  private async refund(adjustment: PaddleAdjustment): Promise<BillingUpdate | null> {
+  private async refund(adjustment: PaddleAdjustment, at: Date): Promise<BillingUpdate | null> {
     if (adjustment.action !== "refund" || adjustment.status !== "approved") return null;
-    return this.money(adjustment, adjustment.totals.total, (payload) => ({ name: "refund_issued", payload }));
+    const update = await this.money(adjustment, adjustment.totals.total, (payload) => ({ name: "refund_issued", payload }));
+    return update && { ...update, payment: { paymentIds: [adjustment.transaction_id], at } };
   }
 
   private async money(

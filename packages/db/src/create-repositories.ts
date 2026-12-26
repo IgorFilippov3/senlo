@@ -22,6 +22,7 @@ import { LogRetentionRepository } from "./repositories/logRetentionRepository";
 import { MessageLogRepository } from "./repositories/messageLogRepository";
 import { PhoneSuppressionRepository } from "./repositories/phoneSuppressionRepository";
 import { ProjectRepository } from "./repositories/projectRepository";
+import { RevenueRepository } from "./repositories/revenueRepository";
 import { SavedRowRepository } from "./repositories/savedRowRepository";
 import { SuppressionRepository } from "./repositories/suppressionRepository";
 import { TriggeredSendLogRepository } from "./repositories/triggeredSendLogRepository";
@@ -56,6 +57,7 @@ export function createRepositories(db: Database, { secrets }: RepositoryOptions)
     phoneSuppressions: new PhoneSuppressionRepository(db),
     projects: new ProjectRepository(db),
     providers: new EmailProviderRepository(db, secrets),
+    revenue: new RevenueRepository(db),
     savedRows: new SavedRowRepository(db),
     sendLogs: new TriggeredSendLogRepository(db),
     suppressions: new SuppressionRepository(db),

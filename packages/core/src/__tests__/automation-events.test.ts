@@ -30,7 +30,7 @@ function workflow(id: number, status: Workflow["status"], trigger: Record<string
   };
 }
 
-function setup(defs: ReturnType<typeof workflow>[], { duplicate = false, markSeen = vi.fn(async () => {}) } = {}) {
+function setup(defs: ReturnType<typeof workflow>[], { duplicate = false, markSeen = vi.fn(async () => {}), record = vi.fn(async (_event: unknown, _source?: unknown) => {}) } = {}) {
   const workflows = {
     // What the indexed query returns: ACTIVE, same project, same trigger event.
     findActiveByTrigger: vi.fn(async (projectId: number, name: string) =>
@@ -71,10 +71,13 @@ function setup(defs: ReturnType<typeof workflow>[], { duplicate = false, markSee
     undefined,
     undefined,
     { markSeen },
+    undefined,
+    undefined,
+    { record },
   );
   const started = vi.spyOn(service, "triggerWorkflow").mockResolvedValue(null);
   const startedIds = () => started.mock.calls.map(([o]) => o.workflowId);
-  return { service, contactEvents, started, startedIds, workflows, markSeen };
+  return { service, contactEvents, started, startedIds, workflows, markSeen, record };
 }
 
 describe("AutomationService.handleEvent", () => {
@@ -170,6 +173,42 @@ describe("AutomationService.handleEvent", () => {
     const { service, started } = setup([workflow(1, "ACTIVE", { event: "x" })]);
     await service.handleEvent({ projectId: 1, contactId: 9, name: "x", payload: { a: 1 } });
     expect(started).toHaveBeenCalledWith({ workflowId: 1, contactId: 9, projectId: 1, event: { name: "x", payload: { a: 1 } } });
+  });
+
+  describe("revenue", () => {
+    const payment = { projectId: 1, contactId: 9, name: "payment_succeeded", payload: { amount: 29, currency: "USD" }, idempotencyKey: "k" };
+    const live = () => [workflow(1, "ACTIVE", { event: "payment_succeeded" })];
+    const failing = () => vi.fn(async (_event: unknown, _source?: unknown) => { throw new Error("db down"); });
+
+    it("is counted before anything starts, also when the plan refuses the run or the queue is down", async () => {
+      const source = { provider: "stripe" as const, testMode: false, paymentIds: ["in_1"], at: new Date() };
+      for (const error of [new QuotaExceededError("limit"), new Error("queue down")]) {
+        const { service, started, record } = setup(live());
+        started.mockRejectedValueOnce(error);
+        await expect(service.handleEvent({ ...payment, source })).rejects.toBe(error);
+        expect(record).toHaveBeenCalledWith(expect.objectContaining({ id: 1, name: "payment_succeeded", idempotencyKey: "k" }), source);
+      }
+    });
+
+    it("failing does not stop the automations, and has the sender try again", async () => {
+      const { service, startedIds, contactEvents } = setup(live(), { record: failing() });
+      await expect(service.handleEvent(payment)).rejects.toThrow("db down");
+      expect(startedIds()).toEqual([1]);
+      // The event stays, so the retry starts nothing twice.
+      expect(contactEvents.forget).not.toHaveBeenCalled();
+    });
+
+    it("failing is told rather than the plan's limit, after which nobody tries again", async () => {
+      const { service, started } = setup(live(), { record: failing() });
+      started.mockRejectedValueOnce(new QuotaExceededError("limit"));
+      await expect(service.handleEvent(payment)).rejects.toThrow("db down");
+    });
+
+    it("failing is only logged for an event without a key: sent again, it would start the automations again", async () => {
+      const { service, startedIds } = setup(live(), { record: failing() });
+      await expect(service.handleEvent({ ...payment, idempotencyKey: undefined })).resolves.toMatchObject({ duplicate: false });
+      expect(startedIds()).toEqual([1]);
+    });
   });
 
   describe("when starting the automations fails", () => {

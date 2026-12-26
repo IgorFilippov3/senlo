@@ -9,6 +9,7 @@ import type {
   EventDefinition,
   EventFieldType,
   Integration,
+  IntegrationProvider,
   IntegrationSubscription,
   IntegrationWebhook,
   Campaign,
@@ -491,6 +492,54 @@ export interface IContactEventRepository {
    * knows the retention.
    */
   eventActivity(projectId: number, options: { names?: string[]; limit: number; now: Date }): Promise<EventActivity[]>;
+}
+
+/** What a payment brought to an automation, or a refund took back. */
+export interface RevenueEntry {
+  projectId: number;
+  contactId: number;
+  /** ISO 4217, uppercase. */
+  currency: string;
+  /** In the currency's smallest unit, above 0. */
+  amountMinor: number;
+  /** Names the event in the project: the same one twice counts once. */
+  eventKey: string;
+}
+
+/**
+ * Automation revenue (`workflow_revenue`). Payments and refunds are rows of
+ * their own; neither is touched by the log retention.
+ */
+export interface IRevenueRepository {
+  /**
+   * Gives the payment to the automation email the contact clicked last, if
+   * that was between `clickedSince` and `paidAt`, both included. False when
+   * there was no such click, or the event is counted already.
+   */
+  recordPayment(
+    payment: RevenueEntry & {
+      paidAt: Date;
+      clickedSince: Date;
+      /** The connected service it came from; null for the user's own app. */
+      provider: IntegrationProvider | null;
+      /** The service's id of the payment, for its refunds. */
+      paymentId: string | null;
+      testMode: boolean;
+    },
+  ): Promise<boolean>;
+  /**
+   * Takes a refund off the payment it is for, never more than is left of it,
+   * on the payment's own date. With `of`, that is the counted payment with
+   * one of the ids; without, the contact's last own-app payment up to
+   * `refundedAt` in this currency with something left. False when no counted
+   * payment fits, or the event is counted already.
+   */
+  recordRefund(
+    refund: RevenueEntry & {
+      refundedAt: Date;
+      of: { provider: IntegrationProvider; paymentIds: readonly string[] } | null;
+    },
+  ): Promise<boolean>;
 }
 
 export interface PayloadFieldType {

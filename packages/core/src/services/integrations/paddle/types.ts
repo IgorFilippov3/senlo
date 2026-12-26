@@ -9,6 +9,7 @@ import type { BillingInterval, BillingStatus } from "../../../billing-events";
 export interface PaddleEvent {
   event_id: string;
   event_type: string;
+  occurred_at: string;
   data: unknown;
 }
 
@@ -57,6 +58,7 @@ export interface PaddleSubscription {
 }
 
 export interface PaddleTransaction {
+  id: string;
   customer_id?: string | null;
   subscription_id?: string | null;
   origin?: string;
@@ -72,6 +74,7 @@ export interface PaddleTransaction {
 }
 
 export interface PaddleAdjustment {
+  transaction_id: string;
   action: string;
   status: string;
   customer_id?: string | null;

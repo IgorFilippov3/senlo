@@ -35,7 +35,7 @@ function setup({
 }: {
   integration?: Partial<Integration>;
   contact?: Partial<Contact> | null;
-  seen?: boolean;
+  seen?: boolean | "payment";
   declined?: boolean;
   read?: () => Promise<BillingUpdate | null>;
   handleEvent?: () => Promise<{ event: null; duplicate: boolean }>;
@@ -55,7 +55,7 @@ function setup({
     mergeAttributes: vi.fn(async () => void order.push("attributes")),
   };
   const contactEvents = {
-    findByIdempotencyKey: vi.fn(async () => (seen ? ({ id: 5 } as never) : null)),
+    findByIdempotencyKey: vi.fn(async () => (seen ? ({ id: 5, name: seen === "payment" ? "payment_succeeded" : "trial_started" } as never) : null)),
     existsSince: vi.fn(async (_contactId: number, _name: string, _since: Date) => declined),
   };
   const audience = {
@@ -73,6 +73,7 @@ function setup({
   const registry = {
     describeIntegrationEvents: vi.fn(async (_projectId: number, _names: readonly string[]) => void order.push("described")),
   };
+  const revenue = { record: vi.fn(async (_event: unknown, _source?: unknown) => {}) };
   const adapter = {
     provider: "stripe",
     events: ["payment_succeeded"],
@@ -90,10 +91,12 @@ function setup({
     registry,
     silent,
     [adapter],
+    null,
+    revenue,
   );
   const send = ({ provider = "stripe", id = 42, body = JSON.stringify({ id: "evt_1", type: "invoice.paid" }), signature = "s" } = {}) =>
     service.handle(provider, id, body, { Signature: signature });
-  return { send, order, integrations, contacts, contactEvents, audience, automation, registry, adapter };
+  return { send, order, integrations, contacts, contactEvents, audience, automation, registry, adapter, revenue };
 }
 
 describe("IntegrationWebhookService", () => {
@@ -196,6 +199,28 @@ describe("IntegrationWebhookService", () => {
     const raced = setup({ handleEvent: async () => ({ event: null, duplicate: true }) });
     expect(await raced.send()).toEqual({ status: "duplicate" });
     expect(raced.integrations.recordWebhook).not.toHaveBeenCalled();
+  });
+
+  it("passes on which payment it was, and in which mode", async () => {
+    const payment = { paymentIds: ["in_1"], at: new Date("2026-12-20T12:00:00Z") };
+    const s = setup({ read: async () => ({ ...PAID, payment }) });
+    await s.send();
+    expect(s.automation.handleEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ source: { provider: "stripe", testMode: false, ...payment } }),
+    );
+  });
+
+  it("a payment that came before is only counted, in case the first time failed at that", async () => {
+    const payment = { paymentIds: ["in_1"], at: new Date("2026-12-20T12:00:00Z") };
+    const s = setup({ seen: "payment", read: async () => ({ ...PAID, payment }) });
+    expect(await s.send()).toEqual({ status: "duplicate" });
+    expect(s.revenue.record).toHaveBeenCalledWith(expect.objectContaining({ id: 5 }), { provider: "stripe", testMode: false, ...payment });
+    expect(s.automation.handleEvent).not.toHaveBeenCalled();
+    expect(s.contacts.mergeAttributes).not.toHaveBeenCalled();
+
+    // Failed again: it has to come once more.
+    s.revenue.record.mockRejectedValueOnce(new Error("db down"));
+    await expect(s.send()).rejects.toThrow("db down");
   });
 
   it("notes a webhook it has no use for, without clearing an error", async () => {

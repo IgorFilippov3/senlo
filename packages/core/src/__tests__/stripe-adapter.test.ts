@@ -43,6 +43,7 @@ const subscription = (over: Record<string, unknown> = {}, items = [item()]) => (
 });
 
 const invoice = (over: Record<string, unknown> = {}) => ({
+  id: "in_1",
   created: at("2026-12-20T00:00:00Z"),
   attempt_count: 1,
   lines: { data: [{ period: { start: at("2026-12-20T00:00:00Z"), end: at("2027-01-20T00:00:00Z") } }] },
@@ -63,6 +64,7 @@ function setup({
   subscriptions = [subscription()] as unknown[],
   customer = CUSTOMER as Record<string, unknown>,
   canceled = {} as Record<string, unknown>,
+  invoicesPaid = [] as string[],
   fail = {} as Record<string, number>,
 } = {}) {
   const products: Record<string, string> = { prod_pro: "Pro", prod_basic: "Basic", prod_seats: "Extra seats" };
@@ -73,6 +75,8 @@ function setup({
     const body =
       resource === "customers"
         ? customer
+        : resource === "invoice_payments"
+          ? { data: invoicesPaid.map((invoice) => ({ invoice })) }
         : resource === "products"
           ? { name: products[id!] }
           : id
@@ -82,7 +86,7 @@ function setup({
   });
   const adapter = createStripeAdapter({ fetch, now: () => NOW });
   const read = (type: string, object: unknown, previous_attributes?: Record<string, unknown>) =>
-    adapter.read({ id: "evt_1", type, data: { object, previous_attributes } }, CONFIG, async () => null);
+    adapter.read({ id: "evt_1", type, created: NOW / 1000, data: { object, previous_attributes } }, CONFIG, async () => null);
   return { adapter, fetch, read };
 }
 
@@ -226,6 +230,7 @@ describe("invoices", () => {
       event: { name: "payment_succeeded", payload: { ...PRO, payment_kind: "renewal" } },
       attributes: ACTIVE,
       renewalBilledAt: new Date("2026-12-20T00:00:00Z"),
+      payment: { paymentIds: ["in_1"], at: new Date(NOW) },
     });
   });
 
@@ -298,6 +303,7 @@ describe("single purchases in Checkout", () => {
     customer_details: { email: "ann@x.co", name: "Ann" },
     currency: "usd",
     amount_total: 9900,
+    payment_intent: "pi_1",
     invoice: null,
     invoice_creation: { enabled: false },
     ...over,
@@ -309,6 +315,7 @@ describe("single purchases in Checkout", () => {
     expect(await read("checkout.session.completed", session())).toEqual({
       customer: { email: "ann@x.co", name: "Ann" },
       event: { name: "payment_succeeded", payload: SALE },
+      payment: { paymentIds: ["pi_1"], at: new Date(NOW) },
     });
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -353,6 +360,20 @@ describe("refunds", () => {
       payload: { ...PRO, plan: null, interval: null, interval_count: null },
     });
     expect((await read("charge.refunded", charge(), { amount_refunded: 1900 }))?.event).toMatchObject({ payload: { amount: 10 } });
+  });
+
+  it("says which payment it is for: the purchase itself, or the invoices it paid", async () => {
+    const { read, fetch } = setup({ invoicesPaid: ["in_1"] });
+    const update = await read("charge.refunded", charge({ payment_intent: "pi_1" }));
+    expect(update?.payment).toEqual({ paymentIds: ["pi_1", "in_1"], at: new Date(NOW) });
+    const asked = fetch.mock.calls.map(([url]) => new URL(url)).find((url) => url.pathname === "/v1/invoice_payments")!;
+    expect(Object.fromEntries(asked.searchParams)).toEqual({
+      "payment[type]": "payment_intent",
+      "payment[payment_intent]": "pi_1",
+      status: "paid",
+      limit: "100",
+    });
+    expect((await setup().read("charge.refunded", charge()))?.payment?.paymentIds).toEqual([]);
   });
 
   it("takes the email from the payment when there is no customer", async () => {

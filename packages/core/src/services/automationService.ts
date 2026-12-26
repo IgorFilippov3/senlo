@@ -16,6 +16,7 @@ import {
   IPhoneSuppressionRepository,
   ISmsSender,
 } from "../ports";
+import type { PaymentSource, RevenueService } from "./revenueService";
 import { TriggerService } from "./triggerService";
 import { AutomationJobData } from "../queue/types";
 import type {
@@ -48,7 +49,7 @@ import {
   type ConditionSnapshot,
 } from "../workflow-conditions";
 import { ServiceHooks } from "../hooks";
-import { consoleLogger, type Logger } from "../logger";
+import { consoleLogger, logError, type Logger } from "../logger";
 import { allowAllOutbound, fetchWithPolicy, OutboundRefusedError, type OutboundPolicy } from "../outbound";
 import { AppError, NotFoundError, QuotaExceededError, RetryableStepError, ValidationError } from "../errors";
 import { parseInput } from "../validation";
@@ -327,6 +328,8 @@ export class AutomationService {
     private readonly contactChanged: ContactChangeListener | null = null,
     /** Whether a contact is in a segment, for the rules that ask. */
     private readonly inSegment: ((segmentId: number, contactId: number) => Promise<boolean>) | null = null,
+    /** Counts payments and refunds for the automation whose email brought them; without it none is counted. */
+    private readonly revenue: Pick<RevenueService, "record"> | null = null,
   ) {
     for (const handler of this.builtinHandlers()) this.handlers.set(handler.type, handler);
   }
@@ -540,6 +543,13 @@ export class AutomationService {
    * event sent with an idempotency key: the sender tries again with the same
    * key, and that must not count as a duplicate. Once a run has started the
    * event stays, or the retry could start it twice.
+   *
+   * Revenue is counted before anything is started, so neither the plan's
+   * limit nor the queue stands in its way. When counting fails, the
+   * automations start all the same, and only then the failure comes out: the
+   * sender tries again, the event is a duplicate by then, and all a duplicate
+   * does is count the revenue. An event without a key cannot be sent again
+   * safely, so there the failure is only logged.
    */
   async handleEvent(options: {
     projectId: number;
@@ -547,6 +557,8 @@ export class AutomationService {
     name: string;
     payload?: Record<string, unknown>;
     idempotencyKey?: string | null;
+    /** For a payment or a refund that a connected service tells of. */
+    source?: PaymentSource | null;
   }): Promise<{
     event: ContactEvent | null;
     duplicate: boolean;
@@ -564,6 +576,7 @@ export class AutomationService {
       idempotencyKey: options.idempotencyKey ?? null,
     });
     if (!event) return { event: null, duplicate: true };
+    const uncounted = await this.countRevenue(event, options.source ?? null);
     await this.markEventSeen(projectId, name, event.createdAt);
     // Entering a segment is the outcome of such a check, not a reason for one.
     if (!isReservedEvent(name)) await this.contactChanged?.(projectId, contactId);
@@ -580,11 +593,25 @@ export class AutomationService {
       if (options.idempotencyKey && !progress.started && !(error instanceof QuotaExceededError)) {
         await this.forgetEvent(event.id);
       }
-      throw error;
+      // A sender told of the plan's limit does not try again.
+      throw uncounted && error instanceof QuotaExceededError ? uncounted.error : error;
     }
+    if (uncounted) throw uncounted.error;
     if (listening > 0) return { event, duplicate: false };
     const idleAutomations = await this.workflowRepo.findIdleByTrigger(projectId, name);
     return { event, duplicate: false, ...(idleAutomations.length > 0 ? { idleAutomations } : {}) };
+  }
+
+  /** The failure to report once the automations have started; null when there is none, or nobody could try again. */
+  private async countRevenue(event: ContactEvent, source: PaymentSource | null): Promise<{ error: unknown } | null> {
+    try {
+      await this.revenue?.record(event, source);
+      return null;
+    } catch (error) {
+      const { id: eventId, projectId, contactId, name, idempotencyKey } = event;
+      logError(this.logger, "Could not count automation revenue", error, { eventId, projectId, contactId, event: name });
+      return idempotencyKey === null ? null : { error };
+    }
   }
 
   /** The error that led here is the one to report, so a failure is only logged. */

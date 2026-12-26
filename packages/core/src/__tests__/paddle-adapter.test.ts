@@ -44,6 +44,7 @@ const subscription = (over: Record<string, unknown> = {}, items = [item()]) => (
 });
 
 const transaction = ({ total = "2900", balance = "0", ...over }: Record<string, unknown> = {}) => ({
+  id: "txn_1",
   customer_id: "ctm_1",
   subscription_id: "sub_1",
   origin: "subscription_recurring",
@@ -58,6 +59,7 @@ const transaction = ({ total = "2900", balance = "0", ...over }: Record<string, 
 const refund = (over: Record<string, unknown> = {}) => ({
   action: "refund",
   status: "approved",
+  transaction_id: "txn_1",
   customer_id: "ctm_1",
   subscription_id: "sub_1",
   currency_code: "USD",
@@ -95,7 +97,7 @@ function setup({
   });
   const adapter = createPaddleAdapter({ fetch, now: () => NOW });
   const read = (event_type: string, data: unknown, config: Record<string, unknown> = CONFIG) =>
-    adapter.read({ event_id: "evt_1", event_type, data }, config, async () => known);
+    adapter.read({ event_id: "evt_1", event_type, occurred_at: new Date(NOW).toISOString(), data }, config, async () => known);
   return { adapter, fetch, read };
 }
 
@@ -249,6 +251,7 @@ describe("Paddle payments and refunds", () => {
       customer: { email: "bob@x.co", name: "Bob" },
       event: { name: "payment_succeeded", payload: { ...PRO, amount: 34.8, amount_formatted: "$34.80", payment_kind: "renewal" } },
       attributes: ACTIVE,
+      payment: { paymentIds: ["txn_1"], at: new Date(NOW) },
     });
     expect(await setup().read("transaction.completed", transaction({ total: "0" }))).toBeNull();
   });
@@ -307,6 +310,7 @@ describe("Paddle payments and refunds", () => {
     const ended = { sub_1: subscription({ status: "canceled" }) };
     const update = await setup({ subscriptions: [], single: ended }).read("adjustment.updated", refund());
     expect(update?.event).toEqual({ name: "refund_issued", payload: { ...PRO, amount: 10, amount_formatted: "$10.00" } });
+    expect(update?.payment).toEqual({ paymentIds: ["txn_1"], at: new Date(NOW) });
     expect((await setup().read("adjustment.created", refund()))?.event?.name).toBe("refund_issued");
     for (const over of [{ status: "pending_approval" }, { status: "rejected" }, { action: "credit" }, { action: "chargeback" }]) {
       expect(await setup().read("adjustment.created", refund(over))).toBeNull();

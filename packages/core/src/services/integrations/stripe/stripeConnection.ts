@@ -34,6 +34,8 @@ const READS = [
   ["customers", "Customers: Read"],
   ["subscriptions", "Subscriptions: Read"],
   ["products", "Products: Read"],
+  // Which invoice a refund is for.
+  ["invoice_payments", "Invoices: Read"],
   ["webhook_endpoints", "Webhook Endpoints: Write"],
 ] as const;
 

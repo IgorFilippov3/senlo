@@ -7,6 +7,7 @@
 export interface StripeEvent {
   id: string;
   type: string;
+  created: number;
   data: { object: unknown; previous_attributes?: Record<string, unknown> };
 }
 
@@ -44,6 +45,7 @@ export interface StripeSubscription {
 }
 
 export interface StripeInvoice {
+  id: string;
   created: number;
   customer?: string | null;
   currency: string;
@@ -69,10 +71,17 @@ export interface StripeCheckoutSession {
   currency?: string | null;
   amount_total?: number | null;
   invoice?: string | null;
+  payment_intent?: string | null;
   invoice_creation?: { enabled?: boolean } | null;
 }
 
+/** Which payment paid which invoice. */
+export interface StripeInvoicePayment {
+  invoice: string;
+}
+
 export interface StripeCharge {
+  payment_intent?: string | null;
   customer?: string | null;
   currency: string;
   amount_refunded: number;
