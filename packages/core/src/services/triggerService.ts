@@ -249,8 +249,10 @@ export class TriggerService {
         unsubscribePageUrl: unsubscribe.page,
         unsubscribeOneClickUrl: unsubscribe.oneClick,
         // An automation step is lifecycle mail; a call to the API is transactional,
-        // even though both carry a campaign id (the trigger's).
-        stream: options.workflowExecutionId !== undefined ? "lifecycle" : "transactional",
+        // even though both carry a campaign id (the trigger's). A test run of an
+        // automation is transactional too: it must not wait for the host's
+        // sending limit (IHO-106), and its stream matters to no one.
+        stream: options.workflowExecutionId !== undefined && options.test !== true ? "lifecycle" : "transactional",
       },
       // One job per log row: a repeat of a deduplicated send cannot queue a second.
       { jobId: `triggered-log-${log.id}` },

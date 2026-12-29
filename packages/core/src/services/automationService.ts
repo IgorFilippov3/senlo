@@ -15,6 +15,7 @@ import {
   IMessageLogRepository,
   IPhoneSuppressionRepository,
   ISmsSender,
+  SendCapacity,
 } from "../ports";
 import type { PaymentSource, RevenueService } from "./revenueService";
 import { TriggerService } from "./triggerService";
@@ -51,7 +52,15 @@ import {
 import { ServiceHooks } from "../hooks";
 import { consoleLogger, logError, type Logger } from "../logger";
 import { allowAllOutbound, fetchWithPolicy, OutboundRefusedError, type OutboundPolicy } from "../outbound";
-import { AppError, NotFoundError, QuotaExceededError, RetryableStepError, ValidationError } from "../errors";
+import {
+  AppError,
+  MAX_SEND_WAIT_MS,
+  NotFoundError,
+  QuotaExceededError,
+  RetryableStepError,
+  StepDeferredError,
+  ValidationError,
+} from "../errors";
 import { parseInput } from "../validation";
 import { readPhoneField } from "../phone";
 import { z } from "zod";
@@ -283,6 +292,8 @@ export interface AutomationLimits {
   sendCounts?: Pick<ITriggeredSendLogRepository, "countAutomationSends">;
   /** The SMS side of the same count: one cap for every channel. Without it only emails are counted. */
   messageCounts?: Pick<IMessageLogRepository, "countAutomationSends">;
+  /** The host's sending limit (managed, IHO-106): an email step waits while it is full. Without it never full. */
+  sendCapacity?: SendCapacity;
 }
 
 /**
@@ -1017,6 +1028,9 @@ export class AutomationService {
       return { kind: "skipped", reason: "frequency_cap" };
     }
 
+    // A test run does not wait: it goes out as transactional (TriggerService).
+    if (!execution.isTest) await this.waitForSendCapacity(ctx, workflow.projectId);
+
     // The key makes a redelivered send reuse the first one's log and job.
     const sendLogId = await this.sendStepEmail({
       campaignId: email.campaignId,
@@ -1033,6 +1047,36 @@ export class AutomationService {
     });
     if (sendLogId === null) return { kind: "done", result: email.variant ? variant : null };
     return { kind: "done", result: { sendLogId, ...variant } };
+  }
+
+  /**
+   * The host's sending limit (IHO-106). While it is full the step waits at
+   * its place: throws `StepDeferredError`, and the worker moves the job to
+   * `retryAt`. The first wait is kept on the step, so after
+   * `MAX_SEND_WAIT_MS` the step fails instead (its `onError` applies), and
+   * the run shows what it waits for meanwhile. A send that did not wait
+   * leaves the step's result alone.
+   */
+  private async waitForSendCapacity(ctx: StepContext, projectId: number): Promise<void> {
+    const capacity = this.limits.sendCapacity;
+    if (!capacity) return;
+    const full = await capacity.check({ projectId, stream: "lifecycle" });
+    if (!full) return;
+
+    const now = Date.now();
+    const earlier = ctx.step.result?.waitingForSendLimit as { since?: unknown } | undefined;
+    const since = typeof earlier?.since === "string" && !Number.isNaN(Date.parse(earlier.since)) ? Date.parse(earlier.since) : now;
+    if (now - since >= MAX_SEND_WAIT_MS) {
+      throw new Error(
+        `Not sent: the sending limit stayed full for ${Math.round(MAX_SEND_WAIT_MS / DAY_MS)} days. The Domains page shows the limit.`,
+      );
+    }
+    // Never past the deadline: the last wake decides whether it fails.
+    const until = new Date(Math.min(full.retryAt.getTime(), since + MAX_SEND_WAIT_MS));
+    await this.executionRepo.updateStepExecution(ctx.step.id, {
+      result: { waitingForSendLimit: { since: new Date(since).toISOString(), until: until.toISOString() } },
+    });
+    throw new StepDeferredError(until, `Waiting for the sending limit until ${until.toISOString()}`);
   }
 
   /**
@@ -1099,6 +1143,9 @@ export class AutomationService {
     error: unknown,
     attempt: StepAttempt,
   ): Promise<void> {
+    // Not a failure: the step waits at its place (the worker delays the job).
+    if (error instanceof StepDeferredError) throw error;
+
     const executionId = execution.id;
     const message = error instanceof Error ? error.message : String(error);
     const retryable = error instanceof RetryableStepError;

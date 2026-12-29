@@ -44,6 +44,11 @@ export type EmailJobData = {
    * is sent as transactional.
    */
   stream?: SendStream;
+  /**
+   * When the host's sending limit first deferred this send (ISO time,
+   * IHO-106). Set by the worker; after `MAX_SEND_WAIT_MS` from it the send fails.
+   */
+  firstDeferredAt?: string;
 };
 
 export type AutomationJobData = {

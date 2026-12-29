@@ -1,4 +1,4 @@
-import { Worker, Job, UnrecoverableError } from "bullmq";
+import { Worker, Job, UnrecoverableError, DelayedError } from "bullmq";
 import type { EmailJobData, AutomationJobData, IntegrationJobData, SegmentJobData } from "./types";
 import type { IntegrationService } from "../services/integrations/integrationService";
 import type { SegmentService } from "../services/segmentService";
@@ -27,7 +27,7 @@ import { renderEmailDesign } from "../renderer/renderEmailDesign";
 import type { EmailDesignDocument } from "../emailDesign";
 import { AutomationService } from "../services/automationService";
 import { consoleLogger, type Logger } from "../logger";
-import { QuotaExceededError, RetryableStepError, SandboxLimitError } from "../errors";
+import { MAX_SEND_WAIT_MS, QuotaExceededError, RetryableStepError, SandboxLimitError, StepDeferredError } from "../errors";
 import { allowAllOutbound, type OutboundPolicy } from "../outbound";
 import { ServiceHooks } from "../hooks";
 import {
@@ -231,7 +231,7 @@ export class EmailWorkerProcessor {
     return message;
   }
 
-  async processEmailJob(job: Job<EmailJobData>) {
+  async processEmailJob(job: Job<EmailJobData>, token?: string) {
     const {
       projectId,
       campaignId,
@@ -334,6 +334,11 @@ export class EmailWorkerProcessor {
         },
       });
 
+      if (!result.success && result.deferUntil) {
+        // The host's sending limit is full (IHO-106): later, not never.
+        await this.deferEmailJob(job, token, result.deferUntil, result.error);
+      }
+
       if (!result.success) {
         const reason = result.error || "Failed to send email";
         // A bad key or a refused request fails the same way on every retry:
@@ -394,6 +399,9 @@ export class EmailWorkerProcessor {
         }
       }
     } catch (error) {
+      // Moved to a later time (deferEmailJob): nothing failed, the log stays PENDING.
+      if (error instanceof DelayedError) throw error;
+
       const message = error instanceof Error ? error.message : String(error);
       // The last try: no retry follows, so the outcome is written now.
       const final =
@@ -436,6 +444,34 @@ export class EmailWorkerProcessor {
 
       throw error; // Rethrow to let BullMQ handle retries
     }
+  }
+
+  /**
+   * Moves the job to `until` without spending an attempt (BullMQ
+   * `moveToDelayed` + `DelayedError`). The first deferral is kept in the
+   * job, so once it has waited `MAX_SEND_WAIT_MS` the send fails for good
+   * instead, with the limit's reason. Without a worker token (a direct call,
+   * tests) it cannot move the job and fails the same way.
+   */
+  private async deferEmailJob(job: Job<EmailJobData>, token: string | undefined, until: Date, reason?: string): Promise<never> {
+    const now = Date.now();
+    const first = job.data.firstDeferredAt ? Date.parse(job.data.firstDeferredAt) : NaN;
+    const since = Number.isNaN(first) ? now : first;
+    const why = reason || "The sending limit is full";
+    if (!token || now - since >= MAX_SEND_WAIT_MS) {
+      throw new UnrecoverableError(
+        token ? `Not sent: the sending limit stayed full for ${Math.round(MAX_SEND_WAIT_MS / 86_400_000)} days. ${why}` : why,
+      );
+    }
+    if (Number.isNaN(first)) await job.updateData({ ...job.data, firstDeferredAt: new Date(since).toISOString() });
+    const at = Math.min(until.getTime(), since + MAX_SEND_WAIT_MS);
+    this.logger.info("Email deferred: the sending limit is full", {
+      jobId: job.id,
+      campaignId: job.data.campaignId,
+      until: new Date(at).toISOString(),
+    });
+    await job.moveToDelayed(at, token);
+    throw new DelayedError();
   }
 
   /**
@@ -566,8 +602,8 @@ export function createEmailWorker(
 ) {
   return new Worker(
     EMAIL_QUEUE_NAME,
-    async (job: Job<EmailJobData>) => {
-      await processor.processEmailJob(job);
+    async (job: Job<EmailJobData>, token?: string) => {
+      await processor.processEmailJob(job, token);
     },
     // Cast: BullMQ bundles its own ioredis types, which differ from ours.
     { connection: connection as any, prefix },
@@ -586,12 +622,19 @@ export class AutomationWorkerProcessor {
    * step could not handle itself (the database unreachable), the run is
    * ended FAILED rather than left RUNNING until the sweeper finds it.
    */
-  async processAutomationJob(job: Job<AutomationJobData>) {
+  async processAutomationJob(job: Job<AutomationJobData>, token?: string) {
     const { executionId, nodeId, generation } = job.data;
     const attempt = { attemptsMade: job.attemptsMade, attempts: job.opts.attempts ?? 1 };
     try {
       await this.automationService.processStep(executionId, nodeId, this.settings.appUrl, attempt, generation ?? 0);
     } catch (error) {
+      // The step waits at its place (the sending limit, IHO-106): the same
+      // job runs again at `until`, no attempt spent. The sweeper leaves a
+      // delayed job alone. Without a token (a direct call) it is retried as usual.
+      if (error instanceof StepDeferredError && token) {
+        await job.moveToDelayed(error.until.getTime(), token);
+        throw new DelayedError();
+      }
       if (attempt.attemptsMade + 1 >= attempt.attempts && !(error instanceof RetryableStepError)) {
         await this.automationService
           .failExhaustedRun(executionId, nodeId, error instanceof Error ? error.message : String(error))
@@ -608,8 +651,8 @@ export function createAutomationWorker(
 ) {
   return new Worker(
     AUTOMATION_QUEUE_NAME,
-    async (job: Job<AutomationJobData>) => {
-      await processor.processAutomationJob(job);
+    async (job: Job<AutomationJobData>, token?: string) => {
+      await processor.processAutomationJob(job, token);
     },
     { connection: connection as any, prefix },
   );

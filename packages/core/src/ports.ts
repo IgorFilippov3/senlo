@@ -101,6 +101,13 @@ export interface SendMailResult {
    * fails the job at once instead of retrying it.
    */
   permanent?: boolean;
+  /**
+   * Not now, later: the host's sending limit is full until this time
+   * (managed: warm-up or the plan's daily cap, IHO-106). The queue moves the
+   * job to that time without spending an attempt; a job that has waited
+   * `MAX_SEND_WAIT_MS` since its first deferral fails instead.
+   */
+  deferUntil?: Date;
 }
 
 /**
@@ -152,6 +159,22 @@ export interface TestSandbox {
  */
 export interface HostedSending {
   mailer(provider: EmailProvider): IMailer;
+  /**
+   * Asked by an automation's email step before it queues the send, so the
+   * run waits at the step while the limit is full instead of moving on past
+   * an email that has not gone out. Absent: never full.
+   */
+  capacity?: SendCapacity;
+}
+
+/**
+ * Whether a project's next send of this stream fits the host's sending
+ * limit now (managed, IHO-106). `null`: it does. `retryAt`: the limit is full
+ * until then. Only a hint for the automation step: the mailer decides at
+ * send time and may still return `deferUntil`.
+ */
+export interface SendCapacity {
+  check(input: { projectId: number; stream: SendStream }): Promise<{ retryAt: Date } | null>;
 }
 
 export interface IMailer {

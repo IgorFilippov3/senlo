@@ -349,3 +349,27 @@ export class RetryableStepError extends Error {
     this.name = "RetryableStepError";
   }
 }
+
+/**
+ * A workflow step cannot act now and waits at its place until `until`
+ * (the host's sending limit is full, IHO-106). The automation worker moves
+ * the job to that time without spending an attempt; the run stays at the
+ * step, and the step runs again then.
+ */
+export class StepDeferredError extends Error {
+  constructor(
+    public readonly until: Date,
+    message = `Waiting until ${until.toISOString()}`,
+  ) {
+    super(message);
+    this.name = "StepDeferredError";
+  }
+}
+
+/**
+ * How long a send may wait for the host's sending limit (IHO-106, decided
+ * 2026-12-29): an automation step from its first wait, a queued email from
+ * its first deferral. After that it fails with a reason; a reminder three
+ * days late is no longer the email it was.
+ */
+export const MAX_SEND_WAIT_MS = 3 * 24 * 60 * 60 * 1000;

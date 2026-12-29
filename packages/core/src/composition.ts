@@ -276,7 +276,7 @@ export function createServices({
     outbound,
     r.sendLogs,
     r.suppressions,
-    { projects: r.projects, sendCounts: r.sendLogs, messageCounts: r.messageLogs },
+    { projects: r.projects, sendCounts: r.sendLogs, messageCounts: r.messageLogs, sendCapacity: hostedSending?.capacity },
     r.messageLogs
       ? {
           projects: r.projects,

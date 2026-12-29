@@ -130,6 +130,11 @@ function stepNote(step: WorkflowStepExecution): string | null {
   if (typeof result.status === "number") parts.push(`answered ${result.status}`);
   if (result.truncated) parts.push("response cut at 64 KB");
   if (typeof result.until === "string") parts.push(`waited until ${formatTime(result.until)}`);
+  const sendLimit = result.waitingForSendLimit as { until?: unknown } | undefined;
+  if (sendLimit && typeof sendLimit.until === "string") {
+    // IHO-106: the host's sending limit is full; the email goes when it has room.
+    parts.push(`waiting for the sending limit, next try ${formatTime(sendLimit.until)}`);
+  }
   if (result.skippedForTest) parts.push("not waited (test run)");
   if (typeof result.sendLogId === "number") parts.push("email queued");
   if (typeof result.error === "string") parts.push(`error: ${result.error}`);
