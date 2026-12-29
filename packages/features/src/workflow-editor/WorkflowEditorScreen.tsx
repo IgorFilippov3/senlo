@@ -443,8 +443,31 @@ export function WorkflowEditorScreen({
     </div>
   );
 
+  // IHO-106: runs whose email waits for the host's sending limit (Senlo Cloud only).
+  const waitingForSendLimit = (report.data?.nodes ?? []).reduce((sum, n) => sum + (n.waitingForSendLimit ?? 0), 0);
+  const sendLimitBanner =
+    waitingForSendLimit > 0 ? (
+      <div
+        role="status"
+        className="mb-4 flex-shrink-0 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+      >
+        <span>
+          <span className="font-medium tabular-nums">{waitingForSendLimit.toLocaleString("en-US")}</span>{" "}
+          {waitingForSendLimit === 1 ? "run is" : "runs are"} waiting for the sending limit. Their emails go out when it has room
+          again, within 3 days.
+        </span>
+        {renderLink(paths.domains(), "See the limit", "text-amber-800 underline underline-offset-2")}
+        {tab !== "runs" && (
+          <button type="button" className="text-amber-800 underline underline-offset-2" onClick={() => setTab("runs")}>
+            Show runs
+          </button>
+        )}
+      </div>
+    ) : null;
+
   return (
     <WorkflowEditorShell
+      banner={sendLimitBanner}
       name={workflow.name}
       status={status}
       // Always the list: each tab is a history entry, so "back" would go through the tabs first.

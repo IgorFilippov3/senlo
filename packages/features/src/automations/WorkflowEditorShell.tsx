@@ -37,6 +37,8 @@ export interface WorkflowEditorShellProps {
   tabs?: React.ReactNode;
   /** The content in a white frame filling the page (the canvas); else it scrolls on the page's background. */
   framed?: boolean;
+  /** A notice under the tabs, on every tab (runs waiting for the sending limit). */
+  banner?: React.ReactNode;
   /** The current tab's content. */
   children: React.ReactNode;
 }
@@ -61,6 +63,7 @@ export function WorkflowEditorShell({
   summary,
   tabs,
   framed = true,
+  banner,
   children,
 }: WorkflowEditorShellProps) {
   const isActive = status === "ACTIVE";
@@ -171,6 +174,8 @@ export function WorkflowEditorShell({
         </div>
         {tabs && <div className="border-t border-gray-100 px-4">{tabs}</div>}
         </div>
+
+        {banner}
 
         {framed ? (
           <div className="flex-1 relative overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">

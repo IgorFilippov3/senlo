@@ -425,6 +425,8 @@ export class WorkflowExecutionRepository implements IWorkflowExecutionRepository
         nodeId: step.nodeId,
         status: step.status,
         count: sql<number>`count(*)::int`,
+        // An email step waiting for the host's sending limit keeps the wait in its result (IHO-106).
+        waitingForSendLimit: sql<number>`count(*) filter (where ${step.result} -> 'waitingForSendLimit' is not null)::int`,
       })
       .from(step)
       .innerJoin(schema.workflowExecutions, eq(step.executionId, schema.workflowExecutions.id))
@@ -446,7 +448,11 @@ export class WorkflowExecutionRepository implements IWorkflowExecutionRepository
       }
       const n = Number(row.count);
       stats.total += n;
-      if (row.status === "PENDING") stats.active += n;
+      if (row.status === "PENDING") {
+        stats.active += n;
+        const waiting = Number(row.waitingForSendLimit);
+        if (waiting > 0) stats.waitingForSendLimit = (stats.waitingForSendLimit ?? 0) + waiting;
+      }
       else if (row.status === "COMPLETED") stats.completed += n;
       else if (row.status === "FAILED") stats.failed += n;
       else if (row.status === "SKIPPED") stats.skipped += n;

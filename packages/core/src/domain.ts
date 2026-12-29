@@ -467,6 +467,11 @@ export interface WorkflowNodeStats {
   skipped: number;
   /** Runs that ended early while at this step: the goal reached, cancelled, unsubscribed or suppressed. */
   exited?: number;
+  /**
+   * Of `active`, runs whose email step waits for the host's sending limit
+   * (IHO-106); absent when none. Never set on self-hosted, which has no such limit.
+   */
+  waitingForSendLimit?: number;
   /** What became of the messages a sending step sent (email and SMS), when the report has it. */
   messages?: WorkflowMessageStats;
   /** What was paid after a click in the step's email, when something was; the currencies in the report's order. */

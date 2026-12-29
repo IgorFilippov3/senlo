@@ -277,6 +277,24 @@ describe("entry, kind and stats", () => {
     await executions.updateStepExecution(step.id, { status: "SKIPPED" });
     expect((await executions.getNodeStats(ids.workflowId)).find((s) => s.nodeId === "m")).toMatchObject({ total: 1, skipped: 1 });
   });
+
+  it("counts email steps waiting for the sending limit among the active ones (IHO-106)", async () => {
+    const ids = await seedWorkflow();
+    const make = async (contactEmail: string) => {
+      const [c] = await db.insert(schema.contacts).values({ projectId: ids.projectId, email: contactEmail }).returning();
+      return (await executions.create({ workflowId: ids.workflowId, contactId: c.id, versionId: ids.versionId, context: { steps: {} }, currentNodeId: "m" }))!;
+    };
+    const wait = { waitingForSendLimit: { since: "2026-12-29T10:00:00.000Z", until: "2026-12-30T00:00:00.000Z" } };
+    for (const email of ["a@x.io", "b@x.io"]) {
+      const step = await executions.claimStep((await make(email)).id, "m");
+      await executions.updateStepExecution(step.id, { result: wait });
+    }
+    await executions.claimStep((await make("c@x.io")).id, "m");
+
+    const stats = (await executions.getNodeStats(ids.workflowId)).find((s) => s.nodeId === "m");
+    expect(stats).toMatchObject({ active: 3, waitingForSendLimit: 2 });
+    expect((await executions.getNodeStats(ids.workflowId)).find((s) => s.nodeId === "t")?.waitingForSendLimit).toBeUndefined();
+  });
 });
 
 describe("workflow settings", () => {
