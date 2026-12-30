@@ -91,6 +91,13 @@ export interface IntegrationAdapter {
  */
 export class IntegrationApiError extends Error {
   readonly name = "IntegrationApiError";
+  constructor(
+    message: string,
+    /** The key works but may not read this (a permission it was connected without). */
+    readonly notAllowed = false,
+  ) {
+    super(message);
+  }
 }
 
 /** Sending the webhook again would not help. The message is shown to the user: no customer data in it. */

@@ -50,6 +50,8 @@ export const INTEGRATION_SERVICES: readonly IntegrationServiceInfo[] = [
       { name: "Products", access: "Read" },
       { name: "Invoices", access: "Read" },
       { name: "Subscriptions", access: "Read" },
+      // IHO-108: what a single purchase sold, and who bought once.
+      { name: "Checkout Sessions", access: "Read" },
       { name: "Webhook Endpoints", access: "Write" },
     ],
     keyPlaceholder: "rk_live_...",
@@ -69,6 +71,8 @@ export const INTEGRATION_SERVICES: readonly IntegrationServiceInfo[] = [
     permissions: [
       { name: "Customers", access: "Read" },
       { name: "Subscriptions", access: "Read" },
+      // IHO-108: who bought once, for the import.
+      { name: "Transactions", access: "Read" },
       { name: "Notification settings", access: "Write" },
     ],
     keyNote:

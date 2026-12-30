@@ -2,11 +2,23 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { BILLING_EVENTS_OF, billingMoney, type BillingEvent, type BillingPayload } from "../../../billing-events";
+import { BILLING_EVENTS_OF, billingMoney, purchasedBilling, type BillingEvent, type BillingPayload } from "../../../billing-events";
 import { constantTimeEqual, hmacHex } from "../../../signing";
 import { IntegrationApiError, type BillingUpdate, type IntegrationFetch, type IntegrationAdapter } from "../types";
 import { stripeGet, stripeRequest, type StripeGet } from "./stripeApi";
-import { billingOf, cachedProductName, canceledBilling, isoDate, mainItem, paymentKind, sameItems, subscriptionPrice, type ProductName } from "./stripeBilling";
+import {
+  billingOf,
+  cachedProductName,
+  canceledBilling,
+  isOneTimePurchase,
+  isoDate,
+  mainItem,
+  paymentKind,
+  purchaseProduct,
+  sameItems,
+  subscriptionPrice,
+  type ProductName,
+} from "./stripeBilling";
 import { stripeCustomers } from "./stripeImport";
 import { connectStripe, disconnectStripe, type StripeConfig } from "./stripeConnection";
 import type { StripeCharge, StripeCheckoutSession, StripeCustomer, StripeEvent, StripeInvoice, StripeInvoicePayment, StripeItem, StripeList, StripeSubscription } from "./types";
@@ -217,15 +229,20 @@ class StripeReader {
   }
 
   /**
-   * A single purchase in Checkout. Only one without an invoice: with one,
-   * and for a subscription, `invoice.paid` tells the same payment. The
-   * session does not name the product, so there is no plan in the payload.
+   * A single purchase in Checkout (`isOneTimePurchase`). The product comes
+   * from the session's lines. A customer with a live subscription keeps its
+   * billing; anyone else is `purchased` now (IHO-108), also after a canceled
+   * subscription: this purchase is the later.
    */
   private async purchase(session: StripeCheckoutSession, at: Date): Promise<BillingUpdate | null> {
-    if (session.mode !== "payment" || session.invoice || session.invoice_creation?.enabled) return null;
-    // Unpaid: the money is on its way, `async_payment_succeeded` comes with it.
-    if (session.payment_status !== "paid" || !session.amount_total) return null;
-    const customer = session.customer ? await this.get<StripeCustomer>("customers", session.customer) : null;
+    if (!isOneTimePurchase(session)) return null;
+    const [account, plan] = await Promise.all([
+      session.customer ? this.customer(session.customer) : null,
+      purchaseProduct(this.get, this.productName, session.id),
+    ]);
+    // A deleted customer says nothing: the buyer is known by what they typed.
+    const customer = account && !account.customer.deleted ? account.customer : null;
+    const live = customer ? await billingOf(customer, account!.subscriptions, this.productName) : null;
     return {
       customer: {
         email: customer?.email ?? session.customer_details?.email ?? null,
@@ -233,8 +250,10 @@ class StripeReader {
       },
       event: {
         name: "payment_succeeded",
-        payload: { ...billingMoney(session.amount_total, session.currency), ...NO_PLAN, provider, payment_kind: "one_time" },
+        payload: { ...billingMoney(session.amount_total!, session.currency), ...NO_PLAN, plan, provider, payment_kind: "one_time" },
       },
+      attributes:
+        live ?? purchasedBilling({ plan, currency: session.currency, customerSince: isoDate(customer?.created ?? session.created) }),
       payment: { paymentIds: session.payment_intent ? [session.payment_intent] : [], at },
     };
   }

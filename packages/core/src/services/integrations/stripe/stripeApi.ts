@@ -51,16 +51,18 @@ export function stripeRequest(apiKey: string, fetchImpl: IntegrationFetch = fetc
 
 /** What Senlo reads while it handles a webhook, as the user's key may read it. */
 export type StripeGet = <T>(resource: StripeResource, id?: string, params?: Record<string, string>) => Promise<T>;
-export type StripeResource = "customers" | "subscriptions" | "products" | "invoice_payments";
+export type StripeResource = "customers" | "subscriptions" | "products" | "invoice_payments" | "checkout/sessions";
 
 /** Error messages are shown to the user who connected Stripe. */
 export function stripeGet(request: StripeRequest): StripeGet {
   return async <T>(resource: StripeResource, id?: string, params: Record<string, string> = {}) => {
-    const response = await request("GET", id ? `${resource}/${encodeURIComponent(id)}` : resource, Object.entries(params));
+    // An id may name a list under the record (`<session id>/line_items`): each part is encoded on its own.
+    const path = id ? `${resource}/${id.split("/").map(encodeURIComponent).join("/")}` : resource;
+    const response = await request("GET", path, Object.entries(params));
     if (!response) throw new IntegrationApiError("Stripe did not answer.");
     if (response.ok) return response.body as T;
     if (response.status === 401) throw new IntegrationApiError("Stripe refused the API key. Connect Stripe again with a new one.");
-    if (response.status === 403) throw new IntegrationApiError(`The Stripe API key is not allowed to read ${resource}.`);
+    if (response.status === 403) throw new IntegrationApiError(`The Stripe API key is not allowed to read ${resource}.`, true);
     if (response.status === 404) throw new UnusableWebhookError(`Stripe has no such record in ${resource}.`);
     throw new IntegrationApiError(`Stripe answered with an error (${response.status}).`);
   };

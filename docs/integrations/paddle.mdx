@@ -6,7 +6,7 @@ description: Trials, payments, failed renewals and cancellations in Paddle Billi
 ```text
 Where:        Workspace → Integrations → Connect Paddle
 Key:          an API key (pdl_live_apikey_... or pdl_sdbx_apikey_...)
-Permissions:  Customers Read, Subscriptions Read, Notification settings Write
+Permissions:  Customers Read, Subscriptions Read, Transactions Read, Notification settings Write
 Webhook:      a notification destination, created in your Paddle by Senlo
 ```
 
@@ -17,7 +17,7 @@ For ready-made emails, see [Starter automations](../guides/starter-automations.m
 ## Connect
 
 1. In Paddle, open the [API keys](https://vendors.paddle.com/authentication-v2) (or those of the [sandbox](https://sandbox-vendors.paddle.com/authentication-v2)) and create a new key.
-2. Give it **Read** on Customers and Subscriptions, and **Write** on Notification settings. It needs nothing else.
+2. Give it **Read** on Customers, Subscriptions and Transactions, and **Write** on Notification settings. It needs nothing else.
 3. Choose when the key expires. Paddle suggests 90 days and allows a year at most.
 4. In Senlo, open your workspace's **Integrations**, click **Connect Paddle** and paste the key.
 
@@ -52,7 +52,7 @@ The fields are the same as [Stripe's](./stripe.mdx#events), so to move an automa
 | `amount` | `29.5` | A number in the currency's main unit, for filters. Which amount depends on the event: the price, what was paid, what is due, what was refunded. |
 | `amount_formatted` | `$29.50` | The same, for emails: `{{event.amount_formatted}}`. |
 | `currency` | `USD` | The currency the customer pays in. |
-| `plan` | `Pro` | The product's name in Paddle. Empty for a payment without a subscription: a single purchase, whose `interval` is empty too. |
+| `plan` | `Pro` | The product's name in Paddle; for a single purchase, the product on its most expensive line, and `interval` is empty. |
 | `interval`, `interval_count` | `month`, `1` | The billing period: `month` and `3` is quarterly. |
 | `provider` | `paddle` | |
 
@@ -84,21 +84,23 @@ It is your account's default payment link with the transaction added, so that pa
 
 Customers are matched to contacts by email, whatever its case. A customer whose email in Paddle differs from the one your app sends is two contacts.
 
-A contact created by Paddle does not start `contact_added` automations, so a customer of many years gets no welcome email. Each contact gets these attributes, from all of the customer's subscriptions:
+A contact created by Paddle does not start `contact_added` automations, so a customer of many years gets no welcome email. Each contact gets these attributes, from all of the customer's subscriptions, or from their last single purchase when they have no subscription:
 
 | Attribute | |
 | --- | --- |
-| `billing_plan` | The plan of their main subscription |
-| `billing_mrr` | Revenue per month, all subscriptions in the same currency together; `0` during a trial and after cancellation |
+| `billing_plan` | The plan of their main subscription, or the product of their last single purchase |
+| `billing_mrr` | Revenue per month, all subscriptions in the same currency together; `0` during a trial, after cancellation and for single purchases |
 | `billing_currency` | `USD` |
-| `billing_status` | `trialing`, `active`, `past_due`, `paused` or `canceled` |
+| `billing_status` | `trialing`, `active`, `past_due`, `paused`, `canceled`, or `purchased` for someone who bought once and has no subscription |
 | `billing_customer_since` | When they became a Paddle customer |
+
+A live subscription decides the status, also for someone who bought something once on top. Between a canceled subscription and a single purchase, the later one decides.
 
 Your app's own attributes, such as `plan`, are left alone.
 
 ### Import
 
-When Paddle is connected, Senlo also imports everyone who has or had a subscription as contacts with these attributes. Nobody gets an email and no automation starts. The **Customers** block on the Integrations page shows how far it got; **Import again** refreshes the attributes later. Paddle limits how fast customers can be read, so an account with many customers takes a while.
+When Paddle is connected, Senlo also imports everyone who has or had a subscription, and everyone who paid for a single purchase, as contacts with these attributes. Nobody gets an email and no automation starts. The **Customers** block on the Integrations page shows how far it got; **Import again** refreshes the attributes later. Paddle limits how fast customers can be read, so an account with many customers takes a while.
 
 ## Build on it
 

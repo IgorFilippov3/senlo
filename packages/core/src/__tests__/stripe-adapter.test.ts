@@ -65,15 +65,18 @@ function setup({
   customer = CUSTOMER as Record<string, unknown>,
   canceled = {} as Record<string, unknown>,
   invoicesPaid = [] as string[],
+  lineItems = [{ description: "Lifetime", amount_total: 9900, price: { product: "prod_life" } }] as unknown[],
   fail = {} as Record<string, number>,
 } = {}) {
   const products: Record<string, string> = { prod_pro: "Pro", prod_basic: "Basic", prod_seats: "Extra seats" };
   const fetch = vi.fn(async (url: string, _init: RequestInit) => {
     const { pathname, searchParams } = new URL(url);
-    const [, resource, id] = /^\/v1\/(\w+)(?:\/(\w+))?$/.exec(pathname)!;
+    const [, resource, id] = /^\/v1\/(checkout\/sessions|\w+)(?:\/(\w+))?(?:\/line_items)?$/.exec(pathname)!;
     if (fail[resource!]) return new Response("{}", { status: fail[resource!] });
     const body =
-      resource === "customers"
+      resource === "checkout/sessions"
+        ? { data: lineItems }
+        : resource === "customers"
         ? customer
         : resource === "invoice_payments"
           ? { data: invoicesPaid.map((invoice) => ({ invoice })) }
@@ -297,6 +300,9 @@ describe("invoices", () => {
 
 describe("single purchases in Checkout", () => {
   const session = (over: Record<string, unknown> = {}) => ({
+    id: "cs_1",
+    created: at("2026-12-20T11:00:00Z"),
+    status: "complete",
     mode: "payment",
     payment_status: "paid",
     customer: null,
@@ -308,22 +314,51 @@ describe("single purchases in Checkout", () => {
     invoice_creation: { enabled: false },
     ...over,
   });
-  const SALE = { ...PRO, amount: 99, amount_formatted: "$99.00", plan: null, interval: null, interval_count: null, payment_kind: "one_time" };
+  const SALE = { ...PRO, amount: 99, amount_formatted: "$99.00", plan: "Lifetime", interval: null, interval_count: null, payment_kind: "one_time" };
+  const PURCHASED = {
+    billing_plan: "Lifetime",
+    billing_mrr: 0,
+    billing_currency: "USD",
+    billing_status: "purchased",
+    billing_customer_since: "2026-12-20T11:00:00.000Z",
+  };
 
-  it("one is a payment without a plan, the buyer known by what they typed", async () => {
+  it("a guest's is a payment for the product on its line, and the buyer is purchased from now", async () => {
     const { read, fetch } = setup();
     expect(await read("checkout.session.completed", session())).toEqual({
       customer: { email: "ann@x.co", name: "Ann" },
       event: { name: "payment_succeeded", payload: SALE },
+      attributes: PURCHASED,
       payment: { paymentIds: ["pi_1"], at: new Date(NOW) },
     });
-    expect(fetch).not.toHaveBeenCalled();
+    const asked = fetch.mock.calls.map(([url]) => new URL(url).pathname);
+    expect(asked).toEqual(["/v1/checkout/sessions/cs_1/line_items"]);
   });
 
-  it("goes to the customer's own email when Stripe has a customer, and leaves their billing alone", async () => {
+  it("names the most expensive line; one without a name of its own by its product", async () => {
+    const { read } = setup({
+      lineItems: [
+        { description: null, amount_total: 9900, price: { product: "prod_pro" } },
+        { description: "Sticker", amount_total: 500, price: { product: "prod_x" } },
+      ],
+    });
+    expect((await read("checkout.session.completed", session()))?.event?.payload).toMatchObject({ plan: "Pro" });
+  });
+
+  it("still counts when the key may not read sessions (connected before it was asked for), unnamed", async () => {
+    const update = await setup({ fail: { "checkout/sessions": 403 } }).read("checkout.session.completed", session());
+    expect(update?.event?.payload).toMatchObject({ plan: null, payment_kind: "one_time" });
+    expect(update?.attributes).toMatchObject({ billing_status: "purchased", billing_plan: null });
+  });
+
+  it("goes to the customer's own email when Stripe has a customer; one with a live subscription keeps its billing", async () => {
     const update = await setup().read("checkout.session.completed", session({ customer: "cus_1" }));
     expect(update?.customer).toEqual({ email: "bob@x.co", name: "Bob" });
-    expect(update?.attributes).toBeUndefined();
+    expect(update?.attributes).toEqual(ACTIVE);
+
+    const former = await setup({ subscriptions: [] }).read("checkout.session.completed", session({ customer: "cus_1" }));
+    expect(former?.attributes).toEqual({ ...PURCHASED, billing_customer_since: "2024-03-01T00:00:00.000Z" });
+
     const deleted = await setup({ customer: { id: "cus_1", deleted: true } }).read("checkout.session.completed", session({ customer: "cus_1" }));
     expect(deleted?.customer).toEqual({ email: "ann@x.co", name: "Ann" });
   });
@@ -430,7 +465,7 @@ describe("Stripe's API", () => {
   it("tells the user what to fix, and has the webhook sent again", async () => {
     const error = (fail: Record<string, number>) => setup({ fail }).read("invoice.paid", invoice()).catch((e: unknown) => e);
     expect(await error({ customers: 401 })).toEqual(new IntegrationApiError("Stripe refused the API key. Connect Stripe again with a new one."));
-    expect(await error({ products: 403 })).toEqual(new IntegrationApiError("The Stripe API key is not allowed to read products."));
+    expect(await error({ products: 403 })).toEqual(new IntegrationApiError("The Stripe API key is not allowed to read products.", true));
     expect(await error({ subscriptions: 500 })).toBeInstanceOf(IntegrationApiError);
     const offline = createStripeAdapter({ fetch: async () => { throw new TypeError("fetch failed"); } });
     await expect(offline.read({ id: "evt_1", type: "invoice.paid", data: { object: invoice() } }, CONFIG, async () => null)).rejects.toThrow("Stripe did not answer.");

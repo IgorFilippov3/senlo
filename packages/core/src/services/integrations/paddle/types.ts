@@ -53,6 +53,8 @@ export interface PaddleSubscription {
   current_billing_period?: { starts_at: string; ends_at: string } | null;
   billing_cycle: { interval: BillingInterval; frequency: number };
   items: PaddleItem[];
+  /** When it was canceled: what `laterBilling` compares with a one-time purchase. */
+  canceled_at?: string | null;
   /** Only with `include=recurring_transaction_details`. */
   recurring_transaction_details?: { totals: { subtotal: string; currency_code?: string } } | null;
 }
@@ -63,8 +65,14 @@ export interface PaddleTransaction {
   subscription_id?: string | null;
   origin?: string;
   currency_code: string;
-  /** `grand_total`: after discount, tax and credit. `balance`: what of it is still due. */
-  details: { totals: { grand_total: string; balance?: string | null } };
+  /** RFC 3339. `billed_at`: when it was billed (paid, for a completed one). */
+  created_at?: string | null;
+  billed_at?: string | null;
+  /** `grand_total`: after discount, tax and credit. `balance`: what of it is still due. `line_items`: what was sold. */
+  details: {
+    totals: { grand_total: string; balance?: string | null };
+    line_items?: Array<{ totals?: { total?: string | null } | null; product?: { name?: string | null } | null }> | null;
+  };
   /** What a subscription's transaction is billed for. */
   billing_period?: { starts_at: string; ends_at: string } | null;
   /** Every attempt to pay it, by Paddle and by the customer. */

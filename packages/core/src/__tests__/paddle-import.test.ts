@@ -18,11 +18,32 @@ const subscription = (id: string, customer_id: string, status = "active", over: 
   ...over,
 });
 
-/** Paddle's lists, subscriptions in pages of two. */
-function setup(subscriptions: Array<Record<string, unknown>>, customers: Array<{ id: string }>, status = 200) {
+const purchase = (id: string, customer_id: string | null, billed_at: string, over: Record<string, unknown> = {}, product = "Lifetime") => ({
+  id,
+  status: "completed",
+  customer_id,
+  subscription_id: null,
+  origin: "web",
+  currency_code: "USD",
+  billed_at,
+  details: { totals: { grand_total: "9900" }, line_items: [{ totals: { total: "9900" }, product: { name: product } }] },
+  ...over,
+});
+
+/** Paddle's lists, subscriptions in pages of two, completed transactions in one page. */
+function setup(
+  subscriptions: Array<Record<string, unknown>>,
+  customers: Array<{ id: string }>,
+  status = 200,
+  transactions: Array<Record<string, unknown>> | { status: number; code: string } = [],
+) {
   const fetch = vi.fn(async (url: string, _init: RequestInit) => {
     if (status !== 200) return new Response("{}", { status });
     const { pathname, searchParams } = new URL(url);
+    if (pathname === "/transactions") {
+      if (!Array.isArray(transactions)) return Response.json({ error: { code: transactions.code } }, { status: transactions.status });
+      return Response.json({ data: transactions, meta: { pagination: { has_more: false } } });
+    }
     if (pathname === "/customers") {
       const ids = searchParams.get("id")!.split(",");
       return Response.json({ data: customers.filter((c) => ids.includes(c.id)), meta: { pagination: { has_more: false } } });
@@ -59,9 +80,12 @@ describe("importing Paddle's customers", () => {
       },
       expect.objectContaining({ customer: { email: "bob@x.co", name: null }, attributes: expect.objectContaining({ billing_status: "trialing", billing_mrr: 0 }) }),
     ]);
-    const [first, second, people] = fetch.mock.calls.map(([url]) => new URL(url).searchParams);
+    const asked = fetch.mock.calls.map(([url]) => new URL(url));
+    const [first, second] = asked.filter((url) => url.pathname === "/subscriptions").map((url) => url.searchParams);
+    const people = asked.find((url) => url.pathname === "/customers")!.searchParams;
     expect(first!.get("status")).toBe("active,trialing,past_due,paused,canceled");
     expect(second!.get("after")).toBe("sub_2");
+    expect(asked.find((url) => url.pathname === "/transactions")!.searchParams.get("status")).toBe("completed");
     // Archived customers may still pay.
     expect(people!.get("status")).toBe("active,archived");
     expect(waits).toHaveBeenCalledTimes(fetch.mock.calls.length);
@@ -80,7 +104,8 @@ describe("importing Paddle's customers", () => {
   it("asks for the price of who pays in another currency, once", async () => {
     const { all, fetch } = setup([subscription("sub_1", "ann", "active", { currency_code: "EUR" })], [customer("ann")]);
     expect((await all())[0]).toMatchObject({ attributes: { billing_mrr: 26.5, billing_currency: "EUR" }, subscriptions: [{ amountMinor: 2650, currency: "EUR" }] });
-    expect(fetch).toHaveBeenCalledTimes(3);
+    // The subscriptions, the transactions, the customer, the one price.
+    expect(fetch).toHaveBeenCalledTimes(4);
   });
 
   it("asks for customers fifty at a time", async () => {
@@ -94,5 +119,52 @@ describe("importing Paddle's customers", () => {
     const error = await setup([], [], 429).all().catch((e: unknown) => e);
     expect(error).toBeInstanceOf(IntegrationApiError);
     expect((error as Error).message).toContain("limits how often");
+  });
+
+  describe("one-time purchases (IHO-108)", () => {
+    it("brings in who only bought once, as purchased with the product of their last purchase", async () => {
+      const { all } = setup([], [customer("ann")], 200, [
+        purchase("txn_1", "ann", "2026-11-01T00:00:00Z", {}, "Starter pack"),
+        purchase("txn_2", "ann", "2026-12-01T00:00:00Z"),
+      ]);
+      expect(await all()).toEqual([
+        {
+          customer: { email: "ann@x.co", name: null },
+          attributes: { billing_plan: "Lifetime", billing_mrr: 0, billing_currency: "USD", billing_status: "purchased", billing_customer_since: "2024-01-01T00:00:00.000Z" },
+          subscriptions: [],
+        },
+      ]);
+    });
+
+    it("a live subscription wins; between a canceled one and a purchase the later wins", async () => {
+      const live = setup([subscription("sub_1", "ann")], [customer("ann")], 200, [purchase("txn_1", "ann", "2026-12-20T00:00:00Z")]);
+      expect((await live.all())[0]!.attributes).toMatchObject({ billing_status: "active" });
+
+      const bought = setup([subscription("sub_1", "ann", "canceled", { canceled_at: "2026-06-01T00:00:00Z" })], [customer("ann")], 200, [
+        purchase("txn_1", "ann", "2026-12-01T00:00:00Z"),
+      ]);
+      expect((await bought.all())[0]!.attributes).toMatchObject({ billing_status: "purchased" });
+
+      const left = setup([subscription("sub_1", "ann", "canceled", { canceled_at: "2026-12-10T00:00:00Z" })], [customer("ann")], 200, [
+        purchase("txn_1", "ann", "2026-12-01T00:00:00Z"),
+      ]);
+      expect((await left.all())[0]!.attributes).toMatchObject({ billing_status: "canceled", billing_plan: "Pro" });
+    });
+
+    it("still brings in the subscribers when the key may not read transactions; an expired key stops it", async () => {
+      const allowed = setup([subscription("sub_1", "ann")], [customer("ann")], 200, { status: 403, code: "forbidden" });
+      expect(await allowed.all()).toEqual([expect.objectContaining({ customer: { email: "ann@x.co", name: null } })]);
+      const expired = setup([subscription("sub_1", "ann")], [customer("ann")], 200, { status: 403, code: "invalid_token" });
+      await expect(expired.all()).rejects.toThrow("refused the API key");
+    });
+
+    it("leaves out a subscription's payments, free ones and ones without a customer", async () => {
+      const { all } = setup([], [customer("a"), customer("b")], 200, [
+        purchase("txn_1", "a", "2026-12-01T00:00:00Z", { subscription_id: "sub_9" }),
+        purchase("txn_2", "b", "2026-12-01T00:00:00Z", { details: { totals: { grand_total: "0" } } }),
+        purchase("txn_3", null, "2026-12-01T00:00:00Z"),
+      ]);
+      expect(await all()).toEqual([]);
+    });
   });
 });

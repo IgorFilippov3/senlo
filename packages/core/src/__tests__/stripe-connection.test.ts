@@ -40,9 +40,16 @@ describe("connecting Stripe", () => {
     const { adapter, fetch, calls } = stripe();
     expect(await adapter.connect({ apiKey: ` ${KEY} ` }, URL_)).toEqual({ apiKey: KEY, webhookSecret: "whsec_new", endpointId: "we_new" });
 
-    expect(calls.slice(0, 5).sort()).toEqual(["GET customers", "GET invoice_payments", "GET products", "GET subscriptions", "GET webhook_endpoints"]);
-    expect(calls.slice(5)).toEqual(["POST webhook_endpoints"]);
-    const [url, init] = fetch.mock.calls[5]!;
+    expect(calls.slice(0, 6).sort()).toEqual([
+      "GET checkout/sessions",
+      "GET customers",
+      "GET invoice_payments",
+      "GET products",
+      "GET subscriptions",
+      "GET webhook_endpoints",
+    ]);
+    expect(calls.slice(6)).toEqual(["POST webhook_endpoints"]);
+    const [url, init] = fetch.mock.calls[6]!;
     expect(url).toBe("https://api.stripe.com/v1/webhook_endpoints");
     expect(init.headers).toMatchObject({ Authorization: `Bearer ${KEY}`, "Content-Type": "application/x-www-form-urlencoded" });
     const form = new URLSearchParams(init.body as string);
@@ -56,7 +63,7 @@ describe("connecting Stripe", () => {
       endpoints: [{ id: "we_old", url: URL_ }, { id: "we_other", url: "https://senlo.io/api/integrations/stripe/4" }],
     });
     await adapter.connect({ apiKey: KEY }, URL_);
-    expect(calls.slice(5)).toEqual(["POST webhook_endpoints", "DELETE webhook_endpoints/we_old"]);
+    expect(calls.slice(6)).toEqual(["POST webhook_endpoints", "DELETE webhook_endpoints/we_old"]);
   });
 
   it("refuses what is not a key before asking Stripe", async () => {
@@ -74,6 +81,8 @@ describe("connecting Stripe", () => {
     const { refusal, calls } = stripe({ answer: { "GET customers": { status: 403 }, "GET webhook_endpoints": { status: 403 } } });
     expect(await refusal()).toContain("Customers: Read, Webhook Endpoints: Write.");
     expect(await stripe({ answer: { "GET invoice_payments": { status: 403 } } }).refusal()).toContain("permissions: Invoices: Read.");
+    // IHO-108: what a one-time purchase sold, and who bought before.
+    expect(await stripe({ answer: { "GET checkout/sessions": { status: 403 } } }).refusal()).toContain("permissions: Checkout Sessions: Read.");
     expect(calls).not.toContain("POST webhook_endpoints");
 
     // Read is enough to list the endpoints, not to create one.

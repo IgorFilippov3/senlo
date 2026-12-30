@@ -6,7 +6,7 @@ description: Trials, payments, failed payments and cancellations in Stripe start
 ```text
 Where:        Workspace → Integrations → Connect Stripe
 Key:          a restricted key (rk_live_... or rk_test_...)
-Permissions:  Customers Read, Products Read, Invoices Read, Subscriptions Read, Webhook Endpoints Write
+Permissions:  Customers Read, Products Read, Invoices Read, Subscriptions Read, Checkout Sessions Read, Webhook Endpoints Write
 Webhook:      created in your Stripe by Senlo
 ```
 
@@ -15,7 +15,7 @@ Connect Stripe to a workspace, and what happens to your customers' subscriptions
 ## Connect
 
 1. In Stripe, open **Developers → API keys** and create a restricted key. If Stripe offers **Create secret key** instead, create one and choose custom permissions: that is a restricted key too.
-2. Give it **Read** on Customers, Products, Invoices and Subscriptions, and **Write** on Webhook Endpoints. Leave everything else at **None**.
+2. Give it **Read** on Customers, Products, Invoices, Subscriptions and Checkout Sessions, and **Write** on Webhook Endpoints. Leave everything else at **None**.
 3. In Senlo, open your workspace's **Integrations**, click **Connect Stripe** and paste the key.
 
 Senlo checks the key, names any permission it lacks, and creates its own webhook in your Stripe (**Developers → Webhooks**: an endpoint at `.../api/integrations/stripe/<id>`). The key is stored encrypted. A key from a Stripe sandbox works too, to try everything without real payments; the page then marks the connection **Test mode**.
@@ -48,7 +48,7 @@ Every event carries the same fields as [Paddle's](./paddle.mdx), so to move an a
 | `amount` | `29.5` | A number in the currency's main unit, for filters. Which amount depends on the event: the price, what was paid, what is due, what was refunded. |
 | `amount_formatted` | `$29.50` | The same, for emails: `{{event.amount_formatted}}`. |
 | `currency` | `USD` | |
-| `plan` | `Pro` | The product's name in Stripe. Empty for a refund and for a single purchase. |
+| `plan` | `Pro` | The product's name in Stripe; for a single purchase, the product on its most expensive line. Empty for a refund. |
 | `interval`, `interval_count` | `month`, `1` | The billing period: `month` and `3` is quarterly. |
 | `provider` | `stripe` | |
 
@@ -78,21 +78,23 @@ Payments taken with your own form, without Checkout, a payment link or an invoic
 
 Customers are matched to contacts by email, whatever its case. A customer without one is skipped and shown in the webhook log. A customer whose email in Stripe differs from the one your app sends is two contacts.
 
-A contact created by Stripe does not start `contact_added` automations, so a customer of many years gets no welcome email. Each contact gets these attributes, from all of the customer's subscriptions:
+A contact created by Stripe does not start `contact_added` automations, so a customer of many years gets no welcome email. Each contact gets these attributes, from all of the customer's subscriptions, or from their last single purchase when they have no subscription:
 
 | Attribute | |
 | --- | --- |
-| `billing_plan` | The plan of their main subscription |
-| `billing_mrr` | Revenue per month, all subscriptions together; `0` during a trial and after cancellation |
+| `billing_plan` | The plan of their main subscription, or the product of their last single purchase |
+| `billing_mrr` | Revenue per month, all subscriptions together; `0` during a trial, after cancellation and for single purchases |
 | `billing_currency` | `USD` |
-| `billing_status` | `trialing`, `active`, `past_due`, `paused` or `canceled` |
+| `billing_status` | `trialing`, `active`, `past_due`, `paused`, `canceled`, or `purchased` for someone who bought once and has no subscription |
 | `billing_customer_since` | When they became a Stripe customer |
+
+A live subscription decides the status, also for someone who bought something once on top. Between a canceled subscription and a single purchase, the later one decides: bought lifetime access after canceling is `purchased`, canceled after a lifetime purchase is `canceled`.
 
 Your app's own attributes, such as `plan`, are left alone.
 
 ### Import
 
-When Stripe is connected, Senlo also imports everyone who has or had a subscription as contacts with these attributes. Someone who only made single purchases is not imported: they become a contact with their next one. Nobody gets an email and no automation starts. The **Customers** block on the Integrations page shows how far it got; **Import again** refreshes the attributes later.
+When Stripe is connected, Senlo also imports everyone who has or had a subscription, and everyone who paid for a single purchase in Checkout or through a payment link, as contacts with these attributes. A buyer without a Stripe customer comes in by the email they typed. Nobody gets an email and no automation starts. The **Customers** block on the Integrations page shows how far it got; **Import again** refreshes the attributes later.
 
 ## Build on it
 

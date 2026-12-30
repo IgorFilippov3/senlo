@@ -44,9 +44,9 @@ describe("connecting Paddle", () => {
     const { adapter, fetch, calls } = paddle();
     expect(await adapter.connect({ apiKey: ` ${KEY} ` }, URL_)).toEqual({ apiKey: KEY, webhookSecret: "pdl_ntfset_new", destinationId: "ntfset_new" });
 
-    expect(calls.slice(0, 3).sort()).toEqual(["GET customers", "GET notification-settings", "GET subscriptions"]);
-    expect(calls.slice(3)).toEqual(["POST notification-settings"]);
-    const [url, init] = fetch.mock.calls[3]!;
+    expect(calls.slice(0, 4).sort()).toEqual(["GET customers", "GET notification-settings", "GET subscriptions", "GET transactions"]);
+    expect(calls.slice(4)).toEqual(["POST notification-settings"]);
+    const [url, init] = fetch.mock.calls[4]!;
     expect(url).toBe("https://api.paddle.com/notification-settings");
     expect(init.headers).toMatchObject({ Authorization: `Bearer ${KEY}`, "Content-Type": "application/json" });
     expect(JSON.parse(init.body as string)).toMatchObject({
@@ -68,7 +68,7 @@ describe("connecting Paddle", () => {
       destinations: [{ id: "ntfset_old", destination: URL_ }, { id: "ntfset_other", destination: "https://senlo.io/api/integrations/paddle/4" }],
     });
     await adapter.connect({ apiKey: KEY }, URL_);
-    expect(calls.slice(3)).toEqual(["POST notification-settings", "DELETE notification-settings/ntfset_old"]);
+    expect(calls.slice(4)).toEqual(["POST notification-settings", "DELETE notification-settings/ntfset_old"]);
   });
 
   it("refuses what is not a key before asking Paddle", async () => {
@@ -89,6 +89,8 @@ describe("connecting Paddle", () => {
     expect(calls).not.toContain("POST notification-settings");
     // Read is enough to list the destinations, not to create one.
     expect(await paddle({ answer: { "POST notification-settings": FORBIDDEN } }).refusal()).toContain("permissions: Notification settings: Write.");
+    // IHO-108: who bought once, for the import.
+    expect(await paddle({ answer: { "GET transactions": FORBIDDEN } }).refusal()).toContain("permissions: Transactions: Read.");
   });
 
   it("says why Paddle refused", async () => {

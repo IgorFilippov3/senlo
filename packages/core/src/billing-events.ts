@@ -77,8 +77,13 @@ export interface BillingPayload {
   provider: IntegrationProvider;
 }
 
-/** `past_due`: a renewal is unpaid and the service still tries; `canceled`: ended, whatever the reason. */
-export type BillingStatus = "trialing" | "active" | "past_due" | "paused" | "canceled";
+/**
+ * A customer's billing as a contact attribute. `past_due`: a renewal is
+ * unpaid and the service still tries; `canceled`: ended, whatever the
+ * reason; `purchased`: paid once (a lifetime deal, a single product) and has
+ * no subscription now (IHO-108).
+ */
+export type BillingStatus = "trialing" | "active" | "past_due" | "paused" | "canceled" | "purchased";
 
 /**
  * What a contact's attributes say about their billing. Prefixed: an app's
@@ -92,6 +97,40 @@ export interface BillingAttributes {
   billing_status: BillingStatus;
   /** ISO 8601 in UTC. */
   billing_customer_since: string | null;
+}
+
+/**
+ * The billing of someone who paid once and has no subscription now
+ * (IHO-108): the product of their last purchase, no recurring revenue.
+ */
+export function purchasedBilling(input: {
+  plan: string | null;
+  currency: string | null | undefined;
+  /** ISO 8601 in UTC: when the customer appeared in the billing service. */
+  customerSince: string | null;
+}): BillingAttributes {
+  return {
+    billing_plan: input.plan,
+    billing_mrr: 0,
+    billing_currency: input.currency ? input.currency.toUpperCase() : null,
+    billing_status: "purchased",
+    billing_customer_since: input.customerSince,
+  };
+}
+
+/**
+ * Of an ended subscription and a one-time purchase, the one that says what
+ * the customer is now: the later (decided 2026-12-29). Canceled after a
+ * lifetime purchase: canceled; bought lifetime after canceling: purchased.
+ * A live subscription is above both and is not asked here.
+ */
+export function laterBilling(
+  canceled: { attributes: BillingAttributes; at: number } | null,
+  purchased: { attributes: BillingAttributes; at: number } | null,
+): BillingAttributes | null {
+  if (!canceled) return purchased?.attributes ?? null;
+  if (!purchased) return canceled.attributes;
+  return purchased.at > canceled.at ? purchased.attributes : canceled.attributes;
 }
 
 /**

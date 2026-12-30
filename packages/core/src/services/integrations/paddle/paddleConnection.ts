@@ -35,6 +35,8 @@ const DESTINATIONS = "Notification settings: Write";
 const CHECKS = [
   ["customers", "Customers: Read"],
   ["subscriptions", "Subscriptions: Read"],
+  // Who bought once, for the import (IHO-108).
+  ["transactions", "Transactions: Read"],
   ["notification-settings", DESTINATIONS],
 ] as const;
 

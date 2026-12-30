@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { BILLING_EVENTS_OF, billingMoney, type BillingEvent, type BillingPayload } from "../../../billing-events";
+import { BILLING_EVENTS_OF, billingMoney, type BillingAttributes, type BillingEvent, type BillingPayload } from "../../../billing-events";
 import type { IntegrationSubscription } from "../../../domain";
 import { constantTimeEqual, hmacHex } from "../../../signing";
 import { IntegrationApiError, type BillingUpdate, type IntegrationFetch, type IntegrationAdapter, type KnownSubscription } from "../types";
@@ -12,10 +12,13 @@ import {
   cachedSubscriptionMinor,
   canceledBilling,
   isFirstPeriod,
+  isOneTimePurchase,
   itemsKey,
   LIVE_STATUSES,
   paymentKind,
   planName,
+  purchasedOf,
+  purchaseName,
   rememberedOf,
   trialEnd,
   type SubscriptionMinor,
@@ -159,10 +162,21 @@ class PaddleReader {
     const { grand_total } = transaction.details.totals;
     // A trial starts with a transaction of 0, and so does a change of the card.
     if (!(Number(grand_total) > 0)) return null;
-    const update = await this.money(transaction, grand_total, (payload, subscription) => ({
-      name: "payment_succeeded",
-      payload: { ...payload, payment_kind: paymentKind(transaction, subscription) },
-    }));
+    const update = await this.money(
+      transaction,
+      grand_total,
+      (payload, subscription) => ({
+        name: "payment_succeeded",
+        payload: {
+          ...payload,
+          // A one-time purchase names its product; a subscription's payment names its plan (`money`).
+          ...(subscription ? {} : { plan: purchaseName(transaction) }),
+          payment_kind: paymentKind(transaction, subscription),
+        },
+      }),
+      // IHO-108: with no live subscription, who bought once is purchased from now, also after a canceled one.
+      (customer) => (isOneTimePurchase(transaction) ? purchasedOf(customer, transaction) : undefined),
+    );
     return update && { ...update, payment: { paymentIds: [transaction.id], at } };
   }
 
@@ -187,6 +201,8 @@ class PaddleReader {
     { customer_id, subscription_id, currency_code }: Pick<PaddleTransaction, "customer_id" | "subscription_id" | "currency_code">,
     minor: string,
     event: (payload: BillingPayload, subscription: PaddleSubscription | null) => BillingEvent,
+    /** The billing when the customer has no live subscription; none by default (the contact keeps what it has). */
+    withoutLive: (customer: PaddleCustomer) => BillingAttributes | undefined = () => undefined,
   ): Promise<BillingUpdate | null> {
     if (!customer_id) return null;
     const { customer, subscriptions } = await this.customer(customer_id);
@@ -199,7 +215,7 @@ class PaddleReader {
         { ...billingMoney(minor, currency_code), ...(subscription ? planOf(subscription) : NO_PLAN), provider },
         subscription,
       ),
-      attributes: (await billingOf(customer, subscriptions, this.minorOf)) ?? undefined,
+      attributes: (await billingOf(customer, subscriptions, this.minorOf)) ?? withoutLive(customer),
     };
   }
 

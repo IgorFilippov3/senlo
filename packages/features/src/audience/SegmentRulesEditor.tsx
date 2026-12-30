@@ -28,7 +28,7 @@ type HistoryRule = Extract<ConditionRule, { source: "history" }>;
 
 /** What the fields Senlo and the billing services write hold. */
 const FIELDS: Record<string, { about: string; values?: string[] }> = {
-  billing_status: { about: "From Stripe or Paddle", values: ["trialing", "active", "past_due", "paused", "canceled"] },
+  billing_status: { about: "From Stripe or Paddle", values: ["trialing", "active", "past_due", "paused", "canceled", "purchased"] },
   billing_plan: { about: "From Stripe or Paddle: the plan's name" },
   billing_mrr: { about: "From Stripe or Paddle: monthly revenue" },
   billing_currency: { about: "From Stripe or Paddle" },

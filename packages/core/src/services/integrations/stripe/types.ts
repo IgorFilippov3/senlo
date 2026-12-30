@@ -42,6 +42,9 @@ export interface StripeSubscription {
   trial_end?: number | null;
   items: { data: StripeItem[] };
   cancellation_details?: { feedback?: string | null; reason?: string | null } | null;
+  /** When it ended, or was asked to: what `laterBilling` compares with a one-time purchase. */
+  ended_at?: number | null;
+  canceled_at?: number | null;
 }
 
 export interface StripeInvoice {
@@ -62,6 +65,10 @@ export interface StripeInvoice {
 
 /** A visit to Stripe Checkout, or to a payment link. */
 export interface StripeCheckoutSession {
+  id: string;
+  created: number;
+  /** `complete` once the customer finished it; `open` and `expired` paid nothing. */
+  status?: "open" | "complete" | "expired" | null;
   mode: "payment" | "setup" | "subscription";
   /** `unpaid`: finished, but a bank debit or the like is still on its way. */
   payment_status: "paid" | "unpaid" | "no_payment_required";
@@ -73,6 +80,14 @@ export interface StripeCheckoutSession {
   invoice?: string | null;
   payment_intent?: string | null;
   invoice_creation?: { enabled?: boolean } | null;
+}
+
+/** One line of a Checkout session (`checkout/sessions/{id}/line_items`). */
+export interface StripeLineItem {
+  /** The product's name, unless the line was given its own. */
+  description?: string | null;
+  amount_total?: number | null;
+  price?: { product: string } | null;
 }
 
 /** Which payment paid which invoice. */

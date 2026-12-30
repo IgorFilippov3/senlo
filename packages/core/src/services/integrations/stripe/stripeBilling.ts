@@ -3,8 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { billingMoney, monthlyAmount, type BillingAttributes, type BillingPayload, type BillingStatus, type PaymentKind } from "../../../billing-events";
+import { IntegrationApiError } from "../types";
 import type { StripeGet } from "./stripeApi";
-import type { StripeCustomer, StripeInvoice, StripeItem, StripeSubscription } from "./types";
+import type { StripeCheckoutSession, StripeCustomer, StripeInvoice, StripeItem, StripeLineItem, StripeList, StripeSubscription } from "./types";
 
 /** The name of a product, by its id. */
 export type ProductName = (productId: string) => Promise<string | null>;
@@ -153,4 +154,35 @@ export function cachedProductName(get: StripeGet): ProductName {
     }
     return name;
   };
+}
+
+/**
+ * A paid one-time purchase that no invoice tells (IHO-108). With an invoice,
+ * and for a subscription, `invoice.paid` tells the same payment. Unpaid: the
+ * money is on its way, `async_payment_succeeded` comes with it.
+ */
+export function isOneTimePurchase(session: StripeCheckoutSession): boolean {
+  if (session.mode !== "payment" || session.invoice || session.invoice_creation?.enabled) return false;
+  return session.payment_status === "paid" && !!session.amount_total;
+}
+
+/** When a subscription ended, or was asked to: compared with a purchase by `laterBilling`. */
+export const endedAt = (subscription: StripeSubscription): number =>
+  subscription.ended_at ?? subscription.canceled_at ?? subscription.created;
+
+/**
+ * What a Checkout session sold: its most expensive line's name. Null when
+ * the key may not read sessions (connected before the permission was asked
+ * for, IHO-108) or there are no lines: the purchase still counts, unnamed.
+ */
+export async function purchaseProduct(get: StripeGet, productName: ProductName, sessionId: string): Promise<string | null> {
+  try {
+    const { data } = await get<StripeList<StripeLineItem>>("checkout/sessions", `${sessionId}/line_items`, { limit: "100" });
+    const main = [...data].sort((a, b) => (b.amount_total ?? 0) - (a.amount_total ?? 0))[0];
+    if (!main) return null;
+    return main.description || (main.price?.product ? await productName(main.price.product) : null);
+  } catch (error) {
+    if (error instanceof IntegrationApiError && error.notAllowed) return null;
+    throw error;
+  }
 }

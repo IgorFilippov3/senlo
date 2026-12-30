@@ -26,6 +26,7 @@ const STATUS_LABELS: Record<string, string> = {
   past_due: "Past due",
   paused: "Paused",
   canceled: "Canceled",
+  purchased: "Bought once",
 };
 
 /** "Dec 24, 2026", the same on the server and in the browser. */

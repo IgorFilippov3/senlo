@@ -49,4 +49,5 @@ export const SEGMENT_STARTERS: ReadonlyArray<{ name: string; rules: ConditionGro
     rules: { op: "and", rules: [{ source: "history", event: "subscription_canceled", did: true, withinDays: 30 }] },
   },
   { name: "Payment failed", rules: { op: "and", rules: [{ source: "contact", path: "billing_status", operator: "eq", value: "past_due" }] } },
+  { name: "Bought once", rules: { op: "and", rules: [{ source: "contact", path: "billing_status", operator: "eq", value: "purchased" }] } },
 ];

@@ -36,6 +36,8 @@ const READS = [
   ["products", "Products: Read"],
   // Which invoice a refund is for.
   ["invoice_payments", "Invoices: Read"],
+  // One-time purchases: what was bought, and who bought it before (IHO-108).
+  ["checkout/sessions", "Checkout Sessions: Read"],
   ["webhook_endpoints", "Webhook Endpoints: Write"],
 ] as const;
 

@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { billingMoney, monthlyAmount, type BillingAttributes, type BillingStatus, type PaymentKind } from "../../../billing-events";
+import { billingMoney, monthlyAmount, purchasedBilling, type BillingAttributes, type BillingStatus, type PaymentKind } from "../../../billing-events";
 import type { IntegrationSubscription } from "../../../domain";
 import type { PaddleGet } from "./paddleApi";
 import type { PaddleCustomer, PaddleItem, PaddleSubscription, PaddleTransaction } from "./types";
@@ -166,3 +166,26 @@ export function paymentKind(transaction: PaddleTransaction, subscription: Paddle
       return null;
   }
 }
+
+/** A completed payment that no subscription is behind (IHO-108): a lifetime deal, a single product. */
+export const isOneTimePurchase = (transaction: PaddleTransaction): boolean =>
+  !transaction.subscription_id && !!transaction.customer_id && Number(transaction.details.totals.grand_total) > 0;
+
+/** What a transaction sold: its most expensive line's product. */
+export function purchaseName(transaction: PaddleTransaction): string | null {
+  const lines = transaction.details.line_items ?? [];
+  const main = [...lines].sort((a, b) => Number(b.totals?.total ?? 0) - Number(a.totals?.total ?? 0))[0];
+  return main?.product?.name ?? null;
+}
+
+/** When a transaction was paid, in milliseconds; 0 when Paddle did not say. */
+export const purchasedAt = (transaction: PaddleTransaction): number =>
+  Date.parse(transaction.billed_at ?? transaction.created_at ?? "") || 0;
+
+/** When a subscription ended, in milliseconds: compared with a purchase by `laterBilling`. */
+export const canceledAt = (subscription: PaddleSubscription): number =>
+  Date.parse(subscription.canceled_at ?? subscription.updated_at) || 0;
+
+/** The billing of a customer whose last payment was a one-time purchase. */
+export const purchasedOf = (customer: PaddleCustomer, transaction: PaddleTransaction): BillingAttributes =>
+  purchasedBilling({ plan: purchaseName(transaction), currency: transaction.currency_code, customerSince: isoDate(customer.created_at) });

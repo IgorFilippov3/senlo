@@ -76,7 +76,7 @@ export function createPacer(
     };
 }
 
-export type PaddleResource = "customers" | "subscriptions";
+export type PaddleResource = "customers" | "subscriptions" | "transactions";
 
 /** Reads a record by its id, or a list with `params`, as the user's key may read it. */
 export type PaddleGet = <T>(resource: PaddleResource, id?: string, params?: Record<string, string>) => Promise<T>;
@@ -93,10 +93,12 @@ async function read(request: PaddleRequest, resource: PaddleResource, id?: strin
   const { status, ok, body } = response;
   if (ok) return body as Page;
   if (status === 401 || status === 403) {
+    const forbidden = errorCode(response) === "forbidden";
     throw new IntegrationApiError(
-      errorCode(response) === "forbidden"
+      forbidden
         ? `The Paddle API key is not allowed to read ${resource}.`
         : "Paddle refused the API key. It may have expired. Connect Paddle again with a new one.",
+      forbidden,
     );
   }
   if (status === 404) throw new UnusableWebhookError(`Paddle has no such record in ${resource}.`);

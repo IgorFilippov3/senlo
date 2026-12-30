@@ -285,10 +285,16 @@ describe("Paddle payments and refunds", () => {
     expect(await paid(billed, next)).toMatchObject({ payment_kind: "renewal" });
   });
 
-  it("a purchase without a subscription has no plan and leaves the billing alone", async () => {
-    const update = await setup({ subscriptions: [] }).read("transaction.completed", transaction({ subscription_id: null }));
-    expect(update?.event).toMatchObject({ payload: { amount: 29, plan: null, interval: null, interval_count: null } });
-    expect(update?.attributes).toBeUndefined();
+  it("a purchase without a subscription names its product, and the buyer is purchased from now (IHO-108)", async () => {
+    const lines = { totals: { grand_total: "9900" }, line_items: [{ totals: { total: "400" }, product: { name: "Sticker" } }, { totals: { total: "9500" }, product: { name: "Lifetime" } }] };
+    const update = await setup({ subscriptions: [] }).read("transaction.completed", transaction({ subscription_id: null, origin: "web", details: lines }));
+    expect(update?.event).toMatchObject({ payload: { amount: 99, plan: "Lifetime", interval: null, interval_count: null, payment_kind: "one_time" } });
+    expect(update?.attributes).toMatchObject({ billing_status: "purchased", billing_plan: "Lifetime", billing_mrr: 0, billing_currency: "USD" });
+  });
+
+  it("a purchase of someone with a live subscription keeps its billing", async () => {
+    const update = await setup().read("transaction.completed", transaction({ subscription_id: null, origin: "web" }));
+    expect(update?.attributes).toMatchObject({ billing_status: "active" });
   });
 
   it("a declined renewal carries what is due and where to pay it", async () => {
