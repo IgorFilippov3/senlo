@@ -12,6 +12,7 @@ import { ContactDirectoryRepository } from "./repositories/contactDirectoryRepos
 import { ContactEventRepository } from "./repositories/contactEventRepository";
 import { EventDefinitionRepository } from "./repositories/eventDefinitionRepository";
 import { SiteTrackingRepository } from "./repositories/siteTrackingRepository";
+import { PageViewRepository } from "./repositories/pageViewRepository";
 import { SegmentRepository } from "./repositories/segmentRepository";
 import { IntegrationRepository } from "./repositories/integrationRepository";
 import { DashboardRepository } from "./repositories/dashboardRepository";
@@ -50,6 +51,7 @@ export function createRepositories(db: Database, { secrets }: RepositoryOptions)
     contactEvents: new ContactEventRepository(db),
     eventDefinitions: new EventDefinitionRepository(db),
     siteTracking: new SiteTrackingRepository(db),
+    pageViews: new PageViewRepository(db),
     segments: new SegmentRepository(db),
     integrations: new IntegrationRepository(db, secrets),
     dashboard: new DashboardRepository(db),

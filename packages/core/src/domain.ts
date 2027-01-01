@@ -57,6 +57,8 @@ export interface Contact {
    */
   smsOptedOut?: boolean;
   smsOptedOutAt?: Date | null;
+  /** Last page view on the user's site (website tracking, IHO-85), to the hour; null when never seen. */
+  lastSeenAt?: Date | null;
   createdAt: Date;
 }
 

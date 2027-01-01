@@ -15,6 +15,11 @@ import { z } from "zod";
 
 export const SITE_KEY_PREFIX = "pk_";
 export const MAX_SITE_DOMAINS = 20;
+/** Page views are kept this long on every plan and in self-hosted: segments look back at most this far. */
+export const PAGE_VIEW_RETENTION_DAYS = 90;
+export const MAX_PAGE_PATH_LENGTH = 500;
+/** `contacts.last_seen_at` is rewritten at most this often, so a busy visitor does not update the row on every page. */
+export const LAST_SEEN_INTERVAL_MS = 60 * 60 * 1000;
 const MAX_DOMAIN_LENGTH = 253;
 
 /** One project's tracking settings (`site_tracking`). */
@@ -30,6 +35,15 @@ export interface SiteTracking {
   firstViewAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
+}
+
+/** A stored page view (`page_views`): a recognised visitor opened `path` at `createdAt`. */
+export interface PageView {
+  id: number;
+  projectId: number;
+  contactId: number;
+  path: string;
+  createdAt: Date;
 }
 
 export function isSiteKey(value: unknown): value is string {
@@ -94,3 +108,29 @@ export const SiteDomainsSchema = z.object({
       return out;
     }),
 });
+
+/**
+ * The path a page view is stored under, from the page's URL or path:
+ * `https://acme.com/Pricing/?ref=x#plans` → `/Pricing`. The query and the
+ * fragment are dropped: they carry tokens and personal data as often as
+ * anything a segment would ask about. A trailing slash is dropped too, so
+ * `/pricing` and `/pricing/` are one page; case is kept (paths are
+ * case-sensitive). Null for anything that is not a URL or an absolute path.
+ */
+export function normalizePagePath(input: unknown): string | null {
+  if (typeof input !== "string") return null;
+  const raw = input.trim();
+  if (!raw || raw.length > 4096) return null;
+  let path: string;
+  try {
+    const url = raw.startsWith("/") ? new URL(raw, "https://x.invalid") : new URL(raw);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    path = url.pathname;
+  } catch {
+    return null;
+  }
+  path = path.replace(/\/{2,}/g, "/");
+  if (path.length > 1) path = path.replace(/\/+$/, "");
+  if (path.length > MAX_PAGE_PATH_LENGTH) path = path.slice(0, MAX_PAGE_PATH_LENGTH);
+  return path || "/";
+}

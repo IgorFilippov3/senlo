@@ -5,6 +5,7 @@
 import { ServiceHooks } from "../hooks";
 import { consoleLogger, type Logger } from "../logger";
 import type { ILogRetentionRepository } from "../ports";
+import { PAGE_VIEW_RETENTION_DAYS } from "../site-tracking";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -30,6 +31,8 @@ export interface LogRetentionResult {
   contactEvents: number;
   /** Rows of the message log (`message_logs`: SMS). */
   messageLogs: number;
+  /** Page views (`page_views`), kept `PAGE_VIEW_RETENTION_DAYS` in every project. */
+  pageViews: number;
   dailyUniques: number;
   /** Projects with a retention that were cleaned. */
   projects: number;
@@ -79,8 +82,19 @@ export class LogRetentionService {
     let contactEvents = 0;
     let messageLogs = 0;
     let projects = 0;
+    let pageViews = 0;
+    const projectIds = await this.repo.listProjectIds();
 
-    for (const projectId of await this.repo.listProjectIds()) {
+    // Page views follow their own window, the same everywhere, self-hosted included.
+    const deleteViews = this.repo.deletePageViews?.bind(this.repo);
+    if (deleteViews) {
+      const before = new Date(now.getTime() - PAGE_VIEW_RETENTION_DAYS * DAY_MS);
+      for (const projectId of projectIds) {
+        pageViews += await this.drain(() => deleteViews(projectId, { before, limit }), limit);
+      }
+    }
+
+    for (const projectId of projectIds) {
       const days = await this.hooks.logRetentionDays(projectId);
       if (days === null) continue;
       if (!Number.isInteger(days) || days < 1) {
@@ -118,13 +132,14 @@ export class LogRetentionService {
       }
     }
 
-    this.logger.info("Log retention done", { projects, sendLogs, events, contactEvents, messageLogs, dailyUniques });
+    this.logger.info("Log retention done", { projects, sendLogs, events, contactEvents, messageLogs, pageViews, dailyUniques });
     return {
       status: backfilled ? "done" : "not_backfilled",
       sendLogs,
       events,
       contactEvents,
       messageLogs,
+      pageViews,
       dailyUniques,
       projects,
     };

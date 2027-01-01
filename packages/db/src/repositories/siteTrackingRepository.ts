@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { ISiteTrackingRepository, SiteTracking } from "@senlo/core";
 import * as schema from "../schema";
@@ -63,5 +63,19 @@ export class SiteTrackingRepository implements ISiteTrackingRepository {
       .where(eq(siteTracking.projectId, projectId))
       .returning();
     return row ? this.toEntity(row) : null;
+  }
+
+  async markScriptSeen(projectId: number, at: Date): Promise<void> {
+    await this.db
+      .update(siteTracking)
+      .set({ scriptSeenAt: at })
+      .where(and(eq(siteTracking.projectId, projectId), isNull(siteTracking.scriptSeenAt)));
+  }
+
+  async markFirstView(projectId: number, at: Date): Promise<void> {
+    await this.db
+      .update(siteTracking)
+      .set({ firstViewAt: at })
+      .where(and(eq(siteTracking.projectId, projectId), isNull(siteTracking.firstViewAt)));
   }
 }

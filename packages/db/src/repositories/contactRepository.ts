@@ -18,6 +18,7 @@ export function contactOf(row: typeof contacts.$inferSelect): Contact {
     unsubscribedAt: row.unsubscribedAt,
     smsOptedOut: row.smsOptedOut,
     smsOptedOutAt: row.smsOptedOutAt,
+    lastSeenAt: row.lastSeenAt,
     createdAt: row.createdAt,
   };
 }

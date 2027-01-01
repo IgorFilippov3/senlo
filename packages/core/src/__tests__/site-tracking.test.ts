@@ -2,7 +2,15 @@ import { describe, expect, it, vi } from "vitest";
 import type { Project } from "../domain";
 import { FormValidationError, NotFoundError } from "../errors";
 import { generateSiteKey, SiteTrackingService } from "../services/siteTrackingService";
-import { isSiteKey, MAX_SITE_DOMAINS, normalizeSiteDomain, siteOriginAllowed, type SiteTracking } from "../site-tracking";
+import {
+  isSiteKey,
+  MAX_PAGE_PATH_LENGTH,
+  MAX_SITE_DOMAINS,
+  normalizePagePath,
+  normalizeSiteDomain,
+  siteOriginAllowed,
+  type SiteTracking,
+} from "../site-tracking";
 
 describe("normalizeSiteDomain", () => {
   it.each([
@@ -25,6 +33,29 @@ describe("normalizeSiteDomain", () => {
       expect(normalizeSiteDomain(input)).toBeNull();
     },
   );
+});
+
+describe("normalizePagePath", () => {
+  it.each([
+    ["https://acme.com/Pricing/?ref=x#plans", "/Pricing"],
+    ["https://acme.com", "/"],
+    ["https://acme.com/", "/"],
+    ["/docs/intro", "/docs/intro"],
+    ["/docs//intro///", "/docs/intro"],
+    ["/?token=secret", "/"],
+    ["http://localhost:3000/app", "/app"],
+    ["  /pricing  ", "/pricing"],
+  ])("%s → %s", (input, expected) => {
+    expect(normalizePagePath(input)).toBe(expected);
+  });
+
+  it.each(["", "pricing", "javascript:alert(1)", "ftp://acme.com/x", "mailto:a@b.c", 42, null])("refuses %j", (input) => {
+    expect(normalizePagePath(input)).toBeNull();
+  });
+
+  it("cuts a very long path", () => {
+    expect(normalizePagePath(`/${"a".repeat(MAX_PAGE_PATH_LENGTH + 100)}`)).toHaveLength(MAX_PAGE_PATH_LENGTH);
+  });
 });
 
 describe("siteOriginAllowed", () => {
@@ -85,6 +116,8 @@ describe("SiteTrackingService", () => {
       setDomains: vi.fn(async (id: number, domains: string[]) =>
         rows.has(id) ? (rows.set(id, { ...rows.get(id)!, domains }), rows.get(id)!) : null,
       ),
+      markScriptSeen: vi.fn(async () => {}),
+      markFirstView: vi.fn(async () => {}),
     };
     const projects = { findById: async (id: number) => (id === 1 ? ({ id: 1, userId: "alice" } as Project) : null) };
     let n = 0;

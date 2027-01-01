@@ -17,6 +17,7 @@ import type {
   ISegmentRepository,
   IEventDefinitionRepository,
   ISiteTrackingRepository,
+  IPageViewRepository,
   IIntegrationRepository,
   IDashboardRepository,
   IApiKeyRepository,
@@ -89,6 +90,8 @@ export interface Repositories {
   eventDefinitions: IEventDefinitionRepository;
   /** Website tracking settings (IHO-85). */
   siteTracking: ISiteTrackingRepository;
+  /** Page views the tracking script reported (IHO-85). */
+  pageViews: IPageViewRepository;
   integrations: IIntegrationRepository;
   revenue: IRevenueRepository;
   dashboard: IDashboardRepository;

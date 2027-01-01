@@ -14,6 +14,7 @@ import {
   campaigns,
   contactEvents,
   messageLogs,
+  pageViews,
   projects,
   triggeredSendLogs,
 } from "../schema";
@@ -101,6 +102,20 @@ export class LogRetentionRepository implements ILogRetentionRepository {
         WHERE project_id = ${projectId}
           AND sent_at < ${before.toISOString()}::timestamptz
           AND NOT (status = 'PENDING' AND sent_at >= ${keepPendingSince.toISOString()}::timestamptz)
+        LIMIT ${limit}
+      )
+    `);
+    return affected(result);
+  }
+
+  async deletePageViews(projectId: number, { before, limit }: { before: Date; limit: number }): Promise<number> {
+    // Picked through `(project_id, created_at)`.
+    const result = await this.db.execute(sql`
+      DELETE FROM ${pageViews}
+      WHERE id IN (
+        SELECT id FROM ${pageViews}
+        WHERE project_id = ${projectId}
+          AND created_at < ${before.toISOString()}::timestamptz
         LIMIT ${limit}
       )
     `);

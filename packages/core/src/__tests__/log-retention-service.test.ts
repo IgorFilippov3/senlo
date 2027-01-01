@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { fixedLogRetention, ServiceHooks, type RetentionPolicy } from "../hooks";
 import type { ILogRetentionRepository } from "../ports";
 import { LogRetentionService, PENDING_GRACE_DAYS } from "../services/logRetentionService";
+import { PAGE_VIEW_RETENTION_DAYS } from "../site-tracking";
 
 const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 const NOW = new Date("2026-11-07T12:00:00Z");
@@ -143,5 +144,33 @@ describe("LogRetentionService", () => {
     const { repo } = fakeRepo({ 1: 5 });
     const { deleteMessageLogs: _dropped, ...older } = repo;
     expect(await service(older, fixedLogRetention(1)).run()).toMatchObject({ status: "done", sendLogs: 5, messageLogs: 0 });
+  });
+
+  it("deletes page views older than 90 days in every project, with or without a retention", async () => {
+    const views: Record<number, number> = { 1: 12, 2: 3 };
+    const { repo } = fakeRepo({ 1: 0, 2: 0 });
+    const withViews = {
+      ...repo,
+      deletePageViews: vi.fn(async (projectId: number, { limit }: { limit: number }) => {
+        const n = Math.min(limit, views[projectId] ?? 0);
+        views[projectId] -= n;
+        return n;
+      }),
+    } satisfies ILogRetentionRepository;
+
+    const result = await service(withViews).run();
+
+    expect(result).toMatchObject({ pageViews: 15, projects: 0 });
+    expect(views).toEqual({ 1: 0, 2: 0 });
+    expect(withViews.deletePageViews).toHaveBeenCalledWith(1, {
+      before: new Date(NOW.getTime() - PAGE_VIEW_RETENTION_DAYS * DAY),
+      limit: 10,
+    });
+    expect(repo.deleteContactEvents).not.toHaveBeenCalled();
+  });
+
+  it("skips page views for a repository from before they existed", async () => {
+    const { repo } = fakeRepo({ 1: 1 });
+    expect(await service(repo, fixedLogRetention(30)).run()).toMatchObject({ pageViews: 0 });
   });
 });

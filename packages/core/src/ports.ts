@@ -1,6 +1,6 @@
 import type { ContactListFilter, ContactListItem, ContactTimelineCursor, ContactTimelineEntry } from "./contact-directory";
 import type { ContactHistory, Segment, SegmentChange, SegmentSummary } from "./segments";
-import type { SiteTracking } from "./site-tracking";
+import type { PageView, SiteTracking } from "./site-tracking";
 import type { ApiPermission } from "./api-principal";
 import type {
   User,
@@ -1126,6 +1126,8 @@ export interface ILogRetentionRepository {
     projectId: number,
     options: { before: Date; keepPendingSince: Date; limit: number },
   ): Promise<number>;
+  /** The project's page views (`page_views`) stored before `before`. Optional, as above. */
+  deletePageViews?(projectId: number, options: { before: Date; limit: number }): Promise<number>;
 }
 
 /** A project's website tracking settings (`site_tracking`), one row per project. */
@@ -1136,4 +1138,19 @@ export interface ISiteTrackingRepository {
   create(projectId: number, key: string): Promise<SiteTracking>;
   setKey(projectId: number, key: string): Promise<SiteTracking | null>;
   setDomains(projectId: number, domains: string[]): Promise<SiteTracking | null>;
+  /** Sets `script_seen_at` if it is still empty: the install screen's "script found". */
+  markScriptSeen(projectId: number, at: Date): Promise<void>;
+  /** Sets `first_view_at` if it is still empty: "first view caught". */
+  markFirstView(projectId: number, at: Date): Promise<void>;
+}
+
+/** Page views of recognised visitors (`page_views`). */
+export interface IPageViewRepository {
+  /** Stores the views as given (paths already normalized); the count written. */
+  record(views: Array<Pick<PageView, "projectId" | "contactId" | "path" | "createdAt">>): Promise<number>;
+  /**
+   * Sets the contact's `last_seen_at` to `at` when it is empty or more than
+   * `minIntervalMs` older, and never moves it back.
+   */
+  touchLastSeen(contactId: number, at: Date, minIntervalMs: number): Promise<void>;
 }

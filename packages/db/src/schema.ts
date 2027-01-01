@@ -227,6 +227,8 @@ export const contacts = pgTable(
      */
     smsOptedOut: boolean("sms_opted_out").notNull().default(false),
     smsOptedOutAt: timestamp("sms_opted_out_at", { withTimezone: true }),
+    /** Last page view on the user's site (website tracking), rewritten at most hourly. */
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -923,6 +925,33 @@ export const siteTracking = pgTable(
   },
   (t) => ({
     keyUnq: unique("site_tracking_key_unq").on(t.key),
+  }),
+);
+
+/**
+ * Page views of recognised visitors, from the website tracking script
+ * (IHO-85). Kept apart from `contact_events`: there are many more of them,
+ * they start no automation by themselves, and they have their own 90-day
+ * window. The path has no query or fragment.
+ */
+export const pageViews = pgTable(
+  "page_views",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    contactId: integer("contact_id")
+      .notNull()
+      .references(() => contacts.id, { onDelete: "cascade" }),
+    path: text("path").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    // The contact's timeline and "viewed X times in N days" for one contact.
+    contactCreatedIdx: index("page_views_contact_created_idx").on(t.contactId, t.createdAt.desc()),
+    // Segment builds over a project, and the retention delete.
+    projectCreatedIdx: index("page_views_project_created_idx").on(t.projectId, t.createdAt),
   }),
 );
 
