@@ -32,6 +32,7 @@ export * from "./repositories/contactRepository";
 export * from "./repositories/contactDirectoryRepository";
 export * from "./repositories/contactEventRepository";
 export * from "./repositories/eventDefinitionRepository";
+export * from "./repositories/siteTrackingRepository";
 export * from "./repositories/integrationRepository";
 export * from "./repositories/segmentRepository";
 export * from "./repositories/emailProviderRepository";

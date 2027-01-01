@@ -16,6 +16,7 @@ import type {
   IContactEventRepository,
   ISegmentRepository,
   IEventDefinitionRepository,
+  ISiteTrackingRepository,
   IIntegrationRepository,
   IDashboardRepository,
   IApiKeyRepository,
@@ -43,6 +44,7 @@ import type { AutomationJobData, EmailJobData, IntegrationJobData, SegmentJobDat
 import { AudienceService } from "./services/audienceService";
 import { ContactService } from "./services/contactService";
 import { SegmentService } from "./services/segmentService";
+import { SiteTrackingService } from "./services/siteTrackingService";
 import { StoppedEventService } from "./services/stoppedEventService";
 import { AuthService } from "./services/authService";
 import { ApiIdempotency } from "./api-idempotency";
@@ -85,6 +87,8 @@ export interface Repositories {
   contactEvents: IContactEventRepository;
   segments: ISegmentRepository;
   eventDefinitions: IEventDefinitionRepository;
+  /** Website tracking settings (IHO-85). */
+  siteTracking: ISiteTrackingRepository;
   integrations: IIntegrationRepository;
   revenue: IRevenueRepository;
   dashboard: IDashboardRepository;
@@ -137,6 +141,8 @@ export interface Services {
   segment: SegmentService;
   /** Starts automations for contacts who stopped doing something. */
   stoppedEvents: StoppedEventService;
+  /** The website tracking key and allowed domains (IHO-85). */
+  siteTracking: SiteTrackingService;
   dashboard: DashboardService;
   emailProvider: EmailProviderService;
   events: EventIngestionService;
@@ -311,6 +317,7 @@ export function createServices({
     contact: new ContactService(r, guard),
     segment,
     stoppedEvents: new StoppedEventService(r, automation, logger),
+    siteTracking: new SiteTrackingService(r, guard),
     dashboard: new DashboardService(r.dashboard, r.projects, guard, revenue),
     emailProvider: new EmailProviderService(r.providers, guard, hooks, r.projects, checkProviderKey(outbound), {
       customProviders,

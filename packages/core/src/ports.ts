@@ -1,5 +1,6 @@
 import type { ContactListFilter, ContactListItem, ContactTimelineCursor, ContactTimelineEntry } from "./contact-directory";
 import type { ContactHistory, Segment, SegmentChange, SegmentSummary } from "./segments";
+import type { SiteTracking } from "./site-tracking";
 import type { ApiPermission } from "./api-principal";
 import type {
   User,
@@ -1125,4 +1126,14 @@ export interface ILogRetentionRepository {
     projectId: number,
     options: { before: Date; keepPendingSince: Date; limit: number },
   ): Promise<number>;
+}
+
+/** A project's website tracking settings (`site_tracking`), one row per project. */
+export interface ISiteTrackingRepository {
+  findByProject(projectId: number): Promise<SiteTracking | null>;
+  findByKey(key: string): Promise<SiteTracking | null>;
+  /** Creates the row with this key; when the project already has one, returns that one unchanged. */
+  create(projectId: number, key: string): Promise<SiteTracking>;
+  setKey(projectId: number, key: string): Promise<SiteTracking | null>;
+  setDomains(projectId: number, domains: string[]): Promise<SiteTracking | null>;
 }

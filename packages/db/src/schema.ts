@@ -902,6 +902,30 @@ export const segments = pgTable(
   }),
 );
 
+/**
+ * Website tracking settings (IHO-85), one row per project, made the first
+ * time the install screen is opened. The key is public (it ships in the
+ * snippet), so it is stored in the clear and looked up as is.
+ */
+export const siteTracking = pgTable(
+  "site_tracking",
+  {
+    projectId: integer("project_id")
+      .primaryKey()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    /** Normalized hostnames, `*.example.com` for subdomains. */
+    domains: jsonb("domains").notNull().default([]),
+    scriptSeenAt: timestamp("script_seen_at", { withTimezone: true }),
+    firstViewAt: timestamp("first_view_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    keyUnq: unique("site_tracking_key_unq").on(t.key),
+  }),
+);
+
 /** Who is in a segment now, and since when. */
 export const segmentMembers = pgTable(
   "segment_members",
