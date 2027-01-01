@@ -46,6 +46,7 @@ import { AudienceService } from "./services/audienceService";
 import { ContactService } from "./services/contactService";
 import { SegmentService } from "./services/segmentService";
 import { SiteTrackingService } from "./services/siteTrackingService";
+import { SiteCollectService } from "./services/siteCollectService";
 import { StoppedEventService } from "./services/stoppedEventService";
 import { AuthService } from "./services/authService";
 import { ApiIdempotency } from "./api-idempotency";
@@ -146,6 +147,8 @@ export interface Services {
   stoppedEvents: StoppedEventService;
   /** The website tracking key and allowed domains (IHO-85). */
   siteTracking: SiteTrackingService;
+  /** What the tracking script sends, and the link token in emails (IHO-85). */
+  siteCollect: SiteCollectService;
   dashboard: DashboardService;
   emailProvider: EmailProviderService;
   events: EventIngestionService;
@@ -320,7 +323,8 @@ export function createServices({
     contact: new ContactService(r, guard),
     segment,
     stoppedEvents: new StoppedEventService(r, automation, logger),
-    siteTracking: new SiteTrackingService(r, guard),
+    siteTracking: new SiteTrackingService(r, settings, guard),
+    siteCollect: new SiteCollectService(r, settings),
     dashboard: new DashboardService(r.dashboard, r.projects, guard, revenue),
     emailProvider: new EmailProviderService(r.providers, guard, hooks, r.projects, checkProviderKey(outbound), {
       customProviders,

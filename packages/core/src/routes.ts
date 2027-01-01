@@ -37,6 +37,8 @@ export const PUBLIC_PATH_PREFIXES = [
   "/api/webhooks/",
   // Webhooks of connected services (Stripe, Paddle), checked by their signature.
   "/api/integrations/",
+  // The website tracking script, called from the user's site by its visitors; the site key says which workspace.
+  "/api/collect",
 ] as const;
 
 /** Sign-in and sign-up pages: public, but a signed-in user is sent home. */

@@ -41,6 +41,20 @@ interface RouteContext<P> {
 }
 
 type Handler = (request: NextRequest) => Promise<Response>;
+
+/** The largest body `/api/collect` reads: a key, a token or two and up to 20 paths. */
+const COLLECT_MAX_BYTES = 16 * 1024;
+
+/** CORS for the tracking script: the one origin that asked, never `*`, and no cookies. */
+function collectCors(origin: string): Record<string, string> {
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Max-Age": "86400",
+    Vary: "Origin",
+  };
+}
 type ParamHandler<P> = (request: NextRequest, context: RouteContext<P>) => Promise<Response>;
 
 /**
@@ -539,8 +553,46 @@ export function createSenloRoutes(host: SenloHost) {
           host.logger.error("Failed to track click", { error: result.error, campaignId: click.campaignId });
         }
 
-        return NextResponse.redirect(url);
+        // A link to the workspace's own site names the recipient to its tracking script.
+        return NextResponse.redirect(await services().siteCollect.clickDestination(click.campaignId, click.email, url));
       }) satisfies ParamHandler<{ token: string }>,
+    },
+
+    /**
+     * `POST /api/collect`: the website tracking script (IHO-85). Called
+     * from the user's site, so it answers CORS for the origins on the site
+     * key's list only. The body is sent as text/plain (a "simple" request,
+     * no preflight, and what `sendBeacon` sends), parsed here as JSON.
+     */
+    siteCollect: {
+      OPTIONS: (async (request) => {
+        const origin = request.headers.get("origin");
+        // The real check is on the POST; a preflight only learns what may be sent.
+        return new NextResponse(null, { status: 204, headers: origin ? collectCors(origin) : {} });
+      }) satisfies Handler,
+      POST: (async (request) => {
+        const limited = await host.rateLimit.limitRequest(request, "siteCollect");
+        if (limited) return limited;
+
+        const text = await request.text();
+        if (text.length > COLLECT_MAX_BYTES) return new NextResponse(null, { status: 413 });
+        let body: unknown;
+        try {
+          body = JSON.parse(text);
+        } catch {
+          return new NextResponse(null, { status: 400 });
+        }
+        const key = (body as { key?: unknown } | null)?.key;
+        if (typeof key === "string" && key.length <= 64) {
+          const byKey = await host.rateLimit.limitRequest(request, "siteCollectKey", `site:${key}`);
+          if (byKey) return byKey;
+        }
+
+        const result = await services().siteCollect.collect(body, request.headers.get("origin"));
+        if (result.status === "invalid") return new NextResponse(null, { status: 400 });
+        if (result.status === "forbidden") return new NextResponse(null, { status: 403 });
+        return NextResponse.json({ visitor: result.visitor }, { headers: collectCors(result.allowOrigin) });
+      }) satisfies Handler,
     },
 
     /**

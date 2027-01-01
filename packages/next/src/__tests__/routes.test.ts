@@ -150,6 +150,7 @@ describe("tracking", () => {
         resolveClick: vi.fn(async () => ({ follow: true, campaignId: 3, email: "a@b.c" })),
         trackClick,
       },
+      siteCollect: { clickDestination: vi.fn(async (_c: number, _e: string, url: string) => url) },
     });
 
     const response = await routes.trackClick.GET(
@@ -170,6 +171,7 @@ describe("tracking", () => {
         resolveClick: vi.fn(async () => ({ follow: true, campaignId: 3, email: "a@b.c", sendLogId: 12 })),
         trackClick,
       },
+      siteCollect: { clickDestination: vi.fn(async (_c: number, _e: string, url: string) => url) },
     });
 
     await routes.trackClick.GET(get("/api/t/c/tok?url=https%3A%2F%2Fexample.com&s=sig"), params({ token: "tok" }));
@@ -190,6 +192,24 @@ describe("tracking", () => {
     expect(response.status).toBe(200);
     expect(await response.text()).toContain("This link could not be verified");
     expect(trackClick).not.toHaveBeenCalled();
+  });
+
+  it("redirects to the destination the site tracking gives, with the recipient's link token", async () => {
+    const clickDestination = vi.fn(async () => "https://acme.com/pricing?_snl=TOKEN");
+    const { routes } = fakeHost({
+      tracking: {
+        resolveClick: vi.fn(async () => ({ follow: true, campaignId: 3, email: "a@b.c" })),
+        trackClick: vi.fn(async () => ({ success: true })),
+      },
+      siteCollect: { clickDestination },
+    });
+
+    const response = await routes.trackClick.GET(
+      get("/api/t/c/tok?url=https%3A%2F%2Facme.com%2Fpricing&s=sig"),
+      params({ token: "tok" }),
+    );
+    expect(clickDestination).toHaveBeenCalledWith(3, "a@b.c", "https://acme.com/pricing");
+    expect(response.headers.get("location")).toBe("https://acme.com/pricing?_snl=TOKEN");
   });
 
   it("refuses a click without a destination", async () => {
@@ -1241,5 +1261,59 @@ describe("API v1 guide", () => {
     const { data } = await response.json();
     expect(data.guide).toContain("# Senlo for coding agents");
     expect(data.blocks.length).toBeGreaterThan(5);
+  });
+});
+
+describe("site collect", () => {
+  const collect = (body: string, origin = "https://acme.com") =>
+    new NextRequest("http://localhost/api/collect", {
+      method: "POST",
+      headers: { "content-type": "text/plain", origin },
+      body,
+    });
+  const KEY = "pk_aaaaaaaaaaaaaaaaaaaaaaaa";
+
+  it("answers an accepted request with the visitor token and CORS for that origin only", async () => {
+    const collectFn = vi.fn(async () => ({ status: "ok", allowOrigin: "https://acme.com", visitor: "V", stored: 1 }));
+    const { routes } = fakeHost({ siteCollect: { collect: collectFn } });
+
+    const response = await routes.siteCollect.POST(collect(JSON.stringify({ key: KEY, views: [{ path: "/" }] })));
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ visitor: "V" });
+    expect(response.headers.get("access-control-allow-origin")).toBe("https://acme.com");
+    expect(response.headers.get("vary")).toBe("Origin");
+    expect(collectFn).toHaveBeenCalledWith({ key: KEY, views: [{ path: "/" }] }, "https://acme.com");
+  });
+
+  it("refuses a forbidden key or origin without CORS headers, and junk with 400", async () => {
+    const collectFn = vi.fn(async () => ({ status: "forbidden" }));
+    const { routes } = fakeHost({ siteCollect: { collect: collectFn } });
+
+    const forbidden = await routes.siteCollect.POST(collect(JSON.stringify({ key: KEY })));
+    expect(forbidden.status).toBe(403);
+    expect(forbidden.headers.get("access-control-allow-origin")).toBeNull();
+
+    expect((await routes.siteCollect.POST(collect("not json"))).status).toBe(400);
+    expect((await routes.siteCollect.POST(collect("x".repeat(17 * 1024)))).status).toBe(413);
+    expect(collectFn).toHaveBeenCalledTimes(1);
+  });
+
+  it("is limited per IP and per site key", async () => {
+    const { routes, rateLimit } = fakeHost({ siteCollect: { collect: vi.fn(async () => ({ status: "invalid" })) } });
+
+    await routes.siteCollect.POST(collect(JSON.stringify({ key: KEY })));
+
+    expect(rateLimit.limitRequest).toHaveBeenCalledWith(expect.anything(), "siteCollect");
+    expect(rateLimit.limitRequest).toHaveBeenCalledWith(expect.anything(), "siteCollectKey", `site:${KEY}`);
+  });
+
+  it("answers a preflight for the asking origin", async () => {
+    const { routes } = fakeHost();
+    const response = await routes.siteCollect.OPTIONS(
+      new NextRequest("http://localhost/api/collect", { method: "OPTIONS", headers: { origin: "https://acme.com" } }),
+    );
+    expect(response.status).toBe(204);
+    expect(response.headers.get("access-control-allow-methods")).toBe("POST, OPTIONS");
   });
 });

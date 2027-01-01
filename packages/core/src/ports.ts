@@ -1135,8 +1135,9 @@ export interface ISiteTrackingRepository {
   findByProject(projectId: number): Promise<SiteTracking | null>;
   findByKey(key: string): Promise<SiteTracking | null>;
   /** Creates the row with this key; when the project already has one, returns that one unchanged. */
-  create(projectId: number, key: string): Promise<SiteTracking>;
+  create(projectId: number, key: string, identitySalt: string): Promise<SiteTracking>;
   setKey(projectId: number, key: string): Promise<SiteTracking | null>;
+  setIdentitySalt(projectId: number, identitySalt: string): Promise<SiteTracking | null>;
   setDomains(projectId: number, domains: string[]): Promise<SiteTracking | null>;
   /** Sets `script_seen_at` if it is still empty: the install screen's "script found". */
   markScriptSeen(projectId: number, at: Date): Promise<void>;

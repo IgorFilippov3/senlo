@@ -5,9 +5,11 @@
 import { randomBytes } from "node:crypto";
 import { AccessGuard } from "../access";
 import type { Caller } from "../caller";
+import type { MailSettings } from "../config";
 import { NotFoundError } from "../errors";
 import type { IProjectRepository, ISiteTrackingRepository } from "../ports";
 import { isSiteKey, SITE_KEY_PREFIX, SiteDomainsSchema, type SiteTracking } from "../site-tracking";
+import { siteIdentitySecret } from "../site-tokens";
 import { parseInput } from "../validation";
 
 const ALPHABET = "abcdefghijklmnopqrstuvwxyz234567";
@@ -24,49 +26,84 @@ export function generateSiteKey(): string {
   return `${SITE_KEY_PREFIX}${value}`;
 }
 
+export function generateIdentitySalt(): string {
+  return randomBytes(16).toString("hex");
+}
+
+/** The settings as the install screen shows them: the identity secret instead of what it comes from. */
+export type SiteTrackingView = Omit<SiteTracking, "identitySalt"> & {
+  /** `sid_…`, for the user's server to compute `identify()` tokens with. */
+  identitySecret: string;
+};
+
 export interface SiteTrackingRepositories {
   projects: Pick<IProjectRepository, "findById">;
   siteTracking: ISiteTrackingRepository;
 }
 
 /**
- * The install screen's settings: the site key and the allowed domains. The
- * row is made on first look, so a project never has to "turn tracking on"
- * before it sees its snippet; nothing is accepted until a domain is listed.
+ * The install screen's settings: the site key, the identity secret and the
+ * allowed domains. The row is made on first look, so a project never has to
+ * "turn tracking on" before it sees its snippet; nothing is accepted until a
+ * domain is listed.
  */
 export class SiteTrackingService {
   private readonly access: AccessGuard;
 
   constructor(
     private readonly repos: SiteTrackingRepositories,
+    private readonly settings: Pick<MailSettings, "linkSigningSecret">,
     access?: AccessGuard,
-    private readonly newKey: () => string = generateSiteKey,
+    private readonly generate: { key: () => string; salt: () => string } = { key: generateSiteKey, salt: generateIdentitySalt },
   ) {
     this.access = access ?? new AccessGuard(repos.projects);
   }
 
-  async get(caller: Caller, projectId: number): Promise<SiteTracking> {
+  private async view(row: SiteTracking): Promise<SiteTrackingView> {
+    const { identitySalt, ...rest } = row;
+    return { ...rest, identitySecret: await siteIdentitySecret(identitySalt, this.settings.linkSigningSecret) };
+  }
+
+  private async ensure(projectId: number): Promise<SiteTracking> {
+    return (
+      (await this.repos.siteTracking.findByProject(projectId)) ??
+      this.repos.siteTracking.create(projectId, this.generate.key(), this.generate.salt())
+    );
+  }
+
+  async get(caller: Caller, projectId: number): Promise<SiteTrackingView> {
     await this.access.requireProject(caller, projectId, "read");
-    return (await this.repos.siteTracking.findByProject(projectId)) ?? this.repos.siteTracking.create(projectId, this.newKey());
+    return this.view(await this.ensure(projectId));
   }
 
   /** A new key: the old one stops working at once, so the snippet on the site must be updated. */
-  async rotateKey(caller: Caller, projectId: number): Promise<SiteTracking> {
+  async rotateKey(caller: Caller, projectId: number): Promise<SiteTrackingView> {
     await this.access.requireProject(caller, projectId, "write");
-    const key = this.newKey();
-    return (await this.repos.siteTracking.setKey(projectId, key)) ?? this.repos.siteTracking.create(projectId, key);
+    await this.ensure(projectId);
+    const saved = await this.repos.siteTracking.setKey(projectId, this.generate.key());
+    if (!saved) throw new NotFoundError("Workspace");
+    return this.view(saved);
   }
 
-  async setDomains(caller: Caller, projectId: number, rawInput: unknown): Promise<SiteTracking> {
+  /** A new identity secret: tokens the user's server made with the old one stop recognising anyone. */
+  async rotateIdentitySecret(caller: Caller, projectId: number): Promise<SiteTrackingView> {
+    await this.access.requireProject(caller, projectId, "write");
+    await this.ensure(projectId);
+    const saved = await this.repos.siteTracking.setIdentitySalt(projectId, this.generate.salt());
+    if (!saved) throw new NotFoundError("Workspace");
+    return this.view(saved);
+  }
+
+  async setDomains(caller: Caller, projectId: number, rawInput: unknown): Promise<SiteTrackingView> {
     await this.access.requireProject(caller, projectId, "write");
     const { domains } = parseInput(SiteDomainsSchema, rawInput);
-    const existing = (await this.repos.siteTracking.findByProject(projectId)) ?? (await this.repos.siteTracking.create(projectId, this.newKey()));
-    const saved = await this.repos.siteTracking.setDomains(existing.projectId, domains);
+    await this.ensure(projectId);
+    const saved = await this.repos.siteTracking.setDomains(projectId, domains);
     if (!saved) throw new NotFoundError("Workspace");
-    return saved;
+    return this.view(saved);
   }
 
-  /** For the public collect route: the settings behind a key, or null for anything else. No caller: the key is the credential. */
+  /** For the collect route: the settings behind a key, or null for anything else. No caller: the key is the credential. */
   async resolveKey(key: unknown): Promise<SiteTracking | null> {
     if (!isSiteKey(key)) return null;
     return this.repos.siteTracking.findByKey(key);

@@ -916,6 +916,12 @@ export const siteTracking = pgTable(
       .primaryKey()
       .references(() => projects.id, { onDelete: "cascade" }),
     key: text("key").notNull(),
+    /**
+     * Random, not a secret by itself: the identity secret for `identify()` is
+     * derived from it and the server's signing secret, so a database dump
+     * alone does not give it away. A new salt is a new identity secret.
+     */
+    identitySalt: text("identity_salt").notNull(),
     /** Normalized hostnames, `*.example.com` for subdomains. */
     domains: jsonb("domains").notNull().default([]),
     scriptSeenAt: timestamp("script_seen_at", { withTimezone: true }),

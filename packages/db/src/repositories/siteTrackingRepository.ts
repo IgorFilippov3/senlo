@@ -16,6 +16,7 @@ export class SiteTrackingRepository implements ISiteTrackingRepository {
     return {
       projectId: row.projectId,
       key: row.key,
+      identitySalt: row.identitySalt,
       domains: row.domains as string[],
       scriptSeenAt: row.scriptSeenAt,
       firstViewAt: row.firstViewAt,
@@ -34,11 +35,11 @@ export class SiteTrackingRepository implements ISiteTrackingRepository {
     return row ? this.toEntity(row) : null;
   }
 
-  async create(projectId: number, key: string): Promise<SiteTracking> {
+  async create(projectId: number, key: string, identitySalt: string): Promise<SiteTracking> {
     // Two first looks at once: the primary key lets one insert win, the other reads what it wrote.
     const [row] = await this.db
       .insert(siteTracking)
-      .values({ projectId, key })
+      .values({ projectId, key, identitySalt })
       .onConflictDoNothing({ target: siteTracking.projectId })
       .returning();
     if (row) return this.toEntity(row);
@@ -51,6 +52,15 @@ export class SiteTrackingRepository implements ISiteTrackingRepository {
     const [row] = await this.db
       .update(siteTracking)
       .set({ key, updatedAt: new Date() })
+      .where(eq(siteTracking.projectId, projectId))
+      .returning();
+    return row ? this.toEntity(row) : null;
+  }
+
+  async setIdentitySalt(projectId: number, identitySalt: string): Promise<SiteTracking | null> {
+    const [row] = await this.db
+      .update(siteTracking)
+      .set({ identitySalt, updatedAt: new Date() })
       .where(eq(siteTracking.projectId, projectId))
       .returning();
     return row ? this.toEntity(row) : null;

@@ -27,6 +27,8 @@ export interface SiteTracking {
   projectId: number;
   /** `pk_…`, shown in the snippet; public by design, so stored in the clear. */
   key: string;
+  /** What the identity secret is derived from; never shown. */
+  identitySalt: string;
   /** Hostnames the script may report from; `*.example.com` covers subdomains, not the apex. */
   domains: string[];
   /** First request from an allowed domain: the install screen's "script found". */

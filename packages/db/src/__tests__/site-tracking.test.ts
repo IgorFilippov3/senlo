@@ -31,15 +31,15 @@ async function seedProject() {
 describe("site tracking", () => {
   it("creates one row per project and returns the first on a second create", async () => {
     const projectId = await seedProject();
-    const first = await repo.create(projectId, "pk_aaaaaaaaaaaaaaaaaaaaaaaa");
+    const first = await repo.create(projectId, "pk_aaaaaaaaaaaaaaaaaaaaaaaa", "salt");
     expect(first).toMatchObject({ projectId, key: "pk_aaaaaaaaaaaaaaaaaaaaaaaa", domains: [], scriptSeenAt: null, firstViewAt: null });
-    expect((await repo.create(projectId, "pk_bbbbbbbbbbbbbbbbbbbbbbbb")).key).toBe(first.key);
+    expect((await repo.create(projectId, "pk_bbbbbbbbbbbbbbbbbbbbbbbb", "salt")).key).toBe(first.key);
     expect(await repo.findByKey("pk_bbbbbbbbbbbbbbbbbbbbbbbb")).toBeNull();
   });
 
   it("finds by key, changes the key and the domains", async () => {
     const projectId = await seedProject();
-    await repo.create(projectId, "pk_aaaaaaaaaaaaaaaaaaaaaaaa");
+    await repo.create(projectId, "pk_aaaaaaaaaaaaaaaaaaaaaaaa", "salt");
     expect(await repo.findByKey("pk_aaaaaaaaaaaaaaaaaaaaaaaa")).toMatchObject({ projectId });
 
     await repo.setKey(projectId, "pk_cccccccccccccccccccccccc");
@@ -50,16 +50,23 @@ describe("site tracking", () => {
     });
   });
 
+  it("changes the identity salt and nothing else", async () => {
+    const projectId = await seedProject();
+    await repo.create(projectId, "pk_aaaaaaaaaaaaaaaaaaaaaaaa", "first");
+    expect(await repo.setIdentitySalt(projectId, "second")).toMatchObject({ key: "pk_aaaaaaaaaaaaaaaaaaaaaaaa", identitySalt: "second" });
+  });
+
   it("returns null when changing a project without settings", async () => {
     const projectId = await seedProject();
     expect(await repo.setKey(projectId, "pk_aaaaaaaaaaaaaaaaaaaaaaaa")).toBeNull();
     expect(await repo.setDomains(projectId, ["example.com"])).toBeNull();
+    expect(await repo.setIdentitySalt(projectId, "x")).toBeNull();
   });
 
   it("keeps keys unique across projects", async () => {
     const a = await seedProject();
     const b = await seedProject();
-    await repo.create(a, "pk_aaaaaaaaaaaaaaaaaaaaaaaa");
-    await expect(repo.create(b, "pk_aaaaaaaaaaaaaaaaaaaaaaaa")).rejects.toThrow();
+    await repo.create(a, "pk_aaaaaaaaaaaaaaaaaaaaaaaa", "salt");
+    await expect(repo.create(b, "pk_aaaaaaaaaaaaaaaaaaaaaaaa", "salt")).rejects.toThrow();
   });
 });

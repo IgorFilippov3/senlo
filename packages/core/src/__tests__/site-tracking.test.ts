@@ -106,13 +106,16 @@ describe("SiteTrackingService", () => {
     const siteTracking = {
       findByProject: vi.fn(async (id: number) => rows.get(id) ?? null),
       findByKey: vi.fn(async (key: string) => [...rows.values()].find((r) => r.key === key) ?? null),
-      create: vi.fn(async (projectId: number, key: string) => {
+      create: vi.fn(async (projectId: number, key: string, identitySalt: string) => {
         if (!rows.has(projectId)) {
-          rows.set(projectId, { projectId, key, domains: [], scriptSeenAt: null, firstViewAt: null, createdAt: at, updatedAt: at });
+          rows.set(projectId, { projectId, key, identitySalt, domains: [], scriptSeenAt: null, firstViewAt: null, createdAt: at, updatedAt: at });
         }
         return rows.get(projectId)!;
       }),
       setKey: vi.fn(async (id: number, key: string) => (rows.has(id) ? (rows.set(id, { ...rows.get(id)!, key }), rows.get(id)!) : null)),
+      setIdentitySalt: vi.fn(async (id: number, identitySalt: string) =>
+        rows.has(id) ? (rows.set(id, { ...rows.get(id)!, identitySalt }), rows.get(id)!) : null,
+      ),
       setDomains: vi.fn(async (id: number, domains: string[]) =>
         rows.has(id) ? (rows.set(id, { ...rows.get(id)!, domains }), rows.get(id)!) : null,
       ),
@@ -121,15 +124,22 @@ describe("SiteTrackingService", () => {
     };
     const projects = { findById: async (id: number) => (id === 1 ? ({ id: 1, userId: "alice" } as Project) : null) };
     let n = 0;
+    let m = 0;
     const keys = ["pk_aaaaaaaaaaaaaaaaaaaaaaaa", "pk_bbbbbbbbbbbbbbbbbbbbbbbb", "pk_cccccccccccccccccccccccc"];
-    const service = new SiteTrackingService({ projects, siteTracking }, undefined, () => keys[n++]);
+    const service = new SiteTrackingService({ projects, siteTracking }, { linkSigningSecret: "server-secret" }, undefined, {
+      key: () => keys[n++],
+      salt: () => `salt-${m++}`,
+    });
     return { service, siteTracking, rows };
   }
 
-  it("makes the settings on first look and returns the same ones after", async () => {
+  it("makes the settings on first look and returns the same ones after, with the secret instead of the salt", async () => {
     const { service, siteTracking } = setup();
     const first = await service.get("alice", 1);
     expect(first).toMatchObject({ projectId: 1, key: "pk_aaaaaaaaaaaaaaaaaaaaaaaa", domains: [] });
+    expect(first.identitySecret).toMatch(/^sid_[0-9a-f]{64}$/);
+    expect(first).not.toHaveProperty("identitySalt");
+    expect((await service.get("alice", 1)).identitySecret).toBe(first.identitySecret);
     expect((await service.get("alice", 1)).key).toBe(first.key);
     expect(siteTracking.create).toHaveBeenCalledTimes(1);
   });
@@ -165,6 +175,15 @@ describe("SiteTrackingService", () => {
     expect(after.key).not.toBe(before.key);
     expect(await service.resolveKey(before.key)).toBeNull();
     expect(await service.resolveKey(after.key)).toMatchObject({ projectId: 1 });
+  });
+
+  it("rotates the identity secret without touching the key", async () => {
+    const { service } = setup();
+    const before = await service.get("alice", 1);
+    const after = await service.rotateIdentitySecret("alice", 1);
+    expect(after.identitySecret).not.toBe(before.identitySecret);
+    expect(after.key).toBe(before.key);
+    await expect(service.rotateIdentitySecret("bob", 1)).rejects.toBeInstanceOf(NotFoundError);
   });
 
   it("resolves only well-formed site keys, without looking up anything else", async () => {

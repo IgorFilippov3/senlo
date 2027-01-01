@@ -87,7 +87,7 @@ describe("site tracking statuses", () => {
   it("keep the first time they were set", async () => {
     const { projectId } = await seed();
     const tracking = new SiteTrackingRepository(db);
-    await tracking.create(projectId, "pk_aaaaaaaaaaaaaaaaaaaaaaaa");
+    await tracking.create(projectId, "pk_aaaaaaaaaaaaaaaaaaaaaaaa", "salt");
 
     await tracking.markScriptSeen(projectId, ago(HOUR));
     await tracking.markScriptSeen(projectId, NOW);

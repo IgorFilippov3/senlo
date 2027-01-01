@@ -55,6 +55,13 @@ export const RATE_LIMITS = {
    * guess - so it gets the flood guard, not the human limit.
    */
   oneClick: { limit: 6000, windowSeconds: 60 },
+  /**
+   * The website tracking script, per visitor IP: a person browsing sends a
+   * request every few pages, so this only stops a loop or a flood.
+   */
+  siteCollect: { limit: 120, windowSeconds: 60 },
+  /** The same, per site key: all visitors of one site together. */
+  siteCollectKey: { limit: 6000, windowSeconds: 60 },
   /** Failed password sign-ins, per address and per IP. */
   login: { limit: 10, windowSeconds: 300 },
   register: { limit: 10, windowSeconds: 3600 },
