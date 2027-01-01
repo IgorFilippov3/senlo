@@ -121,6 +121,49 @@ describe("a contact's timeline", () => {
     expect(new Set(seen).size).toBe(9);
   });
 
+  it("folds a day of page views into one entry, most viewed pages first", async () => {
+    const contact = await add("ann@x.io");
+    const bob = await add("bob@x.io");
+    const view = (path: string, at: Date, contactId = contact.id) => ({ projectId, contactId, path, createdAt: at });
+    const dayBefore = (n: number) => new Date(Date.UTC(2026, 11, 23, 22, n));
+    await db.insert(schema.pageViews).values([
+      view("/docs", minute(1)),
+      view("/pricing", minute(2)),
+      view("/pricing", minute(7)),
+      view("/", dayBefore(0)),
+      view("/pricing", minute(3), bob.id),
+    ]);
+    const [event] = await db
+      .insert(schema.contactEvents)
+      .values({ projectId, contactId: contact.id, name: "signed_up", createdAt: minute(5) })
+      .returning();
+
+    const { entries } = await directory.timeline(contact, { limit: 10 });
+    const day = (d: Date) => Math.floor(d.getTime() / 86_400_000);
+    expect(entries).toEqual([
+      { kind: "visit", id: day(minute(0)), at: minute(7), views: 3, pages: [{ path: "/pricing", count: 2 }, { path: "/docs", count: 1 }] },
+      { kind: "event", id: event.id, at: minute(5), name: "signed_up", payload: {} },
+      { kind: "visit", id: day(dayBefore(0)), at: dayBefore(0), views: 1, pages: [{ path: "/", count: 1 }] },
+    ]);
+  });
+
+  it("pages through days of visits with the rest", async () => {
+    const contact = await add("ann@x.io");
+    await db.insert(schema.pageViews).values(
+      Array.from({ length: 4 }, (_, i) => ({ projectId, contactId: contact.id, path: "/", createdAt: new Date(Date.UTC(2026, 11, 20 + i, 9)) })),
+    );
+    await db.insert(schema.contactEvents).values({ projectId, contactId: contact.id, name: "e", createdAt: new Date(Date.UTC(2026, 11, 21, 12)) });
+    const seen: string[] = [];
+    let after: ContactTimelineCursor | undefined;
+    for (let page = 0; page < 10; page++) {
+      const { entries, last } = await directory.timeline(contact, { limit: 2, after });
+      seen.push(...entries.map((e) => e.kind));
+      if (!last) break;
+      after = last;
+    }
+    expect(seen).toEqual(["visit", "visit", "event", "visit", "visit"]);
+  });
+
   it("shows only this contact's, and only this workspace's emails to the address", async () => {
     const contact = await add("ann@x.io");
     const bob = await add("bob@x.io");

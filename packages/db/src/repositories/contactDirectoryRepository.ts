@@ -13,6 +13,7 @@ import type {
   ContactTimelineEntry,
   IContactDirectoryRepository,
 } from "@senlo/core";
+import { MAX_VISIT_PAGES } from "@senlo/core";
 import * as schema from "../schema";
 import { contacts, segmentMembers, suppressions } from "../schema";
 
@@ -101,6 +102,23 @@ export class ContactDirectoryRepository implements IContactDirectoryRepository {
         WHERE m.contact_id = ${contact.id} AND m.channel = 'sms'
         ${page("sms", sql`m.sent_at`, sql`m.id`)})
         UNION ALL
+        (SELECT 'visit'::text, v.day, v.last_at, v.data
+        FROM (
+          SELECT d.day, max(d.last_at) AS last_at,
+            jsonb_build_object('views', sum(d.n)::int,
+              'pages', jsonb_agg(jsonb_build_object('path', d.path, 'count', d.n) ORDER BY d.n DESC, d.path)) AS data
+          FROM (
+            SELECT (extract(epoch FROM date_trunc('day', p.created_at AT TIME ZONE 'UTC')) / 86400)::bigint AS day,
+              p.path, count(*)::int AS n, max(p.created_at) AS last_at
+            FROM page_views p
+            WHERE p.contact_id = ${contact.id}
+            GROUP BY 1, 2
+          ) d
+          GROUP BY d.day
+        ) v
+        WHERE TRUE
+        ${page("visit", sql`v.last_at`, sql`v.day`)})
+        UNION ALL
         (SELECT 'run'::text, r.id::bigint, r.started_at,
           jsonb_build_object('workflowId', w.id, 'workflowName', w.name, 'status', r.status, 'exitReason', r.exit_reason,
             'isTest', r.is_test)
@@ -133,6 +151,14 @@ function toEntry(kind: string, id: number, at: Date, data: Record<string, unknow
   switch (kind) {
     case "event":
       return { kind: "event", id, at, name: String(data.name), payload: (data.payload as Record<string, unknown> | null) ?? {} };
+    case "visit":
+      return {
+        kind: "visit",
+        id,
+        at,
+        views: Number(data.views),
+        pages: ((data.pages as Array<{ path: string; count: number }> | null) ?? []).slice(0, MAX_VISIT_PAGES),
+      };
     case "run":
       return {
         kind: "run",

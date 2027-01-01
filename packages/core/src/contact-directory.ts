@@ -69,6 +69,19 @@ export type ContactTimelineEntry =
       runId: number | null;
     }
   | {
+      /**
+       * The pages the contact viewed on the user's site in one UTC day,
+       * folded into one entry (website tracking). `id` is the day's number
+       * since 1970; `at` the day's last view.
+       */
+      kind: "visit";
+      id: number;
+      at: Date;
+      views: number;
+      /** The most viewed first, at most `MAX_VISIT_PAGES`. */
+      pages: Array<{ path: string; count: number }>;
+    }
+  | {
       kind: "run";
       id: number;
       /** When it started. */
@@ -79,6 +92,9 @@ export type ContactTimelineEntry =
       exitReason: string | null;
       isTest: boolean;
     };
+
+/** The pages a visit entry lists; the rest are in its `views` count. */
+export const MAX_VISIT_PAGES = 10;
 
 /** Where a page of the timeline ended. `at` is text with microseconds: a `Date` would lose them and skip entries. */
 export interface ContactTimelineCursor {

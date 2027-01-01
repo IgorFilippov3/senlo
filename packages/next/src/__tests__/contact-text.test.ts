@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { ContactTimelineEntry } from "@senlo/core";
-import { contactFacts, groupByDay, planText, runOutcome } from "@senlo/features";
+import { contactFacts, groupByDay, planText, runOutcome, visitText } from "@senlo/features";
 
 describe("planText", () => {
   it("says the plan, and the subscription's state when it is not simply active", () => {
@@ -64,5 +64,19 @@ describe("the timeline's text", () => {
       ["December 24, 2026", 2],
       ["December 22, 2026", 1],
     ]);
+  });
+});
+
+describe("visitText", () => {
+  it("says how many pages and lists them, the most viewed first", () => {
+    expect(visitText({ views: 1, pages: [{ path: "/pricing", count: 1 }] })).toEqual({ title: "Viewed a page on the site", pages: "/pricing" });
+    expect(visitText({ views: 4, pages: [{ path: "/pricing", count: 3 }, { path: "/", count: 1 }] })).toEqual({
+      title: "Viewed 4 pages on the site",
+      pages: "/pricing ×3, /",
+    });
+  });
+
+  it("counts what is not listed", () => {
+    expect(visitText({ views: 14, pages: [{ path: "/a", count: 12 }, { path: "/b", count: 1 }] }).pages).toBe("/a ×12, /b, and 1 more view");
   });
 });

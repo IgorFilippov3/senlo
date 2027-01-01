@@ -5,7 +5,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Activity, GitBranch, Mail, MessageSquare } from "lucide-react";
+import { Activity, Globe, GitBranch, Mail, MessageSquare } from "lucide-react";
 import { isSegmentEvent, type Contact, type ContactTimelineEntry } from "@senlo/core";
 import { Badge, Button, Card, Dialog } from "@senlo/ui";
 import { RunTimeline } from "../automations/RunsPanel";
@@ -13,9 +13,9 @@ import { useContactTimeline } from "../data/contacts";
 import { useLogRetention } from "../data/workspaces";
 import { LoadingState } from "../shared/Loading";
 import { sendStatusBadge } from "../shared/sendStatus";
-import { groupByDay, runOutcome } from "./contactText";
+import { groupByDay, runOutcome, visitText } from "./contactText";
 
-/** The contact's events, emails, texts and automation runs in one list, newest first. */
+/** The contact's events, emails, texts, site visits and automation runs in one list, newest first. */
 export function ContactTimeline({ contact }: { contact: Pick<Contact, "id" | "projectId"> }) {
   const { data, error, isLoading, hasNextPage, fetchNextPage, isFetchingNextPage } = useContactTimeline(contact.id);
   const { data: retention } = useLogRetention(contact.projectId);
@@ -65,7 +65,7 @@ export function ContactTimeline({ contact }: { contact: Pick<Contact, "id" | "pr
   );
 }
 
-const ICONS = { event: Activity, email: Mail, sms: MessageSquare, run: GitBranch };
+const ICONS = { event: Activity, email: Mail, sms: MessageSquare, run: GitBranch, visit: Globe };
 
 function Entry({ entry, onOpenRun }: { entry: ContactTimelineEntry; onOpenRun: (runId: number) => void }) {
   const Icon = ICONS[entry.kind === "message" ? entry.channel : entry.kind];
@@ -120,6 +120,15 @@ function EntryText({ entry, onOpenRun }: { entry: ContactTimelineEntry; onOpenRu
             {entry.runId !== null && runLink(entry.runId, "Automation run")}
           </div>
           {entry.error && <p className="mt-1 break-words text-xs text-red-600">{entry.error}</p>}
+        </>
+      );
+    }
+    case "visit": {
+      const { title, pages } = visitText(entry);
+      return (
+        <>
+          <span className="text-zinc-900">{title}</span>
+          <p className="mt-1 break-words text-xs text-zinc-500">{pages}</p>
         </>
       );
     }

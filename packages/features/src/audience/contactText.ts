@@ -104,3 +104,16 @@ export function groupByDay(entries: readonly ContactTimelineEntry[]): Array<{ da
   }
   return days;
 }
+
+/**
+ * A day of page views in words: "Viewed 5 pages on the site" and
+ * "/pricing ×3, /docs, /"; pages past the listed ones as "and N more views".
+ */
+export function visitText({ views, pages }: Pick<Extract<ContactTimelineEntry, { kind: "visit" }>, "views" | "pages">): { title: string; pages: string } {
+  const listed = pages.map(({ path, count }) => (count > 1 ? `${path} ×${count}` : path)).join(", ");
+  const rest = views - pages.reduce((n, p) => n + p.count, 0);
+  return {
+    title: views === 1 ? "Viewed a page on the site" : `Viewed ${views} pages on the site`,
+    pages: rest > 0 ? `${listed}, and ${rest} more ${rest === 1 ? "view" : "views"}` : listed,
+  };
+}
