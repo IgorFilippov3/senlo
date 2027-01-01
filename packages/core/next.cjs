@@ -15,6 +15,7 @@ const SENLO_TRANSPILE_PACKAGES = [
   "@senlo/editor",
   "@senlo/features",
   "@senlo/next",
+  "@senlo/tracker",
   "@senlo/ui",
 ];
 

@@ -1,0 +1,33 @@
+{
+  "name": "@senlo/tracker",
+  "version": "0.0.1",
+  "description": "The website tracking script of Senlo (s.js) and its install snippet",
+  "license": "AGPL-3.0-or-later",
+  "author": {
+    "name": "Igor Filippov",
+    "url": "https://github.com/IgorFilippov3"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/IgorFilippov3/senlo.git",
+    "directory": "packages/tracker"
+  },
+  "homepage": "https://senlo.io",
+  "main": "src/index.ts",
+  "private": true,
+  "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "typescript": "^5.0.0",
+    "vitest": "^5.0.0"
+  }
+}

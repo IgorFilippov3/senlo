@@ -339,6 +339,9 @@ importers:
       '@senlo/features':
         specifier: workspace:*
         version: link:../features
+      '@senlo/tracker':
+        specifier: workspace:*
+        version: link:../tracker
       '@senlo/ui':
         specifier: workspace:*
         version: link:../ui
@@ -367,6 +370,18 @@ importers:
       vitest:
         specifier: ^5.0.0
         version: 5.0.0(@types/node@22.19.17)(vite@7.3.6(@types/node@22.19.17)(jiti@2.6.1)(lightningcss@1.32.0)(tsx@4.21.0)(yaml@2.9.1))
+
+  packages/tracker:
+    devDependencies:
+      '@types/node':
+        specifier: ^20
+        version: 20.19.39
+      typescript:
+        specifier: ^5.0.0
+        version: 5.9.3
+      vitest:
+        specifier: ^5.0.0
+        version: 5.0.0(@types/node@20.19.39)(vite@7.3.6(@types/node@20.19.39)(jiti@2.6.1)(lightningcss@1.32.0)(tsx@4.21.0)(yaml@2.9.1))
 
   packages/ui:
     dependencies:

@@ -1264,6 +1264,16 @@ describe("API v1 guide", () => {
   });
 });
 
+describe("tracker script", () => {
+  it("serves s.js as cacheable JavaScript", async () => {
+    const { routes } = fakeHost();
+    const response = await routes.trackerScript.GET();
+    expect(response.headers.get("content-type")).toBe("application/javascript; charset=utf-8");
+    expect(response.headers.get("cache-control")).toContain("public");
+    expect(await response.text()).toContain("/api/collect");
+  });
+});
+
 describe("site collect", () => {
   const collect = (body: string, origin = "https://acme.com") =>
     new NextRequest("http://localhost/api/collect", {

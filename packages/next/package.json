@@ -1,6 +1,6 @@
 {
   "name": "@senlo/next",
-  "version": "0.0.89",
+  "version": "0.0.90",
   "description": "Next.js adapter for Senlo hosts: route handlers, the action transport, page loaders and Next-bound client glue",
   "license": "AGPL-3.0-or-later",
   "author": {
@@ -32,6 +32,7 @@
     "@senlo/core": "workspace:*",
     "@senlo/editor": "workspace:*",
     "@senlo/features": "workspace:*",
+    "@senlo/tracker": "workspace:*",
     "@senlo/ui": "workspace:*"
   },
   "peerDependencies": {

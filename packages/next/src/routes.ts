@@ -33,6 +33,7 @@ import { createV1Route, isDryRun, pathId } from "./api-v1-route";
 import { errorResponse } from "./errors";
 import type { SenloHost } from "./host";
 import { confirmLeavingResponse, pixelResponse, requestMetadata } from "./tracking";
+import { TRACKER_SCRIPT } from "@senlo/tracker";
 import { handleIntegrationWebhook, handleProviderWebhook, handleTwilioWebhook } from "./webhooks";
 
 /** What Next passes as the second argument to a handler of a dynamic route. */
@@ -556,6 +557,23 @@ export function createSenloRoutes(host: SenloHost) {
         // A link to the workspace's own site names the recipient to its tracking script.
         return NextResponse.redirect(await services().siteCollect.clickDestination(click.campaignId, click.email, url));
       }) satisfies ParamHandler<{ token: string }>,
+    },
+
+    /**
+     * `GET /s.js`: the website tracking script. The same for every site (the
+     * key is on the tag), so any cache may keep it; an hour keeps a fix from
+     * waiting long to reach the sites.
+     */
+    trackerScript: {
+      GET: (async () =>
+        new NextResponse(TRACKER_SCRIPT, {
+          headers: {
+            "Content-Type": "application/javascript; charset=utf-8",
+            "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
+            "Access-Control-Allow-Origin": "*",
+            "X-Content-Type-Options": "nosniff",
+          },
+        })) satisfies Handler,
     },
 
     /**

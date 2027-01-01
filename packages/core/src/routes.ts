@@ -39,6 +39,8 @@ export const PUBLIC_PATH_PREFIXES = [
   "/api/integrations/",
   // The website tracking script, called from the user's site by its visitors; the site key says which workspace.
   "/api/collect",
+  // The tracking script itself, loaded by the user's site.
+  "/s.js",
 ] as const;
 
 /** Sign-in and sign-up pages: public, but a signed-in user is sent home. */
