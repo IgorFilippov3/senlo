@@ -290,6 +290,20 @@ const handlers: HandlerTable<SenloServerActions> = {
     s.integrations.recentWebhooks(userId, validateId(projectId, "projectId"), provider),
   ),
 
+  // Read through queries only.
+  "siteTracking.get": read((s, userId, projectId: number) => s.siteTracking.get(userId, validateId(projectId, "projectId"))),
+  "siteTracking.setDomains": {
+    ...form((s, userId, projectId: number, values: unknown) =>
+      s.siteTracking.setDomains(userId, validateId(projectId, "projectId"), values),
+    ),
+    refresh: false,
+  },
+  "siteTracking.rotateKey": write((s, userId, projectId: number) => s.siteTracking.rotateKey(userId, validateId(projectId, "projectId")), false),
+  "siteTracking.rotateIdentitySecret": write(
+    (s, userId, projectId: number) => s.siteTracking.rotateIdentitySecret(userId, validateId(projectId, "projectId")),
+    false,
+  ),
+
   "lifecyclePlan.get": read((s, userId, projectId: number) => s.lifecyclePlan.get(userId, validateId(projectId, "projectId"))),
   "lifecyclePlan.install": form((s, userId, projectId: number, values: unknown) =>
     s.lifecyclePlan.install(userId, validateId(projectId, "projectId"), values),

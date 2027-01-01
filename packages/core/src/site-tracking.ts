@@ -39,6 +39,14 @@ export interface SiteTracking {
   updatedAt: Date;
 }
 
+/** The settings as the install screen shows them: the identity secret instead of what it comes from. */
+export type SiteTrackingView = Omit<SiteTracking, "identitySalt"> & {
+  /** `sid_…`, for the user's server to compute `identify()` tokens with. */
+  identitySecret: string;
+  /** Where the project's `s.js` is served: its base URL (a custom domain in a managed install) and `/s.js`. */
+  scriptUrl: string;
+};
+
 /** A stored page view (`page_views`): a recognised visitor opened `path` at `createdAt`. */
 export interface PageView {
   id: number;

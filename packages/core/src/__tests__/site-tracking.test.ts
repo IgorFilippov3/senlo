@@ -126,10 +126,12 @@ describe("SiteTrackingService", () => {
     let n = 0;
     let m = 0;
     const keys = ["pk_aaaaaaaaaaaaaaaaaaaaaaaa", "pk_bbbbbbbbbbbbbbbbbbbbbbbb", "pk_cccccccccccccccccccccccc"];
-    const service = new SiteTrackingService({ projects, siteTracking }, { linkSigningSecret: "server-secret" }, undefined, {
-      key: () => keys[n++],
-      salt: () => `salt-${m++}`,
-    });
+    const service = new SiteTrackingService(
+      { projects, siteTracking },
+      { linkSigningSecret: "server-secret", appUrl: "https://app.example.com" },
+      undefined,
+      { generate: { key: () => keys[n++], salt: () => `salt-${m++}` }, resolveBaseUrl: async (id) => `https://ws${id}.example.com/` },
+    );
     return { service, siteTracking, rows };
   }
 
@@ -139,6 +141,7 @@ describe("SiteTrackingService", () => {
     expect(first).toMatchObject({ projectId: 1, key: "pk_aaaaaaaaaaaaaaaaaaaaaaaa", domains: [] });
     expect(first.identitySecret).toMatch(/^sid_[0-9a-f]{64}$/);
     expect(first).not.toHaveProperty("identitySalt");
+    expect(first.scriptUrl).toBe("https://ws1.example.com/s.js");
     expect((await service.get("alice", 1)).identitySecret).toBe(first.identitySecret);
     expect((await service.get("alice", 1)).key).toBe(first.key);
     expect(siteTracking.create).toHaveBeenCalledTimes(1);

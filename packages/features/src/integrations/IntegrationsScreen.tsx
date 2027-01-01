@@ -19,6 +19,7 @@ import { isConnected } from "./billingConnection";
 import { ConnectServiceDialog } from "./ConnectServiceDialog";
 import { RecentWebhooks } from "./RecentWebhooks";
 import { INTEGRATION_SERVICES, type IntegrationServiceInfo } from "./services";
+import { WebsiteTrackingCard } from "./WebsiteTrackingCard";
 
 const LINK = "font-medium text-zinc-900 underline underline-offset-4";
 
@@ -31,7 +32,7 @@ export function IntegrationsScreen() {
     <div className="max-w-7xl mx-auto py-10 px-8 space-y-8">
       <PageHeader
         title="Integrations"
-        description="Services that send events to Senlo by themselves, so automations start without code in your app."
+        description="Services and your website send events to Senlo by themselves, so automations and segments work without code in your app."
       />
       <StarterAutomationsHint projectId={workspace.id} integrations={data} />
       {error ? (
@@ -48,6 +49,7 @@ export function IntegrationsScreen() {
           />
         ))
       )}
+      <WebsiteTrackingCard projectId={workspace.id} />
     </div>
   );
 }

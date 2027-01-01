@@ -323,7 +323,7 @@ export function createServices({
     contact: new ContactService(r, guard),
     segment,
     stoppedEvents: new StoppedEventService(r, automation, logger),
-    siteTracking: new SiteTrackingService(r, settings, guard),
+    siteTracking: new SiteTrackingService(r, settings, guard, { resolveBaseUrl }),
     siteCollect: new SiteCollectService(r, settings, segment.contactChanged),
     dashboard: new DashboardService(r.dashboard, r.projects, guard, revenue),
     emailProvider: new EmailProviderService(r.providers, guard, hooks, r.projects, checkProviderKey(outbound), {

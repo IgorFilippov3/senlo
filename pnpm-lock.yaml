@@ -293,6 +293,9 @@ importers:
       '@senlo/core':
         specifier: workspace:*
         version: link:../core
+      '@senlo/tracker':
+        specifier: workspace:*
+        version: link:../tracker
       '@senlo/ui':
         specifier: workspace:*
         version: link:../ui

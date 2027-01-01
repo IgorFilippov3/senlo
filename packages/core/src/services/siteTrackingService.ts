@@ -5,10 +5,11 @@
 import { randomBytes } from "node:crypto";
 import { AccessGuard } from "../access";
 import type { Caller } from "../caller";
+import type { ResolveBaseUrl } from "../base-url";
 import type { MailSettings } from "../config";
 import { NotFoundError } from "../errors";
 import type { IProjectRepository, ISiteTrackingRepository } from "../ports";
-import { isSiteKey, SITE_KEY_PREFIX, SiteDomainsSchema, type SiteTracking } from "../site-tracking";
+import { isSiteKey, SITE_KEY_PREFIX, SiteDomainsSchema, type SiteTracking, type SiteTrackingView } from "../site-tracking";
 import { siteIdentitySecret } from "../site-tokens";
 import { parseInput } from "../validation";
 
@@ -30,11 +31,8 @@ export function generateIdentitySalt(): string {
   return randomBytes(16).toString("hex");
 }
 
-/** The settings as the install screen shows them: the identity secret instead of what it comes from. */
-export type SiteTrackingView = Omit<SiteTracking, "identitySalt"> & {
-  /** `sid_…`, for the user's server to compute `identify()` tokens with. */
-  identitySecret: string;
-};
+/** Where hosts serve `@senlo/tracker`'s script (its `TRACKER_PATH`). */
+export const TRACKER_SCRIPT_PATH = "/s.js";
 
 export interface SiteTrackingRepositories {
   projects: Pick<IProjectRepository, "findById">;
@@ -50,18 +48,27 @@ export interface SiteTrackingRepositories {
 export class SiteTrackingService {
   private readonly access: AccessGuard;
 
+  private readonly generate: { key: () => string; salt: () => string };
+  private readonly baseUrl: ResolveBaseUrl;
+
   constructor(
     private readonly repos: SiteTrackingRepositories,
-    private readonly settings: Pick<MailSettings, "linkSigningSecret">,
+    private readonly settings: Pick<MailSettings, "linkSigningSecret" | "appUrl">,
     access?: AccessGuard,
-    private readonly generate: { key: () => string; salt: () => string } = { key: generateSiteKey, salt: generateIdentitySalt },
+    options: { generate?: { key: () => string; salt: () => string }; resolveBaseUrl?: ResolveBaseUrl } = {},
   ) {
     this.access = access ?? new AccessGuard(repos.projects);
+    this.generate = options.generate ?? { key: generateSiteKey, salt: generateIdentitySalt };
+    this.baseUrl = options.resolveBaseUrl ?? (async () => settings.appUrl);
   }
 
   private async view(row: SiteTracking): Promise<SiteTrackingView> {
     const { identitySalt, ...rest } = row;
-    return { ...rest, identitySecret: await siteIdentitySecret(identitySalt, this.settings.linkSigningSecret) };
+    const [identitySecret, base] = await Promise.all([
+      siteIdentitySecret(identitySalt, this.settings.linkSigningSecret),
+      this.baseUrl(row.projectId),
+    ]);
+    return { ...rest, identitySecret, scriptUrl: `${base.replace(/\/+$/, "")}${TRACKER_SCRIPT_PATH}` };
   }
 
   private async ensure(projectId: number): Promise<SiteTracking> {

@@ -58,6 +58,10 @@ export const queryKeys = {
     all: ["events"] as const,
     byProject: (projectId: number) => [...queryKeys.events.all, "project", projectId] as const,
   },
+  siteTracking: {
+    all: ["siteTracking"] as const,
+    byProject: (projectId: number) => [...queryKeys.siteTracking.all, projectId] as const,
+  },
   integrations: {
     all: ["integrations"] as const,
     byProject: (projectId: number) => [...queryKeys.integrations.all, "project", projectId] as const,

@@ -15,5 +15,6 @@ export * from "./suppressions";
 export * from "./dashboard";
 export * from "./events";
 export * from "./integrations";
+export * from "./siteTracking";
 export * from "./workflows";
 export * from "./lifecycle-plan";

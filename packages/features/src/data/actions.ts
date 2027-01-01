@@ -52,6 +52,7 @@ import type {
   WorkflowRunSummary,
   WorkflowExport,
   WorkflowSettings,
+  SiteTrackingView,
 } from "@senlo/core";
 import type { CreateWorkspaceValues } from "../workspaces/CreateWorkspaceDialog";
 import type { WorkspaceFormValues } from "../workspaces/WorkspaceFields";
@@ -219,6 +220,16 @@ export interface SenloActions {
     import(projectId: number, provider: IntegrationProvider): Promise<ActionResult<PublicIntegration>>;
     /** The latest webhooks of a service, newest first. */
     recentWebhooks(projectId: number, provider: IntegrationProvider): Promise<ActionResult<IntegrationWebhook[]>>;
+  };
+  siteTracking: {
+    /** The website tracking settings: site key, identity secret, domains, whether the script was seen. Made on first look. */
+    get(projectId: number): Promise<ActionResult<SiteTrackingView>>;
+    /** The domains the script may report from, as typed; each is checked and normalized. */
+    setDomains(projectId: number, values: { domains: string[] }): Promise<FormActionResult<SiteTrackingView>>;
+    /** A new site key: the snippet on the site must be updated. */
+    rotateKey(projectId: number): Promise<ActionResult<SiteTrackingView>>;
+    /** A new identity secret: the user's server must compute tokens with it. */
+    rotateIdentitySecret(projectId: number): Promise<ActionResult<SiteTrackingView>>;
   };
   lifecyclePlan: {
     /** The ready-made automations for Stripe and Paddle, and what the workspace has of them. */
