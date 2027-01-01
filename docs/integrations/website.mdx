@@ -1,0 +1,103 @@
+---
+title: Website
+description: Which pages your contacts view on your site, and when they last visited, for segments and the contact's timeline.
+---
+
+```text
+Where:     Workspace → Integrations → Website
+Script:    <your Senlo URL>/s.js, a few KB, no dependencies
+Counts:    page views of contacts only: people who came from your emails or whom your app identifies
+Kept:      90 days of views; the counts segments read, as long as the contact
+```
+
+Put one script on your site and Senlo learns which pages your contacts look at and when they were last there. [Segments](../concepts/contacts.mdx#segments) can then ask about it (viewed the pricing page twice and has not paid; has not visited in 30 days), and each contact's timeline shows their visits, a line a day.
+
+The script is not web analytics. It never counts a visitor Senlo cannot name, creates no contacts, and keeps no reports or funnels: for those, use an analytics tool.
+
+## Set it up
+
+1. In your workspace, open **Integrations** and find the **Website** card.
+2. Add your site's domains, one per line: `example.com`, `app.example.com`, or `*.example.com` for every subdomain. Add `localhost` to try it on your machine. Nothing is accepted from a domain that is not on the list.
+3. Copy the snippet into the `<head>` of every page, or into your tag manager:
+
+```html
+<script>window.senlo = window.senlo || [];</script>
+<script async src="https://senlo.io/s.js" data-key="pk_..."></script>
+```
+
+The card shows **Script found** once a page with the snippet has loaded on one of your domains, and **Receiving page views** once a recognised visitor's first view arrived.
+
+<Callout type="info" title="Single-page apps">
+  The script records a view on load and whenever the address changes through the History API (`pushState`, `replaceState`, the back button), so routers in React, Vue, Svelte and the like need nothing more.
+</Callout>
+
+## Who is recognised
+
+Only a recognised visitor's views are sent and stored. A visitor is recognised in one of three ways, strongest first:
+
+1. **`identify`.** Your server signs the signed-in user's address, and the page passes it on. See below.
+2. **The browser remembers them.** Once recognised, the script keeps a visitor token in the browser's local storage for the next visits.
+3. **A link in a Senlo email.** When a tracked link in your email leads to one of your domains, Senlo adds `_snl=...` to it. The script reads it, takes it out of the address bar at once, and the visitor is recognised. The token in the link works for 7 days, so a forwarded email stops naming anyone after that, and it never takes over a browser that is already someone else's.
+
+For anyone else the script sends only the site key, once per page, so the card can say the script is there. No path, no address, nothing stored.
+
+## Identify signed-in users
+
+With `identify`, users who come to your site another way than through your emails are counted too. Senlo only believes an address your server signed with the workspace's **identity secret** (`sid_...`, on the Website card; keep it on the server, like an API key):
+
+```js
+import { createHmac } from "node:crypto";
+
+// On your server, once the user has signed in:
+const senloToken = createHmac("sha256", process.env.SENLO_IDENTITY_SECRET)
+  .update(user.email.trim().toLowerCase())
+  .digest("hex");
+```
+
+```html
+<script>
+  senlo.push(["identify", "anna@example.com", "<senloToken from your server>"]);
+</script>
+```
+
+The address must be a contact of the workspace already: `identify` never creates one. On sign-out, call `senlo.push(["reset"])` so the next person on the same browser is not taken for the last one.
+
+**Replace secret** on the card makes a new one at once; tokens made with the old one stop recognising anyone.
+
+## Cookie consent
+
+With `data-consent="required"` on the tag, the script sends nothing, reads nothing and keeps nothing until your consent banner says yes:
+
+```html
+<script async src="https://senlo.io/s.js" data-key="pk_..." data-consent="required"></script>
+<script>
+  // When the visitor accepts:
+  senlo.push(["consent"]);
+</script>
+```
+
+Whether your site needs consent for this is yours to decide, as with any script that remembers a visitor. What the script stores in the browser is one item in local storage, `senlo_visitor`, and only for a recognised visitor.
+
+## What is stored
+
+- The path of each page, without the query string and the fragment (`https://example.com/pricing/?ref=x#plans` is stored as `/pricing`), and when it was viewed.
+- The contact's last visit, to the hour.
+- For segments, a count per page and for the whole site, with the first and last time.
+
+Page views are deleted after 90 days on every plan, and in self-hosted Senlo too. The counts stay while the contact does, so "viewed `/pricing` ever" still works later. Deleting a contact deletes both.
+
+## In segments
+
+Two rules read page views: **Viewed page** and **Did not view page**, with a path such as `/pricing`, ever, in the last N days, or at least N times. The path is exact: `/docs` does not match `/docs/intro`. Use `*` for any page:
+
+| Rule | Means |
+| --- | --- |
+| Viewed page `/pricing` at least 2 times | looked at the prices more than once |
+| Did not view page `*` in the last 30 days | has not visited the site in 30 days |
+| Viewed page `*` in the last 7 days | was on the site this week |
+
+Through the API and the MCP server the rule is `{ "source": "page", "path": "/pricing", "did": true, "times": 2 }`.
+
+<Callout type="info" title="Self-hosted">
+  The script and the endpoint it posts to (`/api/collect`) are served by your Senlo at `APP_URL`, which your visitors' browsers must reach. Nothing else is needed.
+</Callout>
