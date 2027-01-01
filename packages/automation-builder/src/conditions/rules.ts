@@ -19,6 +19,7 @@ export const SOURCE_LABELS: Record<ConditionSource, string> = {
   event: "Trigger event",
   step: "Step output",
   history: "Contact history",
+  page: "Page views",
   segment: "Segment",
   email: "Email",
 };
@@ -69,6 +70,8 @@ export function newRule(source: ConditionSource, options: { emailNodeId?: string
       return { source, nodeId: "", path: "", operator: "eq", value: "" };
     case "history":
       return { source, event: "", did: true };
+    case "page":
+      return { source, path: "", did: true };
     case "segment":
       // No segment chosen yet: refused as such when it goes live.
       return { source, segmentId: 0, in: true };
@@ -122,7 +125,7 @@ export function appendAt(root: ConditionGroup, path: RulePath, item: ConditionRu
 export function withSource(rule: ConditionRule, source: ConditionSource, options: { emailNodeId?: string } = {}): ConditionRule {
   if (rule.source === source) return rule;
   const fresh = newRule(source, options);
-  if ("path" in rule && "path" in fresh && (source === "contact" || source === "event")) {
+  if ("operator" in rule && "path" in fresh && (source === "contact" || source === "event")) {
     return { ...fresh, operator: rule.operator, value: rule.value } as ConditionRule;
   }
   return fresh;
@@ -171,6 +174,11 @@ export function describeRule(
     case "history": {
       const window = rule.withinDays ? ` in ${rule.withinDays} ${rule.withinDays === 1 ? "day" : "days"}` : "";
       return `${rule.did ? "did" : "did not do"} ${rule.event || "…"}${window}`;
+    }
+    case "page": {
+      const window = rule.withinDays ? ` in ${rule.withinDays} ${rule.withinDays === 1 ? "day" : "days"}` : "";
+      if (rule.path === "*") return `${rule.did ? "visited the site" : "did not visit the site"}${window}`;
+      return `${rule.did ? "viewed" : "did not view"} ${rule.path || "…"}${window}`;
     }
     case "segment":
       return `${rule.in ? "in" : "not in"} ${segmentName(rule)}`;

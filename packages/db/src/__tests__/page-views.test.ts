@@ -54,6 +54,24 @@ describe("page views", () => {
     expect(rows.map((r) => r.path).sort()).toEqual(["/", "/pricing"]);
   });
 
+  it("counts views under the page and under any page, adding to what was there", async () => {
+    const { projectId, contactId } = await seed();
+    await views.record([
+      { projectId, contactId, path: "/pricing", createdAt: ago(2 * HOUR) },
+      { projectId, contactId, path: "/pricing", createdAt: ago(HOUR) },
+      { projectId, contactId, path: "/", createdAt: ago(3 * HOUR) },
+    ]);
+    await views.record([{ projectId, contactId, path: "/pricing", createdAt: NOW }]);
+
+    const stats = await db.select().from(schema.contactEventStats).where(eq(schema.contactEventStats.contactId, contactId));
+    const byName = Object.fromEntries(stats.map((s) => [s.name, { count: s.count, firstAt: s.firstAt, lastAt: s.lastAt }]));
+    expect(byName).toEqual({
+      "page:/pricing": { count: 3, firstAt: ago(2 * HOUR), lastAt: NOW },
+      "page:/": { count: 1, firstAt: ago(3 * HOUR), lastAt: ago(3 * HOUR) },
+      "page:*": { count: 4, firstAt: ago(3 * HOUR), lastAt: NOW },
+    });
+  });
+
   it("goes with the contact when it is deleted", async () => {
     const { projectId, contactId } = await seed();
     await views.record([{ projectId, contactId, path: "/", createdAt: NOW }]);

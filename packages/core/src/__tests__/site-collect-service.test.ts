@@ -187,3 +187,20 @@ describe("SiteCollectService.clickDestination", () => {
     expect(await service.clickDestination(5, "anna@acme.com", "not a url", NOW)).toBe("not a url");
   });
 });
+
+describe("SiteCollectService and segments", () => {
+  it("tells segments about the contact after storing views, and not for a stranger or an empty batch", async () => {
+    const contactChanged = vi.fn(async () => {});
+    const { service: plain } = setup();
+    const service = new SiteCollectService((plain as unknown as { repos: never }).repos, { linkSigningSecret: SECRET }, contactChanged);
+    const visitor = await sealVisitorToken({ projectId: 1, contactId: 7 }, SECRET, NOW);
+
+    await service.collect({ key: KEY, visitor, views: [{ path: "/pricing" }] }, ORIGIN, NOW);
+    expect(contactChanged).toHaveBeenCalledWith(1, 7);
+
+    contactChanged.mockClear();
+    await service.collect({ key: KEY, visitor }, ORIGIN, NOW);
+    await service.collect({ key: KEY, views: [{ path: "/pricing" }] }, ORIGIN, NOW);
+    expect(contactChanged).not.toHaveBeenCalled();
+  });
+});

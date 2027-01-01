@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { PAGE_STAT_PREFIX } from "../site-tracking";
 import type { Queue } from "bullmq";
 import { AccessGuard } from "../access";
 import { parseApiInput } from "../api-issues";
@@ -153,7 +154,8 @@ export class SegmentService {
   }
 
   private async warnings(projectId: number, rules: ConditionGroup): Promise<string[]> {
-    const events = segmentEvents(rules);
+    // Page counters are not events: nobody has to send them, and a page nobody viewed yet is no mistake.
+    const events = segmentEvents(rules).filter((name) => !name.startsWith(PAGE_STAT_PREFIX));
     const attributes = segmentAttributes(rules);
     const [stats, definitions, known] = await Promise.all([
       events.length > 0 ? this.repos.contactEvents.eventStats(projectId, { names: events, limit: events.length }) : [],

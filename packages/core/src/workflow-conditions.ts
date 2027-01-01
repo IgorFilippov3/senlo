@@ -13,6 +13,7 @@
  * worker, and passed in as `lookups`.
  */
 
+import { isPageRulePath } from "./site-tracking";
 import type { Contact } from "./domain";
 import { isReservedEvent, isSegmentEvent, isValidEventName, type WorkflowEvent } from "./workflow-events";
 
@@ -47,6 +48,12 @@ export type ConditionRule =
    * ever; segments only.
    */
   | { source: "history"; event: string; did: boolean; withinDays?: number; times?: number }
+  /**
+   * Whether the contact viewed a page of the user's site (website tracking):
+   * `path` as views are stored (`/pricing`), or `*` for any page. Read like
+   * `history`; segments only.
+   */
+  | { source: "page"; path: string; did: boolean; withinDays?: number; times?: number }
   /** Whether the contact is in a segment, by its rules as they are now. */
   | { source: "segment"; segmentId: number; in: boolean }
   /** Whether the email of an email step was opened / clicked. */
@@ -91,7 +98,7 @@ export function conditionContactOf(contact: Contact): ConditionSnapshot["contact
   };
 }
 
-export type LookupRule = Extract<ConditionRule, { source: "history" | "email" | "segment" }>;
+export type LookupRule = Extract<ConditionRule, { source: "history" | "page" | "email" | "segment" }>;
 
 export function isConditionGroup(value: ConditionRule | ConditionGroup): value is ConditionGroup {
   return typeof value === "object" && value !== null && "rules" in value;
@@ -100,6 +107,7 @@ export function isConditionGroup(value: ConditionRule | ConditionGroup): value i
 /** The key a lookup's answer is stored under. */
 export function lookupKey(rule: LookupRule): string {
   if (rule.source === "segment") return `segment:${rule.segmentId}`;
+  if (rule.source === "page") return `page:${rule.path}:${rule.withinDays ?? "ever"}${rule.times === undefined ? "" : `:x${rule.times}`}`;
   return rule.source === "history"
     ? `history:${rule.event}:${rule.withinDays ?? "ever"}${rule.times === undefined ? "" : `:x${rule.times}`}`
     : `email:${rule.nodeId}:${rule.state.startsWith("not_") ? rule.state.slice(4) : rule.state}`;
@@ -111,7 +119,7 @@ export function lookupsOf(group: ConditionGroup): LookupRule[] {
   const walk = (g: ConditionGroup) => {
     for (const r of g.rules) {
       if (isConditionGroup(r)) walk(r);
-      else if (r.source === "history" || r.source === "email" || r.source === "segment") found.set(lookupKey(r), r);
+      else if (r.source === "history" || r.source === "page" || r.source === "email" || r.source === "segment") found.set(lookupKey(r), r);
     }
   };
   walk(group);
@@ -132,7 +140,8 @@ export function evaluateRule(rule: ConditionRule, snapshot: ConditionSnapshot): 
       return compare(valueAt(snapshot.event, rule.path), rule.operator, rule.value);
     case "step":
       return compare(valueAt(snapshot.steps[rule.nodeId], rule.path), rule.operator, rule.value);
-    case "history": {
+    case "history":
+    case "page": {
       const did = snapshot.lookups?.get(lookupKey(rule)) ?? false;
       return rule.did ? did : !did;
     }
@@ -274,7 +283,7 @@ export type ConditionPlace = "condition" | "trigger" | "segment";
 const SOURCES: Record<ConditionPlace, readonly ConditionSource[]> = {
   condition: ["contact", "event", "step", "history", "segment", "email"],
   trigger: ["contact", "event"],
-  segment: ["contact", "history"],
+  segment: ["contact", "history", "page"],
 };
 
 /** The deepest nesting the builder offers: a group of rules and groups of rules. */
@@ -344,6 +353,19 @@ function ruleProblems(
       if (rule.times !== undefined) {
         if (place !== "segment") problems.push("Only a segment can check how often something was done.");
         else if (!Number.isInteger(rule.times) || rule.times < 1) problems.push("How often must be a whole number, 1 or more.");
+        else if (rule.withinDays !== undefined) problems.push("A rule can check how often, or in how many days, not both.");
+      }
+      return problems;
+    }
+    case "page": {
+      const problems: string[] = [];
+      if (!isPageRulePath(rule.path)) problems.push('A page rule needs a path such as "/pricing", or "*" for any page.');
+      if (typeof rule.did !== "boolean") problems.push('A page rule must say "viewed" or "did not view".');
+      if (rule.withinDays !== undefined && (!Number.isInteger(rule.withinDays) || rule.withinDays < 1)) {
+        problems.push("A page rule's window must be a whole number of days.");
+      }
+      if (rule.times !== undefined) {
+        if (!Number.isInteger(rule.times) || rule.times < 1) problems.push("How often must be a whole number, 1 or more.");
         else if (rule.withinDays !== undefined) problems.push("A rule can check how often, or in how many days, not both.");
       }
       return problems;

@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { MailSettings } from "../config";
-import type { ContactRepository, ICampaignRepository, IPageViewRepository, ISiteTrackingRepository } from "../ports";
+import type { ContactChangeListener, ContactRepository, ICampaignRepository, IPageViewRepository, ISiteTrackingRepository } from "../ports";
 import {
   isSiteKey,
   LAST_SEEN_INTERVAL_MS,
@@ -67,6 +67,8 @@ export class SiteCollectService {
   constructor(
     private readonly repos: SiteCollectRepositories,
     private readonly settings: Pick<MailSettings, "linkSigningSecret">,
+    /** Segments read the page counters: told after views were stored. */
+    private readonly contactChanged?: ContactChangeListener,
   ) {}
 
   async collect(body: unknown, origin: string | null, now: Date = new Date()): Promise<CollectResult> {
@@ -139,6 +141,7 @@ export class SiteCollectService {
     const latest = new Date(Math.max(...views.map((v) => v.createdAt.getTime())));
     await this.repos.pageViews.touchLastSeen(contactId, latest, LAST_SEEN_INTERVAL_MS);
     if (!tracking.firstViewAt) await this.repos.siteTracking.markFirstView(tracking.projectId, now);
+    await this.contactChanged?.(tracking.projectId, contactId);
     return stored;
   }
 

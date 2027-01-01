@@ -300,6 +300,15 @@ const SegmentRuleDocSchema = z.union([
     withinDays: z.number().int().optional().describe("In the last so many days; left out: ever."),
     times: z.number().int().optional().describe("At least so often, ever. Not together with withinDays."),
   }),
+  z.object({
+    source: z.literal("page"),
+    path: z
+      .string()
+      .describe('A page of the user\'s site as the tracking script reports it: the path only, no query, no trailing slash ("/pricing"). "*" is any page: did false with withinDays 30 is "has not visited the site in 30 days".'),
+    did: z.boolean().describe("false also matches people never seen on the site."),
+    withinDays: z.number().int().optional().describe("In the last so many days; left out: ever."),
+    times: z.number().int().optional().describe("At least so often, ever. Not together with withinDays."),
+  }),
 ]);
 /** A segment's rules as the spec shows them; `SegmentRulesSchema` checks them. */
 const SegmentRulesDocSchema = z.object({

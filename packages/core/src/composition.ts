@@ -324,7 +324,7 @@ export function createServices({
     segment,
     stoppedEvents: new StoppedEventService(r, automation, logger),
     siteTracking: new SiteTrackingService(r, settings, guard),
-    siteCollect: new SiteCollectService(r, settings),
+    siteCollect: new SiteCollectService(r, settings, segment.contactChanged),
     dashboard: new DashboardService(r.dashboard, r.projects, guard, revenue),
     emailProvider: new EmailProviderService(r.providers, guard, hooks, r.projects, checkProviderKey(outbound), {
       customProviders,

@@ -44,6 +44,52 @@ describe("matchesSegment", () => {
   });
 });
 
+describe("page rules", () => {
+  it("read the page's counter the way history reads an event's", () => {
+    const pricing: ConditionRule = { source: "page", path: "/pricing", did: true, times: 2 };
+    expect(matches(pricing, { "page:/pricing": [2, 40] })).toBe(true);
+    expect(matches(pricing, { "page:/pricing": [1, 0] })).toBe(false);
+    // An event that happens to look like a page is another counter.
+    expect(matches(pricing, { pricing: [5, 0] })).toBe(false);
+  });
+
+  it('read "*" as any page: last visit', () => {
+    const away: ConditionRule = { source: "page", path: "*", did: false, withinDays: 30 };
+    expect(matches(away, { "page:*": [9, 31] })).toBe(true);
+    expect(matches(away, { "page:*": [9, 29] })).toBe(false);
+    expect(matches(away)).toBe(true);
+    expect(matches({ source: "page", path: "*", did: true, withinDays: 7 }, { "page:*": [1, 3] })).toBe(true);
+  });
+
+  it("name their counters and spans of time, next to events", () => {
+    const rules = all(
+      { source: "page", path: "/pricing", did: true, withinDays: 7 },
+      { source: "history", event: "subscription_started", did: false },
+      { source: "page", path: "*", did: true },
+    );
+    expect(segmentEvents(rules)).toEqual(["page:/pricing", "subscription_started", "page:*"]);
+    expect(segmentWindows(rules)).toEqual([{ event: "page:/pricing", days: 7 }]);
+  });
+
+  it("are kept in a segment and refused in an automation's condition", () => {
+    const rules = all({ source: "page", path: "/pricing", did: true, times: 2 });
+    expect(SegmentRulesSchema.parse({ ...rules, rules: [{ ...rules.rules[0], extra: 1 }] })).toEqual(rules);
+    expect(validateConditionGroup(rules, "condition")).toHaveLength(1);
+    expect(validateConditionGroup(rules, "trigger")).toHaveLength(1);
+  });
+
+  it.each([
+    ["no path", { source: "page", path: "", did: true }],
+    ["a URL instead of a path", { source: "page", path: "https://acme.com/pricing", did: true }],
+    ["a query", { source: "page", path: "/pricing?x=1", did: true }],
+    ["a trailing slash", { source: "page", path: "/pricing/", did: true }],
+    ["how often in a span", { source: "page", path: "/pricing", did: true, times: 2, withinDays: 3 }],
+    ["no did", { source: "page", path: "/pricing" }],
+  ])("are refused with %s", (_what, rule) => {
+    expect(SegmentRulesSchema.safeParse(all(rule as ConditionRule)).success).toBe(false);
+  });
+});
+
 describe("a segment's rules", () => {
   it("say which events and spans of time they depend on", () => {
     const rules = all(

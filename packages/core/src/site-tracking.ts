@@ -136,3 +136,23 @@ export function normalizePagePath(input: unknown): string | null {
   if (path.length > MAX_PAGE_PATH_LENGTH) path = path.slice(0, MAX_PAGE_PATH_LENGTH);
   return path || "/";
 }
+
+/**
+ * Page views also count in `contact_event_stats`, under names no event can
+ * have (event names cannot hold `/` or `*`): `page:/pricing` for one page,
+ * `page:*` for any page of the site. Segments then read them the way they
+ * read events: how often, and when last. The counters outlive the 90 days
+ * of `page_views`.
+ */
+export const PAGE_STAT_PREFIX = "page:";
+/** The path of a segment rule about any page: "visited the site". */
+export const ANY_PAGE = "*";
+
+export function pageStatName(path: string): string {
+  return `${PAGE_STAT_PREFIX}${path}`;
+}
+
+/** Whether a segment rule's path is one views are stored under (or `*`). */
+export function isPageRulePath(path: unknown): path is string {
+  return typeof path === "string" && (path === ANY_PAGE || normalizePagePath(path) === path);
+}

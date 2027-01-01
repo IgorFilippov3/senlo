@@ -11,6 +11,7 @@
 
 import { z } from "zod";
 import type { Contact } from "./domain";
+import { pageStatName } from "./site-tracking";
 import {
   conditionContactOf,
   evaluateConditions,
@@ -79,8 +80,8 @@ export interface SegmentChange {
 export function matchesSegment(rules: ConditionGroup, contact: Contact, history: ContactHistory, now: Date): boolean {
   const lookups = new Map<string, boolean>();
   for (const rule of lookupsOf(rules)) {
-    if (rule.source !== "history") continue;
-    const stat = history.get(rule.event);
+    if (rule.source !== "history" && rule.source !== "page") continue;
+    const stat = history.get(statNameOf(rule));
     const did =
       stat !== undefined &&
       stat.count >= (rule.times ?? 1) &&
@@ -90,9 +91,18 @@ export function matchesSegment(rules: ConditionGroup, contact: Contact, history:
   return evaluateConditions(rules, { contact: conditionContactOf(contact), event: {}, steps: {}, lookups });
 }
 
-const historyRulesOf = (rules: ConditionGroup) => lookupsOf(rules).flatMap((rule) => (rule.source === "history" ? [rule] : []));
+type CountedRule = Extract<ConditionRule, { source: "history" | "page" }>;
 
-/** The events the rules ask about. */
+/** The name the rule's counter is kept under in `contact_event_stats`: the event, or `page:<path>`. */
+const statNameOf = (rule: CountedRule) => (rule.source === "page" ? pageStatName(rule.path) : rule.event);
+
+/** Rules read from the counters, each with the counter's name as `event`. */
+const historyRulesOf = (rules: ConditionGroup) =>
+  lookupsOf(rules).flatMap((rule) =>
+    rule.source === "history" || rule.source === "page" ? [{ ...rule, event: statNameOf(rule) }] : [],
+  );
+
+/** The counters the rules ask about: event names, and `page:<path>` for page rules. */
 export function segmentEvents(rules: ConditionGroup): string[] {
   return [...new Set(historyRulesOf(rules).map((rule) => rule.event))];
 }
@@ -117,6 +127,13 @@ const RuleSchema = z.union([
   z.object({
     source: z.literal("history"),
     event: z.string(),
+    did: z.boolean(),
+    withinDays: z.number().optional(),
+    times: z.number().max(1_000_000).optional(),
+  }),
+  z.object({
+    source: z.literal("page"),
+    path: z.string().max(500),
     did: z.boolean(),
     withinDays: z.number().optional(),
     times: z.number().max(1_000_000).optional(),

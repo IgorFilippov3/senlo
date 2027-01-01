@@ -2,20 +2,24 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { VALUELESS_OPERATORS, isConditionGroup, type ConditionGroup, type ConditionRule } from "@senlo/core";
+import { ANY_PAGE, VALUELESS_OPERATORS, isConditionGroup, type ConditionGroup, type ConditionRule } from "@senlo/core";
 import { OPERATOR_LABELS } from "@senlo/automation-builder/rules";
 
 const counted = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 
-/** One rule in words: "billing_status is trialing", "did not do logged_in in the last 14 days". */
+/** One rule in words: "billing_status is trialing", "did not do logged_in in the last 14 days", "viewed /pricing at least 2 times". */
 export function segmentRuleText(rule: ConditionRule): string {
-  if (rule.source === "history") {
+  if (rule.source === "history" || rule.source === "page") {
     const when =
       rule.withinDays !== undefined
         ? ` in the last ${counted(rule.withinDays, "day")}`
         : rule.times !== undefined
           ? ` at least ${counted(rule.times, "time")}`
           : "";
+    if (rule.source === "page") {
+      if (rule.path === ANY_PAGE) return `${rule.did ? "visited the site" : "did not visit the site"}${when}`;
+      return `${rule.did ? "viewed" : "did not view"} ${rule.path}${when}`;
+    }
     return `${rule.did ? "did" : "did not do"} ${rule.event}${when}`;
   }
   // Senlo makes segments of no other rules.

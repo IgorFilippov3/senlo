@@ -78,6 +78,8 @@ describe("descriptions", () => {
       "did not do project_created in 3 days",
     );
     expect(describeRule({ source: "email", nodeId: "m1", state: "not_opened" }, () => "Welcome")).toBe("Welcome was not opened");
+    expect(describeRule({ source: "page", path: "/pricing", did: true, times: 2 })).toBe("viewed /pricing");
+    expect(describeRule({ source: "page", path: "*", did: false, withinDays: 30 })).toBe("did not visit the site in 30 days");
   });
 
   it("describes groups and Wait until", () => {

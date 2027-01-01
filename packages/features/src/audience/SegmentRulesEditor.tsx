@@ -6,7 +6,18 @@
 
 import React from "react";
 import { Plus, X } from "lucide-react";
-import { RULE_OPERATORS, VALUELESS_OPERATORS, isConditionGroup, isValidEventName, type ConditionGroup, type ConditionRule, type RuleOperator } from "@senlo/core";
+import {
+  ANY_PAGE,
+  RULE_OPERATORS,
+  VALUELESS_OPERATORS,
+  isConditionGroup,
+  isPageRulePath,
+  isValidEventName,
+  normalizePagePath,
+  type ConditionGroup,
+  type ConditionRule,
+  type RuleOperator,
+} from "@senlo/core";
 import {
   OPERATOR_LABELS,
   SuggestInput,
@@ -25,6 +36,8 @@ import { useFieldSuggestions } from "../data/workflows";
 
 type ContactRule = Extract<ConditionRule, { source: "contact" }>;
 type HistoryRule = Extract<ConditionRule, { source: "history" }>;
+type PageRule = Extract<ConditionRule, { source: "page" }>;
+type CountedRule = HistoryRule | PageRule;
 
 /** What the fields Senlo and the billing services write hold. */
 const FIELDS: Record<string, { about: string; values?: string[] }> = {
@@ -100,31 +113,47 @@ function Group({ projectId, root, path, group, onChange }: { projectId: number; 
   );
 }
 
+type Kind = "contact" | "did" | "did_not" | "viewed" | "not_viewed";
+
+function kindOf(rule: ConditionRule): Kind {
+  if (rule.source === "history") return rule.did ? "did" : "did_not";
+  if (rule.source === "page") return rule.did ? "viewed" : "not_viewed";
+  return "contact";
+}
+
 function Rule({ projectId, rule, onChange }: { projectId: number; rule: ConditionRule; onChange: (rule: ConditionRule) => void }) {
-  const kind = rule.source === "history" ? (rule.did ? "did" : "did_not") : "contact";
-  const change = (next: typeof kind) => {
+  const kind = kindOf(rule);
+  const change = (next: Kind) => {
     if (next === "contact") return onChange(newRule("contact"));
-    const did = next === "did";
-    if (rule.source !== "history") return onChange({ source: "history", event: "", did });
+    const did = next === "did" || next === "viewed";
+    const source = next === "did" || next === "did_not" ? "history" : "page";
+    if (rule.source !== source) {
+      return onChange(source === "history" ? { source: "history", event: "", did } : { source: "page", path: "", did });
+    }
+    const same = rule as CountedRule;
     // "Did not do it at least 3 times" is not something anybody means.
-    const { times: _times, ...rest } = rule;
-    onChange(did ? { ...rule, did } : { ...rest, did });
+    const { times: _times, ...rest } = same;
+    onChange(did ? { ...same, did } : { ...rest, did });
   };
   return (
     <>
       <Choice
         label="What the rule checks"
-        className="w-32"
+        className="w-40"
         value={kind}
         options={[
           ["contact", "Contact"],
           ["did", "Did"],
           ["did_not", "Did not do"],
+          ["viewed", "Viewed page"],
+          ["not_viewed", "Did not view page"],
         ]}
         onChange={change}
       />
       {rule.source === "history" ? (
         <HistoryFields projectId={projectId} rule={rule} onChange={onChange} />
+      ) : rule.source === "page" ? (
+        <PageFields rule={rule} onChange={onChange} />
       ) : (
         rule.source === "contact" && <ContactFields projectId={projectId} rule={rule} onChange={onChange} />
       )}
@@ -181,9 +210,6 @@ function ContactFields({ projectId, rule, onChange }: { projectId: number; rule:
 function HistoryFields({ projectId, rule, onChange }: { projectId: number; rule: HistoryRule; onChange: (rule: ConditionRule) => void }) {
   const { data } = useProjectEvents(projectId);
   const events = data?.events ?? [];
-  const { withinDays, times, ...ever } = rule;
-  const when = withinDays !== undefined ? "within" : times !== undefined ? "times" : "ever";
-  const amount = withinDays ?? times;
   return (
     <>
       <div className="min-w-44 flex-1">
@@ -198,6 +224,53 @@ function HistoryFields({ projectId, rule, onChange }: { projectId: number; rule:
           emptyText="No events have come yet. Type the name your app will send."
         />
       </div>
+      <WhenFields rule={rule} onChange={onChange} />
+    </>
+  );
+}
+
+/** A page of the site as the tracking script stores it; `*` for any page, which makes it "visited the site". */
+function PageFields({ rule, onChange }: { rule: PageRule; onChange: (rule: ConditionRule) => void }) {
+  const [draft, setDraft] = React.useState(rule.path);
+  React.useEffect(() => setDraft(rule.path), [rule.path]);
+  // Pasted URLs and trailing slashes become the path the views are stored under once the field is left.
+  const settle = () => {
+    const typed = draft.trim();
+    const path =
+      typed === "" || typed === ANY_PAGE
+        ? typed
+        : (normalizePagePath(/^https?:\/\//i.test(typed) ? typed : `/${typed.replace(/^\/+/, "")}`) ?? typed);
+    if (path !== rule.path) onChange({ ...rule, path });
+    setDraft(path);
+  };
+  return (
+    <>
+      <div className="min-w-44 flex-1">
+        <Input
+          aria-label="Page"
+          className="text-sm"
+          placeholder="/pricing, or * for any page"
+          value={draft}
+          aria-invalid={rule.path !== "" && !isPageRulePath(rule.path)}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={settle}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") settle();
+          }}
+        />
+      </div>
+      <WhenFields rule={rule} onChange={onChange} />
+    </>
+  );
+}
+
+/** Ever, in the last N days, or at least N times: the same for events and pages. */
+function WhenFields({ rule, onChange }: { rule: CountedRule; onChange: (rule: ConditionRule) => void }) {
+  const { withinDays, times, ...ever } = rule;
+  const when = withinDays !== undefined ? "within" : times !== undefined ? "times" : "ever";
+  const amount = withinDays ?? times;
+  return (
+    <>
       <Choice
         label="When"
         className="w-32"

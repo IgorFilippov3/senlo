@@ -1,3 +1,4 @@
+import { pageStatName } from "../site-tracking";
 import { Queue } from "bullmq";
 import {
   IWorkflowRepository,
@@ -1837,9 +1838,10 @@ export class AutomationService {
 
     const lookups = new Map<string, boolean>();
     for (const rule of lookupsOf(group)) {
-      if (rule.source === "history") {
+      if (rule.source === "history" || rule.source === "page") {
         const since = rule.withinDays ? new Date(Date.now() - rule.withinDays * DAY_MS) : new Date(0);
-        lookups.set(lookupKey(rule), await this.contactEvents.existsSince(execution.contactId, rule.event, since));
+        const name = rule.source === "page" ? pageStatName(rule.path) : rule.event;
+        lookups.set(lookupKey(rule), await this.contactEvents.existsSince(execution.contactId, name, since));
       } else if (rule.source === "segment") {
         if (!this.inSegment) throw new Error("This server has no segments");
         lookups.set(lookupKey(rule), await this.inSegment(rule.segmentId, execution.contactId));
